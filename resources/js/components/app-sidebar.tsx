@@ -3,7 +3,10 @@ import {
     BarChart3,
     ClipboardList,
     LayoutGrid,
+    MessageCircle,
     Package,
+    Store,
+    TrendingDown,
     Truck,
     Users,
 } from 'lucide-react';
@@ -21,6 +24,9 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as ratesIndex } from '@/routes/rates';
+import { index as vendorsIndex } from '@/routes/vendors';
+import { index as whatsappIndex } from '@/routes/whatsapp';
 import type { NavItem } from '@/types';
 
 const mainNavItems: NavItem[] = [
@@ -29,6 +35,15 @@ const mainNavItems: NavItem[] = [
         href: dashboard(),
         icon: LayoutGrid,
     },
+];
+
+const purchasingNavItems: NavItem[] = [
+    { title: 'Daily rates', href: ratesIndex(), icon: TrendingDown },
+    { title: 'Vendors', href: vendorsIndex(), icon: Store },
+];
+
+const integrationNavItems: NavItem[] = [
+    { title: 'WhatsApp', href: whatsappIndex(), icon: MessageCircle },
 ];
 
 // Modules that are planned but not built yet; shown greyed out with a "Soon" badge.
@@ -61,7 +76,9 @@ export function AppSidebar() {
 
             <SidebarContent className="gap-4">
                 <NavMain label="Overview" items={mainNavItems} />
-                <NavMain label="Operations" upcoming={upcomingNavItems} />
+                <NavMain label="Purchasing" items={purchasingNavItems} />
+                <NavMain label="Integrations" items={integrationNavItems} />
+                <NavMain label="Coming soon" upcoming={upcomingNavItems} />
             </SidebarContent>
 
             <SidebarFooter>

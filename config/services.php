@@ -28,6 +28,23 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+    | WhatsApp Cloud API (Meta) - used to receive daily rates from vendors.
+    | See the WhatsApp page in the app for setup steps.
+    */
+    'whatsapp' => [
+        // Any random string; paste the same value into Meta's webhook settings.
+        'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),
+        // Meta App Secret; when set, every webhook request's signature is checked.
+        'app_secret' => env('WHATSAPP_APP_SECRET'),
+        // Optional: lets the app reply to vendors ("Rate saved ...").
+        'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
+        'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
+        'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v23.0'),
+        // Country code added to local numbers like 0300 1234567.
+        'default_country_code' => env('WHATSAPP_DEFAULT_COUNTRY_CODE', '92'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
