@@ -24,4 +24,19 @@ class DashboardTest extends TestCase
         $response = $this->get(route('dashboard'));
         $response->assertOk();
     }
+
+    public function test_dashboard_receives_sample_data()
+    {
+        $this->actingAs(User::factory()->create());
+
+        $this->get(route('dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->component('dashboard')
+                ->has('stats.revenue.today')
+                ->has('revenue', 14)
+                ->has('orders')
+                ->has('stock')
+                ->has('deliveries')
+            );
+    }
 }
