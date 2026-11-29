@@ -163,7 +163,7 @@ return [
     'features' => [
         Features::registration(),
         Features::resetPasswords(),
-        Features::emailVerification(),
+        // Features::emailVerification(), // disabled for now: new users can log in straight away
         Features::twoFactorAuthentication([
             'confirm' => true,
             'confirmPassword' => true,
