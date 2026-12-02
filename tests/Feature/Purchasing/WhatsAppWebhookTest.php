@@ -260,6 +260,30 @@ class WhatsAppWebhookTest extends TestCase
         Bus::assertNothingDispatched();
     }
 
+    public function test_the_page_shows_the_ngrok_address_when_a_tunnel_is_running_locally(): void
+    {
+        $this->app['env'] = 'local';
+        $port = parse_url(url('/'), PHP_URL_PORT) ?: 80;
+        Http::fake(['127.0.0.1:4040/api/tunnels' => Http::response(['tunnels' => [
+            ['public_url' => 'https://other-project.ngrok-free.app', 'config' => ['addr' => 'http://localhost:3000']],
+            ['public_url' => 'https://abbasi.ngrok-free.app', 'config' => ['addr' => "http://localhost:{$port}"]],
+        ]])]);
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('whatsapp.index'))
+            ->assertInertia(fn ($page) => $page
+                ->where('webhook.url', 'https://abbasi.ngrok-free.app/webhooks/whatsapp')
+                ->where('webhook.via', 'ngrok')
+            );
+    }
+
+    public function test_the_page_warns_when_the_address_is_only_local(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('whatsapp.index'))
+            ->assertInertia(fn ($page) => $page->where('webhook.via', 'local'));
+    }
+
     public function test_the_whatsapp_page_shows_the_message_log(): void
     {
         $this->postJson('/webhooks/whatsapp', $this->payload('923009999999', 'RATE 500'));

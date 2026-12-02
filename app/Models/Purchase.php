@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\PoultryType;
+use App\Enums\PurchaseKind;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+
+/**
+ * @property int $id
+ * @property int $vendor_id
+ * @property string $purchase_date
+ * @property PoultryType $poultry_type
+ * @property string $quantity
+ * @property string $rate
+ * @property string $amount
+ * @property PurchaseKind $kind
+ * @property int|null $purchase_plan_item_id
+ * @property int|null $trip_id
+ * @property string|null $note
+ * @property int|null $created_by
+ * @property Carbon|null $created_at
+ */
+#[Fillable([
+    'vendor_id', 'purchase_date', 'poultry_type', 'quantity', 'rate', 'amount',
+    'kind', 'purchase_plan_item_id', 'trip_id', 'note', 'created_by',
+])]
+class Purchase extends Model
+{
+    protected function casts(): array
+    {
+        return [
+            'poultry_type' => PoultryType::class,
+            'kind' => PurchaseKind::class,
+            'quantity' => 'decimal:2',
+            'rate' => 'decimal:2',
+            'amount' => 'decimal:2',
+        ];
+    }
+
+    /** @return BelongsTo<Vendor, $this> */
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(Vendor::class);
+    }
+
+    /** @return BelongsTo<Trip, $this> */
+    public function trip(): BelongsTo
+    {
+        return $this->belongsTo(Trip::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+}

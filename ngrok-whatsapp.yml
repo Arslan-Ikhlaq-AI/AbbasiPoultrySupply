@@ -1,0 +1,10 @@
+# ngrok traffic policy used by `composer tunnel`.
+# Only the WhatsApp webhook is reachable through the tunnel; every other page
+# (login, dashboard, ...) stays private to this computer.
+on_http_request:
+    - expressions:
+          - "!req.url.path.startsWith('/webhooks/whatsapp')"
+      actions:
+          - type: deny
+            config:
+                status_code: 404

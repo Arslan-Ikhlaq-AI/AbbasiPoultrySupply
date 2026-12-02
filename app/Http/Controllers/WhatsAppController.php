@@ -10,8 +10,10 @@ use App\Services\WhatsApp\WhatsAppClient;
 use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 /**
  * The WhatsApp page: connection status, setup details, message log and a
@@ -46,7 +48,7 @@ class WhatsAppController extends Controller
             ]);
 
         return Inertia::render('whatsapp/index', [
-            'webhookUrl' => url('/webhooks/whatsapp'),
+            'webhook' => $this->webhook(),
             'connection' => [
                 'verify_token' => (string) config('services.whatsapp.verify_token'),
                 'signature_check' => filled(config('services.whatsapp.app_secret')),
@@ -59,6 +61,38 @@ class WhatsAppController extends Controller
                 'phone' => $v->phone,
             ]),
         ]);
+    }
+
+    /**
+     * The callback URL to give Meta. While developing locally this is the
+     * public https address of a running ngrok tunnel (`composer tunnel`).
+     *
+     * @return array{url: string, via: 'ngrok'|'local'|'public'}
+     */
+    private function webhook(): array
+    {
+        $path = '/webhooks/whatsapp';
+
+        if (app()->isLocal()) {
+            try {
+                $port = (string) request()->getPort();
+                $tunnel = collect(Http::timeout(1)->get('http://127.0.0.1:4040/api/tunnels')->json('tunnels', []))
+                    ->first(fn ($t) => str_starts_with((string) ($t['public_url'] ?? ''), 'https://')
+                        && str_ends_with((string) ($t['config']['addr'] ?? ''), ':'.$port));
+
+                if ($tunnel) {
+                    return ['url' => rtrim($tunnel['public_url'], '/').$path, 'via' => 'ngrok'];
+                }
+            } catch (Throwable) {
+                // ngrok is not running.
+            }
+        }
+
+        $url = url($path);
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $local = in_array($host, ['localhost', '127.0.0.1', '::1'], true) || str_ends_with($host, '.test');
+
+        return ['url' => $url, 'via' => $local ? 'local' : 'public'];
     }
 
     /**

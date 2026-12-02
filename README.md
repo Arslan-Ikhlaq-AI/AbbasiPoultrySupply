@@ -77,7 +77,9 @@ Every message, saved or not, is listed on the **WhatsApp** page with the reason.
 
 3. In WhatsApp → Configuration → Webhook, set the callback URL to
    `https://<your-domain>/webhooks/whatsapp` with the same verify token, then subscribe to **messages**.
-   Meta needs a public HTTPS URL; for local testing use a tunnel, e.g. `ngrok http 8001`.
+   Meta needs a public HTTPS URL. For local testing run `composer tunnel` in a second terminal
+   (ngrok, limited by `ngrok-whatsapp.yml` so only `/webhooks/whatsapp` is reachable); the
+   WhatsApp page then shows the public callback URL to copy.
 
 Without Meta set up you can still try the format with the **Send a test message** box on the WhatsApp page.
 

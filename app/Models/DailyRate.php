@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PoultryType;
 use App\Enums\RateSource;
 use Database\Factories\DailyRateFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,7 +15,9 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $vendor_id
  * @property string $rate_date Y-m-d (kept as a plain string so lookups by date are exact)
- * @property string $rate
+ * @property PoultryType $poultry_type
+ * @property string $rate Rs per kg (per piece for the "piece" type)
+ * @property bool $is_selected
  * @property int|null $quantity
  * @property string|null $note
  * @property RateSource $source
@@ -22,11 +25,13 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['vendor_id', 'rate_date', 'rate', 'quantity', 'note', 'source', 'recorded_by'])]
+#[Fillable(['vendor_id', 'rate_date', 'poultry_type', 'rate', 'quantity', 'note', 'source', 'is_selected', 'recorded_by'])]
 class DailyRate extends Model
 {
     /** @use HasFactory<DailyRateFactory> */
     use HasFactory;
+
+    protected $attributes = ['poultry_type' => 'broiler', 'is_selected' => false];
 
     protected function casts(): array
     {
@@ -34,6 +39,8 @@ class DailyRate extends Model
             'rate' => 'decimal:2',
             'quantity' => 'integer',
             'source' => RateSource::class,
+            'poultry_type' => PoultryType::class,
+            'is_selected' => 'boolean',
         ];
     }
 

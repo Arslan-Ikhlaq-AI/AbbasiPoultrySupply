@@ -15,6 +15,7 @@ import {
     XCircle,
 } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import WhatsAppController from '@/actions/App/Http/Controllers/WhatsAppController';
 import { Panel, PanelHeader } from '@/components/dashboard/panel';
 import InputError from '@/components/input-error';
@@ -46,7 +47,7 @@ import type {
 } from '@/types/purchasing';
 
 type Props = {
-    webhookUrl: string;
+    webhook: { url: string; via: 'ngrok' | 'local' | 'public' };
     connection: {
         verify_token: string;
         signature_check: boolean;
@@ -87,14 +88,22 @@ const statusStyles: Record<
     },
 };
 
-function CopyField({ label, value }: { label: string; value: string }) {
+function CopyField({
+    label,
+    value,
+    hint,
+}: {
+    label: string;
+    value: string;
+    hint?: ReactNode;
+}) {
     const [copied, copy] = useClipboard();
 
     return (
-        <div className="grid gap-1.5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
             <Label>{label}</Label>
             <div className="flex gap-2">
-                <code className="flex h-10 min-w-0 flex-1 items-center overflow-x-auto rounded-lg border bg-muted/50 px-3 font-mono text-[13px] whitespace-nowrap">
+                <code className="flex min-h-10 min-w-0 flex-1 items-center rounded-lg border bg-muted/50 px-3 py-2 font-mono text-[13px] break-all">
                     {value || (
                         <span className="text-muted-foreground">Not set</span>
                     )}
@@ -111,6 +120,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
                     {copied === value && value ? <Check /> : <Copy />}
                 </Button>
             </div>
+            {hint}
         </div>
     );
 }
@@ -275,7 +285,7 @@ const setupSteps = [
 ];
 
 export default function WhatsApp({
-    webhookUrl,
+    webhook,
     connection,
     messages,
     vendors,
@@ -331,7 +341,23 @@ export default function WhatsApp({
                             <div className="grid content-start gap-4">
                                 <CopyField
                                     label="Callback URL"
-                                    value={webhookUrl}
+                                    value={webhook.url}
+                                    hint={
+                                        webhook.via === 'ngrok' ? (
+                                            <p className="text-xs text-status-good-text">
+                                                Public address from your ngrok
+                                                tunnel. Only the webhook is
+                                                reachable through it.
+                                            </p>
+                                        ) : webhook.via === 'local' ? (
+                                            <p className="text-xs text-status-warning-text">
+                                                Meta cannot reach this local
+                                                address. Run{' '}
+                                                <code>composer tunnel</code> and
+                                                reload this page.
+                                            </p>
+                                        ) : null
+                                    }
                                 />
                                 <CopyField
                                     label="Verify token"

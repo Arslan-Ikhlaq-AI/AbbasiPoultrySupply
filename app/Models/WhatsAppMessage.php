@@ -14,6 +14,10 @@ use Illuminate\Support\Carbon;
  * @property string $from_phone
  * @property string|null $contact_name
  * @property int|null $vendor_id
+ * @property int|null $customer_id
+ * @property string|null $kind rate|order
+ * @property int|null $order_id
+ * @property Carbon|null $resolved_at
  * @property string|null $body
  * @property string $source
  * @property WhatsAppMessageStatus $status
@@ -22,8 +26,8 @@ use Illuminate\Support\Carbon;
  * @property Carbon $received_at
  */
 #[Fillable([
-    'wa_message_id', 'from_phone', 'contact_name', 'vendor_id', 'body',
-    'source', 'status', 'error', 'daily_rate_id', 'received_at',
+    'wa_message_id', 'from_phone', 'contact_name', 'vendor_id', 'customer_id', 'body',
+    'source', 'kind', 'status', 'error', 'daily_rate_id', 'order_id', 'received_at', 'resolved_at',
 ])]
 class WhatsAppMessage extends Model
 {
@@ -34,6 +38,7 @@ class WhatsAppMessage extends Model
         return [
             'status' => WhatsAppMessageStatus::class,
             'received_at' => 'datetime',
+            'resolved_at' => 'datetime',
         ];
     }
 
@@ -41,6 +46,18 @@ class WhatsAppMessage extends Model
     public function vendor(): BelongsTo
     {
         return $this->belongsTo(Vendor::class);
+    }
+
+    /** @return BelongsTo<Customer, $this> */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
+    /** @return BelongsTo<Order, $this> */
+    public function order(): BelongsTo
+    {
+        return $this->belongsTo(Order::class);
     }
 
     /** @return BelongsTo<DailyRate, $this> */

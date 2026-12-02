@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\PickupStatus;
+use App\Enums\PoultryType;
+use Database\Factories\PurchasePlanItemFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
+
+/**
+ * One pickup: collect this much of this type from this vendor.
+ *
+ * @property int $id
+ * @property int $purchase_plan_id
+ * @property int $vendor_id
+ * @property PoultryType $poultry_type
+ * @property string $quantity
+ * @property string|null $rate
+ * @property int|null $trip_id
+ * @property PickupStatus $status
+ * @property string|null $collected_quantity
+ * @property Carbon|null $collected_at
+ * @property int|null $collected_by
+ * @property string|null $note
+ */
+#[Fillable([
+    'purchase_plan_id', 'vendor_id', 'poultry_type', 'quantity', 'rate', 'trip_id',
+    'status', 'collected_quantity', 'collected_at', 'collected_by', 'note',
+])]
+class PurchasePlanItem extends Model
+{
+    /** @use HasFactory<PurchasePlanItemFactory> */
+    use HasFactory;
+
+    protected $attributes = ['status' => 'pending'];
+
+    protected function casts(): array
+    {
+        return [
+            'poultry_type' => PoultryType::class,
+            'status' => PickupStatus::class,
+            'quantity' => 'decimal:2',
+            'rate' => 'decimal:2',
+            'collected_quantity' => 'decimal:2',
+            'collected_at' => 'datetime',
+        ];
+    }
+
+    /** @return BelongsTo<PurchasePlan, $this> */
+    public function plan(): BelongsTo
+    {
+        return $this->belongsTo(PurchasePlan::class, 'purchase_plan_id');
+    }
+
+    /** @return BelongsTo<Vendor, $this> */
+    public function vendor(): BelongsTo
+    {
+        return $this->belongsTo(Vendor::class);
+    }
+
+    /** @return BelongsTo<Trip, $this> */
+    public function trip(): BelongsTo
+    {
+        return $this->belongsTo(Trip::class);
+    }
+
+    /** @return HasOne<Purchase, $this> */
+    public function purchase(): HasOne
+    {
+        return $this->hasOne(Purchase::class);
+    }
+
+    /** Planned cost: quantity x rate. */
+    public function estimatedAmount(): float
+    {
+        return round((float) $this->quantity * (float) $this->rate, 2);
+    }
+}

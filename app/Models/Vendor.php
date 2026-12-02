@@ -16,6 +16,10 @@ use Illuminate\Support\Carbon;
 /**
  * @property int $id
  * @property string $name
+ * @property string $kind vendor|broker
+ * @property string $opening_balance
+ * @property string|float|null $purchases_sum_amount
+ * @property string|float|null $payments_sum_amount
  * @property string|null $contact_person
  * @property string $phone
  * @property string|null $location
@@ -24,16 +28,19 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'contact_person', 'phone', 'location', 'notes', 'is_active'])]
+#[Fillable(['name', 'kind', 'contact_person', 'phone', 'location', 'notes', 'opening_balance', 'is_active'])]
 class Vendor extends Model
 {
     /** @use HasFactory<VendorFactory> */
     use HasFactory;
 
+    protected $attributes = ['kind' => 'vendor', 'opening_balance' => 0];
+
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'opening_balance' => 'decimal:2',
         ];
     }
 
@@ -47,6 +54,41 @@ class Vendor extends Model
     public function latestRate(): HasOne
     {
         return $this->hasOne(DailyRate::class)->latestOfMany('rate_date');
+    }
+
+    /** @return HasMany<Purchase, $this> */
+    public function purchases(): HasMany
+    {
+        return $this->hasMany(Purchase::class);
+    }
+
+    /** @return HasMany<VendorPayment, $this> */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(VendorPayment::class);
+    }
+
+    /**
+     * @param  Builder<Vendor>  $query
+     */
+    #[Scope]
+    protected function withBalance(Builder $query): void
+    {
+        $query->withSum('purchases', 'amount')->withSum('payments', 'amount');
+    }
+
+    /** What we owe this vendor: opening balance + everything bought - everything paid. */
+    public function balance(): float
+    {
+        $bought = array_key_exists('purchases_sum_amount', $this->attributes)
+            ? (float) $this->purchases_sum_amount
+            : (float) $this->purchases()->sum('amount');
+
+        $paid = array_key_exists('payments_sum_amount', $this->attributes)
+            ? (float) $this->payments_sum_amount
+            : (float) $this->payments()->sum('amount');
+
+        return round((float) $this->opening_balance + $bought - $paid, 2);
     }
 
     /** @param  Builder<Vendor>  $query */
