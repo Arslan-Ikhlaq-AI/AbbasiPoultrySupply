@@ -31,8 +31,10 @@ return new class extends Migration
             // Ticked on the rates page: "we are buying from this vendor today".
             $table->boolean('is_selected')->default(false)->after('source');
 
-            $table->dropUnique(['vendor_id', 'rate_date']);
+            // Add the new index before dropping the old one: MySQL refuses to
+            // drop an index the vendor_id foreign key still depends on.
             $table->unique(['vendor_id', 'rate_date', 'poultry_type']);
+            $table->dropUnique(['vendor_id', 'rate_date']);
         });
     }
 
