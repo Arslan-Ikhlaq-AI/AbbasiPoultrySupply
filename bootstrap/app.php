@@ -35,7 +35,8 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleAppearance::class,
             SetLocale::class,
             HandleInertiaRequests::class,
-            AddLinkHeadersForPreloadedAssets::class,
+            // Capped: the full list (~8.5 KB) exceeds LiteSpeed's header limit on Hostinger.
+            AddLinkHeadersForPreloadedAssets::using(20),
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

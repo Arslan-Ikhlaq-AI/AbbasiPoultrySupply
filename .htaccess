@@ -1,10 +1,12 @@
 # Hostinger shared hosting serves this folder (public_html) as the web root.
 # Send every request into Laravel's public/ folder so .env, storage, vendor
 # and the source code are never reachable from the web.
+# The pattern tests the path itself (not REQUEST_URI) so the rewrite cannot
+# loop on LiteSpeed once a request is already inside public/.
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteCond %{REQUEST_URI} !^/public/
-    RewriteRule ^(.*)$ public/$1 [L]
+    RewriteRule ^$ public/ [L]
+    RewriteRule ^((?!public/).*)$ public/$1 [L,NC]
 </IfModule>
 
 <FilesMatch "^\.">
