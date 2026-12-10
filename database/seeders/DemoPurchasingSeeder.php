@@ -5,7 +5,7 @@ namespace Database\Seeders;
 use App\Enums\RateSource;
 use App\Models\DailyRate;
 use App\Models\Vendor;
-use App\Services\WhatsApp\InboundRateMessageHandler;
+use App\Services\WhatsApp\InboundMessageHandler;
 use Illuminate\Database\Seeder;
 
 /**
@@ -14,7 +14,7 @@ use Illuminate\Database\Seeder;
  */
 class DemoPurchasingSeeder extends Seeder
 {
-    public function run(InboundRateMessageHandler $whatsapp): void
+    public function run(InboundMessageHandler $whatsapp): void
     {
         $vendors = collect([
             ['Al-Noor Poultry Farm', 'Tariq Mehmood', '923001110001', 'Kasur'],

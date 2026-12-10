@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Enums\PoultryType;
 use App\Support\PhoneNumber;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -23,6 +24,11 @@ use Illuminate\Support\Carbon;
  * @property string|null $notes
  * @property string $opening_balance
  * @property string|null $credit_limit
+ * @property string $broiler_discount
+ * @property string $broiler_discount_unit
+ * @property string $breeder_discount
+ * @property string $breeder_discount_unit
+ * @property string $layer_discount
  * @property bool $is_active
  * @property bool $needs_review
  * @property string $source
@@ -34,17 +40,31 @@ use Illuminate\Support\Carbon;
 #[Fillable([
     'name', 'phone', 'contact_person', 'address', 'area', 'notes',
     'opening_balance', 'credit_limit', 'is_active', 'needs_review', 'source',
+    'broiler_discount', 'broiler_discount_unit', 'breeder_discount', 'breeder_discount_unit', 'layer_discount',
 ])]
 class Customer extends Model
 {
     /** @use HasFactory<CustomerFactory> */
     use HasFactory;
 
+    public const int KG_PER_MAUND = 40;
+
+    protected $attributes = [
+        'broiler_discount' => 0,
+        'broiler_discount_unit' => 'kg',
+        'breeder_discount' => 0,
+        'breeder_discount_unit' => 'kg',
+        'layer_discount' => 0,
+    ];
+
     protected function casts(): array
     {
         return [
             'opening_balance' => 'decimal:2',
             'credit_limit' => 'decimal:2',
+            'broiler_discount' => 'decimal:2',
+            'breeder_discount' => 'decimal:2',
+            'layer_discount' => 'decimal:2',
             'is_active' => 'boolean',
             'needs_review' => 'boolean',
         ];
@@ -113,6 +133,36 @@ class Customer extends Model
     public function hasOpenOrders(): bool
     {
         return $this->orders()->whereIn('status', OrderStatus::open())->exists();
+    }
+
+    /**
+     * The usual discount for each type, as typed (amount + unit) and per kg / piece,
+     * which is what an order item stores.
+     *
+     * @return array<string, array{amount: float, unit: string, per_base: float}>
+     */
+    public function discounts(): array
+    {
+        $discounts = [];
+
+        foreach (PoultryType::cases() as $type) {
+            $amount = (float) $this->getAttribute($type->value.'_discount');
+            $unit = $type === PoultryType::Layer ? 'piece' : ($this->getAttribute($type->value.'_discount_unit') ?: 'kg');
+
+            $discounts[$type->value] = [
+                'amount' => $amount,
+                'unit' => $unit,
+                'per_base' => round($unit === 'maund' ? $amount / self::KG_PER_MAUND : $amount, 4),
+            ];
+        }
+
+        return $discounts;
+    }
+
+    /** Rs off per kg / piece that a new order for this customer starts with. */
+    public function discountFor(PoultryType $type): float
+    {
+        return $this->discounts()[$type->value]['per_base'];
     }
 
     public function phoneDisplay(): string

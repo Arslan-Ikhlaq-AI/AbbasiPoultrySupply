@@ -1,0 +1,595 @@
+# Abbasi Poultry Supply API
+
+REST API for the mobile app and for other systems. Everything the web app can do is available here,
+and both use the same code, so the numbers always agree.
+
+- Base URL: `https://<your-domain>/api/v1`
+- Format: JSON in, JSON out. Send `Accept: application/json` on every request.
+- Dates are `YYYY-MM-DD`. Times are ISO 8601.
+- Money is in rupees (numbers, no formatting).
+
+## Contents
+
+1. [Signing in](#1-signing-in)
+2. [Units and quantities](#2-units-and-quantities)
+3. [Errors](#3-errors)
+4. [Driver app](#4-driver-app)
+5. [Vendors and rates](#5-vendors-and-rates)
+6. [Purchase planning](#6-purchase-planning)
+7. [Customers](#7-customers)
+8. [Orders](#8-orders)
+9. [Drivers, vehicles and daily assignment](#9-drivers-vehicles-and-daily-assignment)
+10. [Payments](#10-payments)
+11. [Warehouse stock and bulk purchases](#11-warehouse-stock-and-bulk-purchases)
+12. [Reports](#12-reports)
+13. [Webhooks (events sent by the app)](#13-webhooks-events-sent-by-the-app)
+14. [WhatsApp webhook (events received by the app)](#14-whatsapp-webhook-events-received-by-the-app)
+
+---
+
+## 1. Signing in
+
+```http
+POST /api/v1/login
+{ "login": "driver@abbasipoultrysupply.com", "password": "...", "device_name": "Bilal's phone" }
+```
+
+`login` is an email address or a phone number (`0301 4440001`, `+92 301 4440001` and `923014440001` are the same).
+
+```json
+{
+    "token": "3|Xk2...",
+    "user": {
+        "id": 4,
+        "name": "Bilal Ahmed",
+        "email": "driver@...",
+        "phone": "923014440001",
+        "role": "driver",
+        "role_label": "Driver",
+        "is_active": true,
+        "driver_id": 1
+    }
+}
+```
+
+Send the token on every other request:
+
+```
+Authorization: Bearer 3|Xk2...
+```
+
+| Endpoint       | What it does       |
+| -------------- | ------------------ |
+| `GET /me`      | The signed-in user |
+| `POST /logout` | Deletes this token |
+
+Login is limited to 10 tries a minute; everything else to 240 requests a minute per user.
+
+### Roles
+
+| Role               | May use                                        |
+| ------------------ | ---------------------------------------------- |
+| `admin` (owner)    | Everything                                     |
+| `manager`          | Everything except removing payments            |
+| `accountant` (Munshi) | Customers (read), daily collection, payments, reports, dashboard |
+| `driver`           | Only `/driver/*`, and only their own tasks     |
+
+A request outside the role returns `403`. Switching a login off (Staff page) deletes its tokens.
+
+## 2. Units and quantities
+
+There are three poultry types. Quantities and rates are always **stored and returned** in the base unit:
+
+| `poultry_type` | Stored in | Rates are per | You may send `unit`             |
+| -------------- | --------- | ------------- | ------------------------------- |
+| `broiler`      | kg        | kg            | `kg`, `maund` (1 maund = 40 kg) |
+| `breeder`      | kg        | kg            | `kg`                            |
+| `layer`        | pieces    | piece         | `piece`                         |
+
+Wherever you send a `quantity` you may add `unit`; the server converts. `{"quantity": 5, "unit": "maund"}` is saved as
+200 kg. Rates may be sent per maund with `rate_unit: "maund"` where noted. A unit that does not fit the type
+(maund for breeder, kg for layer) is a validation error.
+
+## 3. Errors
+
+| Status | Meaning                                             | Body                                                                            |
+| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `401`  | No token or a bad one                               | `{"message": "Unauthenticated."}`                                               |
+| `403`  | Your role may not do this, or the task is not yours | `{"message": "..."}`                                                            |
+| `404`  | No such record                                      | `{"message": "..."}`                                                            |
+| `422`  | A field is wrong                                    | `{"message": "...", "errors": {"items.0.quantity": ["..."]}}`                   |
+| `422`  | A business rule says no                             | `{"message": "Choose a driver for order #12 before sending it."}` (no `errors`) |
+| `429`  | Too many requests                                   |                                                                                 |
+
+Business-rule messages are written for the end user and can be shown as they are.
+
+---
+
+## 4. Driver app
+
+A driver sees a pickup only after the office has **sent the purchase plan**, and an order only after the
+office has **sent the order**. Everything is limited to the driver's own vehicle for the day.
+
+### `GET /driver/tasks?date=2026-12-03`
+
+`date` defaults to today.
+
+```json
+{
+    "data": {
+        "date": "2026-12-03",
+        "trip": {
+            "id": 7,
+            "date": "2026-12-03",
+            "status": "dispatched",
+            "label": "Bilal Ahmed · LEA-1234",
+            "driver": {
+                "id": 1,
+                "name": "Bilal Ahmed",
+                "phone": "923014440001",
+                "phone_display": "+92 301 4440001"
+            },
+            "vehicle": {
+                "id": 1,
+                "name": "Shehzore 1",
+                "plate_number": "LEA-1234",
+                "capacity_kg": 2500
+            }
+        },
+        "pickups": [
+            {
+                "id": 12,
+                "poultry_type": "broiler",
+                "unit": "kg",
+                "quantity": 300,
+                "rate": 508,
+                "estimated_amount": 152400,
+                "status": "pending",
+                "collected_quantity": null,
+                "collected_at": null,
+                "note": null,
+                "farm": {
+                    "name": "Al-Noor Farm",
+                    "address": "Kot Abdul Malik, Sheikhupura Road",
+                    "phone": "923001234567",
+                    "phone_display": "+92 300 1234567"
+                },
+                "vendor": {
+                    "id": 2,
+                    "name": "Green Valley Farms",
+                    "kind": "vendor",
+                    "contact_person": "Imran Haider",
+                    "phone": "923001110002",
+                    "phone_display": "+92 300 1110002",
+                    "location": "Sheikhupura"
+                }
+            }
+        ],
+        "deliveries": [
+            {
+                "id": 31,
+                "number": "#31",
+                "delivery_date": "2026-12-03",
+                "status": "pending",
+                "status_label": "Pending",
+                "note": "Before 11am",
+                "sent_at": "2026-12-03T07:55:00+05:00",
+                "estimated_amount": 83200,
+                "total_amount": 0,
+                "paid_amount": 0,
+                "outstanding": 0,
+                "payment_status": null,
+                "customer": {
+                    "id": 3,
+                    "name": "Grill House",
+                    "phone": "923214440003",
+                    "phone_display": "+92 321 4440003",
+                    "address": "Commercial Area, Street 3",
+                    "area": "DHA Phase 5"
+                },
+                "items": [
+                    {
+                        "id": 44,
+                        "poultry_type": "broiler",
+                        "unit": "kg",
+                        "quantity": 120,
+                        "rate": 560,
+                        "delivered_quantity": null,
+                        "amount": 0
+                    },
+                    {
+                        "id": 45,
+                        "poultry_type": "layer",
+                        "unit": "piece",
+                        "quantity": 40,
+                        "rate": 400,
+                        "delivered_quantity": null,
+                        "amount": 0
+                    }
+                ]
+            }
+        ],
+        "summary": {
+            "pickups_total": 1,
+            "pickups_done": 0,
+            "deliveries_total": 1,
+            "deliveries_done": 0,
+            "cash_collected": 0
+        }
+    }
+}
+```
+
+With no vehicle assigned for the day, `trip` is `null` and the lists are empty.
+
+Order `status` values: `needs_confirmation`, `pending`, `collected` (collected from vendor), `in_transit`,
+`delivered`, `partially_delivered`, `failed`, `cancelled`.
+
+### Updates the driver sends
+
+| Endpoint                            | Body                                                                       | Result                                                                                                                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /driver/pickups/{id}/collect` | `{"poultry_type": "broiler", "quantity": 298, "unit": "kg", "note": null}` | Pickup becomes `collected`; the purchase is recorded; the stock is on the vehicle. When all the driver's pickups are collected, their waiting orders become `collected`. |
+| `POST /driver/orders/{id}/start`    | none                                                                       | Order becomes `in_transit`                                                                                                                                               |
+| `POST /driver/orders/{id}/deliver`  | see below                                                                  | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
+| `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                            | Order becomes `failed`                                                                                                                                                   |
+| `POST /driver/returns`              | `{"poultry_type": "breeder", "quantity": 35, "note": "Unsold"}`            | Unsold stock moves from the vehicle to the warehouse                                                                                                                     |
+
+**Deliver**
+
+```json
+{
+    "items": [
+        { "id": 44, "delivered_quantity": 118.5 },
+        { "id": 45, "delivered_quantity": 40 }
+    ],
+    "amount_collected": 50000,
+    "method": "cash",
+    "note": null,
+    "partial": null
+}
+```
+
+- Leave `items` out to deliver exactly what was ordered.
+- `amount_collected` is the money taken on the spot (0 if the customer pays later). `method`: `cash`, `bank`, `online`, `cheque`.
+- `partial`: leave `null` and the server decides. Weighed birds within 5% of the ordered weight count as a full delivery; pieces must match exactly. Send `true`/`false` to decide yourself.
+- The bill is delivered quantity x rate. The response is the order with `total_amount`, `paid_amount`, `outstanding` and `payment_status` (`unpaid`, `partial`, `paid`).
+
+Every update is saved straight to the same database the web app reads, and fires the matching webhook
+(section 13), so the office sees it at once.
+
+---
+
+## 5. Vendors and rates
+
+| Endpoint                                                           | Notes                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /vendors?active=1&kind=broker`                                | Each vendor has `balance`: what we owe them                                                                                                                                                                                                                  |
+| `POST /vendors`                                                    | `name`, `phone` (required), `kind` (`vendor`\|`broker`), `contact_person`, `location`, `notes`, `opening_balance`, `is_active`                                                                                                                               |
+| `GET /vendors/{id}` · `PUT /vendors/{id}` · `DELETE /vendors/{id}` | A vendor with purchases cannot be deleted; mark it inactive                                                                                                                                                                                                  |
+| `GET /vendors/{id}/ledger`                                         | Balance, purchases and payments                                                                                                                                                                                                                              |
+| `POST /vendors/{id}/payments`                                      | `amount`, `paid_on`, `method`, `note`: money we paid the vendor                                                                                                                                                                                              |
+| `GET /rates?date=&type=&vendor_id=`                                | Rates for a day, cheapest first                                                                                                                                                                                                                              |
+| `GET /rates/compare?date=`                                         | Per poultry type: lowest, highest, average and every vendor's rate                                                                                                                                                                                           |
+| `GET /rates/history?vendor_id=&type=&days=30`                      | Rate history                                                                                                                                                                                                                                                 |
+| `POST /rates`                                                      | `vendor_id`, `rate_date`, `poultry_type`, `rate`, `rate_unit` (`maund` allowed for broiler), `quantity` (available), `note`, `farm_name`, `farm_address`, `farm_phone` (where to collect). Saving again for the same vendor, day and type replaces the rate. |
+| `POST /rates/{id}/select`                                          | `{"selected": true}`: "we buy from this vendor today"                                                                                                                                                                                                        |
+| `DELETE /rates/{id}`                                               |                                                                                                                                                                                                                                                              |
+
+```json
+// POST /rates  {"vendor_id": 2, "rate_date": "2026-12-03", "poultry_type": "broiler", "rate": 20800, "rate_unit": "maund"}
+{
+    "data": {
+        "id": 91,
+        "date": "2026-12-03",
+        "poultry_type": "broiler",
+        "unit": "kg",
+        "rate": 520,
+        "rate_per_maund": 20800,
+        "quantity": null,
+        "note": null,
+        "farm": {
+            "name": "Al-Noor Farm",
+            "address": "Sheikhupura Road",
+            "phone": "923001234567",
+            "phone_display": "+92 300 1234567"
+        },
+        "source": "manual",
+        "is_selected": false,
+        "vendor": { "id": 2, "name": "Green Valley Farms", "...": "..." }
+    }
+}
+```
+
+`farm` is where the vendor or broker sends us for the birds, or `null`. Leave all three `farm_*` fields out to keep
+the farm already saved; send them empty to clear it. A pickup added to the purchase plan copies the farm from the
+vendor's rate for that day and type, and pending pickups follow when the rate's farm changes, so the driver's
+`GET /driver/tasks` always has `pickups[].farm`.
+
+## 6. Purchase planning
+
+A plan is addressed by its date. It is created the first time you touch it.
+
+| Endpoint                                 | Notes                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `GET /purchase-plans/{date}`             | The plan with its pickups (`items`)                                                                                |
+| `POST /purchase-plans/{date}/items`      | `vendor_id`, `poultry_type`, `quantity`, `unit`, `rate` (empty = the vendor's rate for the day), `trip_id`, `note` |
+| `PUT /purchase-plan-items/{id}`          | `poultry_type`, `quantity`, `unit`, `rate`, `note`, `trip_id`                                                      |
+| `DELETE /purchase-plan-items/{id}`       | Only while it is still pending                                                                                     |
+| `POST /purchase-plan-items/{id}/assign`  | `{"trip_id": 7}` or `{"trip_id": null}`                                                                            |
+| `POST /purchase-plans/{date}/confirm`    | Needs at least one pickup, each with a rate                                                                        |
+| `POST /purchase-plans/{date}/send`       | Pushes the pickups to the drivers. Needs a confirmed plan and a driver on every pickup.                            |
+| `POST /purchase-plans/{date}/reopen`     | Back to draft                                                                                                      |
+| `POST /purchase-plan-items/{id}/collect` | `poultry_type`, `quantity`, `unit`: same as the driver's "collect", for the office                                 |
+| `POST /purchase-plan-items/{id}/undo`    | Undo a collection entered by mistake                                                                               |
+
+Splitting a purchase is just several items of the same type: 300 kg from one vendor and 200 kg from another.
+
+## 7. Customers
+
+| Endpoint                                                                 | Notes                                                                                                                    |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET /customers?search=&owing=1`                                         | `balance` is what the customer owes (negative = paid in advance)                                                         |
+| `POST /customers`                                                        | `name`, `phone` (required), `contact_person`, `address`, `area`, `notes`, `opening_balance`, `credit_limit`, `is_active` |
+| `GET /customers/{id}` · `PUT /customers/{id}` · `DELETE /customers/{id}` | A customer with orders or payments cannot be deleted                                                                     |
+| `GET /customers/{id}/orders`                                             | Order history (paginated)                                                                                                |
+| `GET /customers/{id}/payments`                                           | Payment history (paginated)                                                                                              |
+
+`needs_review: true` marks a customer created automatically from a WhatsApp order; saving the customer clears it.
+
+## 8. Orders
+
+| Endpoint                                                                         | Notes                                                                                                                                |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /orders?date=&from=&to=&status=&customer_id=&trip_id=&unpaid=1&per_page=50` | Paginated                                                                                                                            |
+| `POST /orders`                                                                   | See below                                                                                                                            |
+| `GET /orders/{id}` · `PUT /orders/{id}`                                          | Only orders not yet delivered can be changed                                                                                         |
+| `POST /orders/{id}/confirm`                                                      | A WhatsApp order that needed checking becomes `pending`                                                                              |
+| `POST /orders/{id}/cancel` · `/start` · `/deliver` · `/fail` · `/reopen`         | Same bodies as the driver endpoints. `reopen` puts a finished order back to `pending` (not allowed once money was collected for it). |
+| `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` (`null` takes them back)                                                                     |
+| `POST /orders/send`                                                              | `{"order_ids": [31, 32]}`: push to the drivers' app. Each order needs a driver first.                                                |
+| `GET /selling-rates?date=` · `POST /selling-rates`                               | The rate we sell at: `rate_date`, `poultry_type`, `rate`. New orders without a rate use it.                                          |
+
+```json
+// POST /orders
+{
+    "customer_id": 3,
+    "delivery_date": "2026-12-03",
+    "note": "Before 11am",
+    "items": [
+        { "poultry_type": "broiler", "quantity": 3, "unit": "maund" },
+        { "poultry_type": "layer", "quantity": 40, "rate": 400 }
+    ]
+}
+```
+
+`estimated_amount` is ordered quantity x rate. `total_amount` is what was actually delivered x rate, and is 0 until delivery.
+
+## 9. Drivers, vehicles and daily assignment
+
+| Endpoint                                              | Notes                                                                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET/POST /drivers`, `GET/PUT/DELETE /drivers/{id}`   | `name`, `phone`, `license_number`, `notes`, `is_active`. (Driver logins are created on the web Drivers & vehicles page.) |
+| `GET/POST /vehicles`, `GET/PUT/DELETE /vehicles/{id}` | `name`, `plate_number`, `capacity_kg`, `notes`, `is_active`                                                              |
+| `GET /trips?date=`                                    | A trip is one driver + one vehicle for one day                                                                           |
+| `POST /trips`                                         | `trip_date`, `driver_id`, `vehicle_id`, `note`. A driver has one vehicle per day, and a vehicle one driver.              |
+| `GET /trips/{id}`                                     | The trip with its `pickups` and `orders`                                                                                 |
+| `PUT /trips/{id}` · `DELETE /trips/{id}`              | Deleting hands its tasks back; not allowed once something was collected or delivered                                     |
+| `POST /trips/{id}/assign`                             | `{"order_ids": [...], "pickup_ids": [...]}`                                                                              |
+| `POST /trips/{id}/send`                               | Push this trip's orders to the driver's app                                                                              |
+
+## 10. Payments
+
+| Endpoint                                             | Notes                                                                                           |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET /payments/outstanding`                          | Customers who owe money, biggest first, each with unpaid `deliveries` and `opening_outstanding` |
+| `POST /payments`                                     | `customer_id`, `amount`, `order_id` (optional), `paid_on` (default today), `method`, `note`     |
+| `GET /payments?date=&from=&to=&customer_id=&source=` | `source`: `delivery` (taken by the driver) or `collection` (collected later by the accountant)  |
+| `DELETE /payments/{id}`                              | Owner only. The amount goes back on the delivery.                                               |
+
+One collection can pay off several deliveries. The money is used in this order: the delivery named by
+`order_id` (if any), the customer's opening balance, the oldest unpaid deliveries, and anything left is kept as
+an advance. Each part is its own payment row; all rows of one collection share a `receipt`.
+
+```json
+// POST /payments  {"customer_id": 1, "amount": 30000}      (the customer owed 50,000)
+{
+    "receipt": "R261203-7QK2MX",
+    "amount": 30000,
+    "customer_balance": 20000,
+    "data": [
+        {
+            "id": 18,
+            "receipt": "R261203-7QK2MX",
+            "amount": 30000,
+            "paid_on": "2026-12-03",
+            "method": "cash",
+            "source": "collection",
+            "kind": "delivery",
+            "balance_before": 50000,
+            "balance_after": 20000,
+            "order": {
+                "id": 27,
+                "number": "#27",
+                "delivery_date": "2026-12-02"
+            }
+        }
+    ]
+}
+```
+
+`balance_before` / `balance_after` are what was owed on that delivery (or opening balance) before and after the payment.
+
+### The accountant's daily collection: `GET /collections?date=2026-12-09`
+
+Day 1 the drivers deliver and take what customers pay at the door. Day 2 the accountant opens day 1
+(`date` defaults to yesterday) and collects the rest. The answer has:
+
+- `delivered`: each customer delivered to on `date`, customers who still owe anything first. Each has
+  `orders` (that day's deliveries with `items`, `driver`, `total`, `paid_driver`, `paid_office`, `waiting`,
+  `outstanding`), `day.status` (`paid_to_driver`, `closed`, `partial`, `unpaid`), `earlier` (their other
+  deliveries not fully paid, oldest first), `opening_outstanding` and `balance` (everything owed now).
+- `others`: every other customer who still owes, biggest balance first, with `earlier`, `opening_outstanding`
+  and `last_delivery`.
+- `drivers.rows`: money each driver took at the door on `date`, and `handed_over` once the driver
+  settlement for that day is settled (`null` before).
+- `totals`: `sales`, `paid_driver`, `day_outstanding`, `earlier_outstanding`, `others_outstanding`,
+  `all_outstanding`, `collected_today`, …
+
+To collect, `POST /payments` with the `order_id`. Paid in full, the delivery is closed
+(`outstanding` 0); part paid, it stays in the list with what is left until it is paid.
+
+
+## 11. Warehouse stock and bulk purchases
+
+Stock is in one of two places: in the `warehouse`, or on a `vehicle` (out with a driver).
+
+| Event                         | Effect                                           |
+| ----------------------------- | ------------------------------------------------ |
+| Driver collects from a vendor | vehicle +                                        |
+| Bulk purchase                 | warehouse +                                      |
+| Delivery to a customer        | vehicle - (an order with no driver: warehouse -) |
+| Unsold stock returned         | vehicle -, warehouse +                           |
+| Loss, or a manual correction  | wherever it happened                             |
+
+| Endpoint                                       | Notes                                                                                                                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /stock`                                   | Per type: `warehouse`, `vehicle`, `unit_cost`, `value`                                                                         |
+| `GET /stock/movements?type=&from=&to=`         | Every change, with who and why                                                                                                 |
+| `POST /stock/returns`                          | `poultry_type`, `quantity`, `unit`, `trip_id` (optional), `note`                                                               |
+| `POST /stock/losses`                           | `poultry_type`, `quantity`, `unit`, `reason` (required), `trip_id` (optional)                                                  |
+| `POST /stock/adjustments`                      | `poultry_type`, `counted`, `reason`: sets the warehouse balance to the counted quantity. The user and the reason are recorded. |
+| `GET /bulk-purchases` · `POST /bulk-purchases` | Buy straight into the warehouse: `vendor_id`, `purchase_date`, `poultry_type`, `quantity`, `unit`, `rate`, `rate_unit`, `note` |
+| `DELETE /bulk-purchases/{id}`                  | Removes the purchase and its stock                                                                                             |
+
+## 12. Reports
+
+All take `?from=YYYY-MM-DD&to=YYYY-MM-DD` (both default to today), so a day, a week or a month all work.
+
+| Endpoint                             | Notes                                                                                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /dashboard`                     | Everything on the web "Today" screen                                                                                                                                        |
+| `GET /reports/delivery-settlement`   | Report 1: one row per delivery in the period, with `total_amount`, `collected_at_delivery`, `outstanding_at_delivery`, `outstanding_now`, status, driver and vehicle        |
+| `GET /reports/collection-settlement` | Report 2: one row per payment the cashier collected in the period for earlier deliveries, with `delivery_date`, `balance_before`, `amount`, `balance_after`, `collected_by` |
+| `GET /reports/summary`               | Purchases, sales, collections, estimated profit, per-type totals, a per-day series, and where things stand now (customers owe, we owe vendors, stock value)                 |
+
+The two settlement reports are kept apart on purpose: the first is the value of what was delivered in the
+period; the second is money received in the period for deliveries made before.
+
+---
+
+## 13. Webhooks (events sent by the app)
+
+Add an address on the web app's **Webhooks** page (owner only). When something happens, the app sends a
+`POST` with a JSON body to every active address subscribed to that event.
+
+```http
+POST https://your-server.example.com/hooks
+Content-Type: application/json
+User-Agent: AbbasiPoultry-Webhooks/1.0
+X-Abbasi-Event: delivery.completed
+X-Abbasi-Delivery: 5f0c6d0e-7f0a-4c3e-9a51-0d7f4a1c2b3d
+X-Abbasi-Signature: sha256=3b1f...
+
+{
+  "id": "5f0c6d0e-7f0a-4c3e-9a51-0d7f4a1c2b3d",
+  "event": "delivery.completed",
+  "created_at": "2026-12-03T10:42:11+05:00",
+  "data": { "order": { "id": 31, "status": "delivered", "...": "..." }, "amount_collected": 50000 }
+}
+```
+
+### Checking the signature
+
+`X-Abbasi-Signature` is `sha256=` followed by the HMAC-SHA256 of the **raw request body**, keyed with the
+address's secret (shown on the Webhooks page).
+
+```php
+$expected = 'sha256='.hash_hmac('sha256', file_get_contents('php://input'), $secret);
+if (! hash_equals($expected, $_SERVER['HTTP_X_ABBASI_SIGNATURE'] ?? '')) { http_response_code(401); exit; }
+```
+
+```js
+const expected =
+    'sha256=' +
+    crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+```
+
+### Delivery and retries
+
+- Answer with any `2xx` within 10 seconds.
+- Anything else is tried again after 30 s, 2 min, 10 min and 30 min (5 attempts in all), then marked failed.
+- `id` (also in `X-Abbasi-Delivery`) is the same on every retry: use it to ignore repeats.
+- Every attempt is listed on the Webhooks page, with a "Try again" button.
+- Retries need the queue worker (`php artisan queue:work`) and the scheduler to be running.
+
+### Events
+
+| Event                     | When                                               | `data`                                      |
+| ------------------------- | -------------------------------------------------- | ------------------------------------------- |
+| `rate.received`           | A vendor rate was saved (WhatsApp or by hand)      | `rate`                                      |
+| `order.created`           | A customer order was created (WhatsApp or by hand) | `order`                                     |
+| `purchase_plan.confirmed` | The day's purchase plan was confirmed              | `plan`                                      |
+| `purchase_plan.sent`      | The plan was pushed to the drivers                 | `plan`                                      |
+| `orders.assigned`         | Orders were given to a driver                      | `trip`, `order_ids`                         |
+| `orders.sent`             | Orders were pushed to the drivers                  | `orders`                                    |
+| `vehicle.assigned`        | A vehicle was given to a driver for a day          | `trip`                                      |
+| `pickup.collected`        | Poultry was collected from a vendor                | `pickup`, `plan_date`, `amount`             |
+| `delivery.started`        | The driver is on the way                           | `order`                                     |
+| `delivery.completed`      | A delivery was completed                           | `order`, `amount_collected`                 |
+| `delivery.partial`        | A partial delivery was completed                   | `order`, `amount_collected`                 |
+| `delivery.failed`         | A delivery failed                                  | `order`                                     |
+| `payment.collected`       | Money was received (driver or cashier)             | `receipt`, `amount`, `customer`, `payments` |
+| `stock.returned`          | Stock was returned to the warehouse                | `movement`, `warehouse_balance`             |
+| `webhook.test`            | "Send test" was pressed                            | `message`                                   |
+
+The `order`, `plan`, `pickup`, `trip`, `rate` and `payments` objects have the same shape as in the API responses above.
+
+A typical use: the mobile app's server subscribes to `purchase_plan.sent` and `orders.sent` and sends a push
+notification to the driver, who then loads `GET /driver/tasks`.
+
+## 14. WhatsApp webhook (events received by the app)
+
+| Endpoint                  | Used for                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------- |
+| `GET /webhooks/whatsapp`  | Meta's one-time verification (`hub.verify_token` must equal `WHATSAPP_VERIFY_TOKEN`)            |
+| `POST /webhooks/whatsapp` | Incoming messages. With `WHATSAPP_APP_SECRET` set, the `X-Hub-Signature-256` header is checked. |
+
+Who is writing decides what a message means: a vendor's saved number sends rates, a customer's saved number
+sends an order, and an unknown number that says "order" becomes a new customer with an order waiting to be
+checked. The same message delivered twice (same WhatsApp message id), or the same order text sent again within
+10 minutes, creates nothing new. Anything unclear is kept on the WhatsApp page under "Needs your attention"
+instead of being guessed.
+
+**Vendor rate templates** (one per line; several lines in one message are fine)
+
+```
+BROILER 20800 MAUND      Rs per maund, 40 kg (saved as Rs 520/kg)
+BROILER 520              Rs per kg
+BREEDER 410              Rs per kg
+LAYER 350                Rs per piece
+BROILER 20800 MAUND QTY 1500 NOTE ready after 4pm
+```
+
+The farm to collect from, one line each (optional; it applies to every rate in the message):
+
+```
+BROILER 20800 MAUND
+FARM Al-Noor Farm                 farm name
+ADDRESS Sheikhupura Road          farm address
+CONTACT 0300 1234567              farm contact number
+```
+
+Farm lines may also start with `FARM NAME`, `PHONE`, `MOBILE`, `NUMBER`, `LOCATION`, or in Urdu `فارم`, `پتہ`, `رابطہ`.
+A message without farm lines keeps the farm already saved for that rate. The driver sees the farm on the pickup.
+
+**Customer order templates**
+
+```
+ORDER BROILER 200 KG
+ORDER BROILER 5 MAUND    saved as 200 kg
+ORDER BREEDER 50 KG
+ORDER LAYER 30           pieces
+```
+
+Add `KAL` or `TOMORROW` for delivery the next day. Urdu keywords and digits are understood.

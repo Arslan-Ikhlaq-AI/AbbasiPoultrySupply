@@ -1,25 +1,24 @@
-import { usePage } from '@inertiajs/react';
-
 import AppLogoIcon from '@/components/app-logo-icon';
 
-export default function AppLogo() {
-    const { name } = usePage().props;
-    const [first, ...rest] = name.split(' ');
+/** The name shown beside the logo in the menu and the top bar. */
+const BRAND = { name: 'Abbasi', tagline: 'Poultry Services' };
 
+export default function AppLogo() {
     return (
         <>
-            <div className="flex aspect-square size-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white shadow-sm ring-1 ring-white/20">
-                <AppLogoIcon className="size-8 object-cover" alt={name} />
+            <div className="flex aspect-square size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white shadow-md ring-1 shadow-black/25 ring-white/25">
+                <AppLogoIcon
+                    className="size-9 object-cover"
+                    alt={`${BRAND.name} ${BRAND.tagline}`}
+                />
             </div>
-            <div className="ml-1 grid flex-1 text-left leading-tight">
-                <span className="truncate text-[15px] font-extrabold tracking-tight text-sidebar-accent-foreground">
-                    {first}
+            <div className="grid min-w-0 flex-1 gap-0.5 text-start leading-none">
+                <span className="truncate text-[17px] font-bold tracking-tight text-sidebar-accent-foreground">
+                    {BRAND.name}
                 </span>
-                {rest.length > 0 && (
-                    <span className="truncate text-[10px] font-semibold tracking-[0.16em] text-brand-gold uppercase">
-                        {rest.join(' ')}
-                    </span>
-                )}
+                <span className="truncate text-[11px] font-semibold tracking-[0.16em] text-brand-gold uppercase">
+                    {BRAND.tagline}
+                </span>
             </div>
         </>
     );

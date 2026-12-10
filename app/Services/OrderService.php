@@ -1,0 +1,599 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentSource;
+use App\Enums\PoultryType;
+use App\Enums\TripStatus;
+use App\Enums\Unit;
+use App\Enums\WebhookEvent;
+use App\Exceptions\BusinessRuleException;
+use App\Http\Resources\OrderResource;
+use App\Models\Customer;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\SellingRate;
+use App\Models\Trip;
+use App\Models\User;
+use App\Services\Webhooks\WebhookDispatcher;
+use App\Support\Activity;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Customer orders, from creation to delivery.
+ *
+ * @phpstan-type ItemInput array{poultry_type: PoultryType, quantity: float, rate?: float|null, discount?: float|null}
+ */
+class OrderService
+{
+    /** A weighed delivery this close to the ordered weight still counts as complete. */
+    private const WEIGHT_TOLERANCE = 0.95;
+
+    public function __construct(
+        private readonly StockService $stock,
+        private readonly PaymentService $payments,
+        private readonly WebhookDispatcher $webhooks,
+    ) {}
+
+    /**
+     * @param  list<ItemInput>  $items  quantities in kg / pieces
+     */
+    public function create(
+        Customer $customer,
+        string $date,
+        array $items,
+        ?string $note = null,
+        string $source = 'manual',
+        ?User $by = null,
+        OrderStatus $status = OrderStatus::Pending,
+    ): Order {
+        $this->assertItems($items);
+
+        // An item that does not say its discount gets the customer's usual one.
+        $items = array_map(fn (array $item) => [
+            ...$item,
+            'discount' => $item['discount'] ?? $customer->discountFor($item['poultry_type']),
+        ], $items);
+
+        $order = DB::transaction(function () use ($customer, $date, $items, $note, $source, $by, $status) {
+            $order = Order::create([
+                'customer_id' => $customer->id,
+                'delivery_date' => $date,
+                'status' => $status,
+                'source' => $source,
+                'note' => $note,
+                'created_by' => $by?->id,
+            ]);
+
+            $this->writeItems($order, $items);
+
+            return $order;
+        });
+
+        $order->load('customer', 'items');
+
+        $this->webhooks->dispatch(WebhookEvent::OrderCreated, ['order' => $this->payload($order)]);
+
+        return $order;
+    }
+
+    /**
+     * Change an order that has not gone out yet.
+     *
+     * @param  list<ItemInput>  $items
+     */
+    public function update(Order $order, string $date, array $items, ?string $note = null): Order
+    {
+        if (! $order->status->isOpen()) {
+            throw new BusinessRuleException(__('This order is already :status and cannot be changed.', ['status' => strtolower(__($order->status->label()))]));
+        }
+
+        $this->assertItems($items);
+
+        DB::transaction(function () use ($order, $date, $items, $note) {
+            // A new day means a new driver has to be chosen.
+            $moved = $order->delivery_date !== $date;
+
+            $order->update([
+                'delivery_date' => $date,
+                'note' => $note,
+                'trip_id' => $moved ? null : $order->trip_id,
+                'sent_at' => $moved ? null : $order->sent_at,
+            ]);
+
+            $order->items()->delete();
+            $this->writeItems($order, $items);
+        });
+
+        return $order->load('customer', 'items');
+    }
+
+    /**
+     * Correct the selling rate (and discount) after delivery; the amount owed follows.
+     *
+     * @param  array<int, float>  $rates  order item id => rate
+     * @param  array<int, float>  $discounts  order item id => discount per kg / piece (missing = keep it)
+     */
+    public function updateRates(Order $order, array $rates, array $discounts = []): Order
+    {
+        DB::transaction(function () use ($order, $rates, $discounts) {
+            foreach ($order->items as $item) {
+                if (! array_key_exists($item->id, $rates)) {
+                    continue;
+                }
+
+                $rate = round($rates[$item->id], 2);
+                $discount = round($discounts[$item->id] ?? (float) $item->discount, 4);
+
+                if ($discount > $rate) {
+                    throw new BusinessRuleException(__('The discount cannot be more than the rate.'));
+                }
+
+                $item->fill(['rate' => $rate, 'discount' => $discount]);
+                $item->amount = round((float) $item->delivered_quantity * $item->netRate(), 2);
+                $item->save();
+            }
+
+            if ($order->status->isDelivered()) {
+                $order->update(['total_amount' => round((float) $order->items()->sum('amount'), 2)]);
+            }
+        });
+
+        Activity::log('order.rates_changed', "Changed the rates on order {$order->number()}", $order);
+
+        return $order->load('items');
+    }
+
+    /** A person has checked a WhatsApp order and it is fine. */
+    public function confirm(Order $order): Order
+    {
+        if ($order->status === OrderStatus::NeedsConfirmation) {
+            $order->update(['status' => OrderStatus::Pending]);
+        }
+
+        return $order;
+    }
+
+    public function cancel(Order $order, ?User $by = null): Order
+    {
+        if (! $order->status->isOpen()) {
+            throw new BusinessRuleException(__('Only orders that are not delivered yet can be cancelled.'));
+        }
+
+        $order->update(['status' => OrderStatus::Cancelled, 'trip_id' => null, 'sent_at' => null]);
+
+        Activity::log('order.cancelled', "Cancelled order {$order->number()} for {$order->customer->name}", $order, user: $by);
+
+        return $order;
+    }
+
+    /**
+     * Give orders to a driver and vehicle (or take them back with null).
+     *
+     * @param  iterable<Order>  $orders
+     */
+    public function assign(iterable $orders, ?Trip $trip, ?User $by = null): int
+    {
+        $assigned = collect();
+
+        DB::transaction(function () use ($orders, $trip, $assigned) {
+            foreach ($orders as $order) {
+                if (! $order->status->isOpen()) {
+                    throw new BusinessRuleException(__('Order :number is already :status.', ['number' => $order->number(), 'status' => strtolower(__($order->status->label()))]));
+                }
+
+                if ($trip && $trip->trip_date !== $order->delivery_date) {
+                    throw new BusinessRuleException(__('Order :number is for a different day than this driver.', ['number' => $order->number()]));
+                }
+
+                // Made before the day's selling rate was set: the price is not final yet.
+                if ($trip && $order->ratePending()) {
+                    throw new BusinessRuleException(__("Order :number is still on an earlier day's rate. Set today's selling rate first, then give it to a driver.", ['number' => $order->number()]));
+                }
+
+                $order->update([
+                    'trip_id' => $trip?->id,
+                    'sent_at' => $trip ? $order->sent_at : null,
+                ]);
+
+                $assigned->push($order);
+            }
+        });
+
+        if ($trip && $assigned->isNotEmpty()) {
+            Activity::log('orders.assigned', "Assigned {$assigned->count()} order(s) to {$trip->label()}", $trip, user: $by);
+
+            $this->webhooks->dispatch(WebhookEvent::OrdersAssigned, [
+                'trip' => $this->tripPayload($trip),
+                'order_ids' => $assigned->pluck('id')->all(),
+            ]);
+        }
+
+        return $assigned->count();
+    }
+
+    /**
+     * Push orders to the drivers' mobile app. A driver only sees orders that were sent.
+     *
+     * @param  iterable<Order>  $orders
+     */
+    public function send(iterable $orders, ?User $by = null): int
+    {
+        $sent = collect();
+
+        DB::transaction(function () use ($orders, $sent) {
+            foreach ($orders as $order) {
+                if (! $order->status->isOpen()) {
+                    continue;
+                }
+
+                if ($order->status === OrderStatus::NeedsConfirmation) {
+                    throw new BusinessRuleException(__('Check and confirm order :number before sending it.', ['number' => $order->number()]));
+                }
+
+                if ($order->trip_id === null) {
+                    throw new BusinessRuleException(__('Choose a driver for order :number before sending it.', ['number' => $order->number()]));
+                }
+
+                $order->update(['sent_at' => now()]);
+                $sent->push($order);
+            }
+
+            Trip::query()
+                ->whereIn('id', $sent->pluck('trip_id')->unique())
+                ->where('status', TripStatus::Planned)
+                ->update(['status' => TripStatus::Dispatched, 'dispatched_at' => now()]);
+        });
+
+        if ($sent->isNotEmpty()) {
+            Activity::log('orders.sent', "Sent {$sent->count()} order(s) to the drivers", user: $by);
+
+            $this->webhooks->dispatch(WebhookEvent::OrdersSent, [
+                'orders' => OrderResource::collection(
+                    Order::query()->with('customer', 'items', 'trip.driver', 'trip.vehicle')->findMany($sent->pluck('id')),
+                )->resolve(),
+            ]);
+        }
+
+        return $sent->count();
+    }
+
+    /** The driver has left for the customer. */
+    public function start(Order $order, ?User $by = null): Order
+    {
+        if (! in_array($order->status, [OrderStatus::Pending, OrderStatus::Collected, OrderStatus::InTransit], true)) {
+            throw new BusinessRuleException(__('This order cannot be marked as on the way.'));
+        }
+
+        $order->update(['status' => OrderStatus::InTransit]);
+
+        $this->webhooks->dispatch(WebhookEvent::DeliveryStarted, ['order' => $this->payload($order)]);
+
+        return $order;
+    }
+
+    /**
+     * Record what was handed over and any money taken on the spot.
+     *
+     * @param  array<int, float>  $quantities  order item id => delivered quantity (kg / pieces). Missing = everything ordered.
+     * @param  bool|null  $partial  null = work it out from the quantities
+     */
+    public function deliver(
+        Order $order,
+        array $quantities = [],
+        float $amountCollected = 0,
+        PaymentMethod $method = PaymentMethod::Cash,
+        ?User $by = null,
+        ?string $note = null,
+        ?bool $partial = null,
+    ): Order {
+        if ($order->status === OrderStatus::NeedsConfirmation) {
+            throw new BusinessRuleException(__('Check and confirm this order before delivering it.'));
+        }
+
+        if (! $order->status->isOpen()) {
+            throw new BusinessRuleException(__('This order is already :status.', ['status' => strtolower(__($order->status->label()))]));
+        }
+
+        if ($amountCollected < 0) {
+            throw new BusinessRuleException(__('The amount collected cannot be less than zero.'));
+        }
+
+        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial) {
+            $order->load('items', 'customer');
+            $short = false;
+            $total = 0.0;
+
+            foreach ($order->items as $item) {
+                $delivered = round(max(0, (float) ($quantities[$item->id] ?? $item->quantity)), 2);
+                $rate = $item->rate !== null
+                    ? (float) $item->rate
+                    : (SellingRate::rateFor($item->poultry_type, $order->delivery_date) ?? 0.0);
+
+                $item->update([
+                    'delivered_quantity' => $delivered,
+                    'rate' => $rate,
+                    'amount' => round($delivered * $item->netRate($rate), 2),
+                ]);
+
+                $total += (float) $item->amount;
+                $short = $short || $this->isShort($item, $delivered);
+            }
+
+            if ($order->items->sum(fn (OrderItem $i) => (float) $i->delivered_quantity) <= 0) {
+                throw new BusinessRuleException(__('Nothing was delivered. Use "Delivery failed" instead.'));
+            }
+
+            $order->update([
+                'status' => ($partial ?? $short) ? OrderStatus::PartiallyDelivered : OrderStatus::Delivered,
+                'delivered_at' => now(),
+                'total_amount' => round($total, 2),
+                'note' => $note ?? $order->note,
+                'failure_reason' => null,
+            ]);
+
+            foreach ($order->items as $item) {
+                $this->stock->syncDelivery($order, $item, $by);
+            }
+
+            if ($amountCollected > 0) {
+                $this->payments->collect(
+                    $order->customer, $amountCollected, today()->toDateString(), $method, $by, $order,
+                    source: PaymentSource::Delivery,
+                );
+            }
+
+            $this->completeTripIfDone($order);
+        });
+
+        $order->refresh()->load('customer', 'items', 'trip.driver', 'trip.vehicle');
+
+        Activity::log(
+            'order.delivered',
+            "Delivered order {$order->number()} to {$order->customer->name} (Rs ".number_format((float) $order->total_amount).')',
+            $order,
+            user: $by,
+        );
+
+        $this->webhooks->dispatch(
+            $order->status === OrderStatus::PartiallyDelivered ? WebhookEvent::DeliveryPartial : WebhookEvent::DeliveryCompleted,
+            ['order' => $this->payload($order), 'amount_collected' => round($amountCollected, 2)],
+        );
+
+        return $order;
+    }
+
+    public function fail(Order $order, string $reason, ?User $by = null): Order
+    {
+        if (! $order->status->isOpen()) {
+            throw new BusinessRuleException(__('This order is already :status.', ['status' => strtolower(__($order->status->label()))]));
+        }
+
+        DB::transaction(function () use ($order, $reason) {
+            $order->items()->update(['delivered_quantity' => 0, 'amount' => 0]);
+            $order->update(['status' => OrderStatus::Failed, 'failure_reason' => $reason, 'total_amount' => 0]);
+            $this->completeTripIfDone($order);
+        });
+
+        $order->load('customer', 'items', 'trip.driver', 'trip.vehicle');
+
+        Activity::log('order.failed', "Delivery of order {$order->number()} failed: {$reason}", $order, user: $by);
+
+        $this->webhooks->dispatch(WebhookEvent::DeliveryFailed, ['order' => $this->payload($order)]);
+
+        return $order;
+    }
+
+    /** Put a delivered, failed or cancelled order back to "pending" (a correction). */
+    public function reopen(Order $order, ?User $by = null): Order
+    {
+        if ($order->status->isOpen()) {
+            return $order;
+        }
+
+        if ($order->payments()->exists()) {
+            throw new BusinessRuleException(__('Money has already been collected for this order. Remove the payment first.'));
+        }
+
+        DB::transaction(function () use ($order, $by) {
+            $order->update([
+                'status' => OrderStatus::Pending,
+                'delivered_at' => null,
+                'total_amount' => 0,
+                'failure_reason' => null,
+            ]);
+
+            foreach ($order->items as $item) {
+                $item->update(['delivered_quantity' => null, 'amount' => 0]);
+                $this->stock->syncDelivery($order, $item, $by);
+            }
+        });
+
+        Activity::log('order.reopened', "Reopened order {$order->number()}", $order, user: $by);
+
+        return $order;
+    }
+
+    /** Set the rate we sell at on a day; that day's open orders on the standard rate follow it. */
+    public function setSellingRate(PoultryType $type, string $date, float $rate, ?User $by = null): SellingRate
+    {
+        return $this->saveSellingRate($type, $date, $rate, $by)['record'];
+    }
+
+    /**
+     * Set several selling rates for one day at once ("today's rates").
+     *
+     * @param  array<string, float>  $rates  poultry type => rate per kg / piece
+     * @return int how many open orders moved to the new rates
+     */
+    public function setSellingRates(string $date, array $rates, ?User $by = null): int
+    {
+        return DB::transaction(function () use ($date, $rates, $by): int {
+            $orders = collect();
+
+            foreach ($rates as $type => $rate) {
+                $orders = $orders->merge($this->saveSellingRate(PoultryType::from($type), $date, $rate, $by)['orders']);
+            }
+
+            return $orders->unique()->count();
+        });
+    }
+
+    /**
+     * Open orders for the day whose lines still carry the standard rate (no rate yet,
+     * or the rate that was in force until now) move to the new one. A special rate
+     * typed for a customer is left alone.
+     *
+     * @return array{record: SellingRate, orders: Collection<int, int>}
+     */
+    private function saveSellingRate(PoultryType $type, string $date, float $rate, ?User $by): array
+    {
+        $previous = SellingRate::rateFor($type, $date);
+        $existing = SellingRate::query()->where('rate_date', $date)->where('poultry_type', $type)->first();
+
+        $record = SellingRate::updateOrCreate(
+            ['rate_date' => $date, 'poultry_type' => $type],
+            ['rate' => $rate, 'set_by' => $by?->id],
+        );
+
+        if ($existing === null || (float) $existing->rate !== $rate) {
+            Activity::log(
+                'selling_rate.set',
+                "Set the {$type->label()} selling rate for {$date} to Rs {$rate}".($previous !== null && $previous !== $rate ? " (was Rs {$previous})" : ''),
+                $record,
+                ['poultry_type' => $type->value, 'date' => $date, 'rate' => $rate, 'previous' => $previous],
+                $by,
+            );
+        }
+
+        $lines = OrderItem::query()
+            ->where('poultry_type', $type)
+            ->whereIn('order_id', Order::query()->where('delivery_date', $date)->whereIn('status', OrderStatus::open())->select('id'))
+            ->where(fn ($q) => $q->whereNull('rate')->when($previous !== null && $previous !== $rate, fn ($q) => $q->orWhere('rate', $previous)));
+
+        $orders = $lines->clone()->distinct()->pluck('order_id');
+        $lines->update(['rate' => $rate]);
+
+        return ['record' => $record, 'orders' => $orders];
+    }
+
+    /**
+     * @param  list<ItemInput>  $items
+     */
+    private function writeItems(Order $order, array $items): void
+    {
+        foreach ($items as $item) {
+            $rate = $item['rate'] ?? SellingRate::rateFor($item['poultry_type'], $order->delivery_date);
+            $discount = round($item['discount'] ?? 0, 4);
+
+            $order->items()->create([
+                'poultry_type' => $item['poultry_type'],
+                'quantity' => round($item['quantity'], 2),
+                'rate' => $rate,
+                // A usual discount bigger than the day's rate stops at the rate.
+                'discount' => $rate === null ? $discount : min($discount, (float) $rate),
+            ]);
+        }
+    }
+
+    /**
+     * @param  list<ItemInput>  $items
+     */
+    private function assertItems(array $items): void
+    {
+        if ($items === []) {
+            throw new BusinessRuleException(__('Add at least one item to the order.'));
+        }
+
+        foreach ($items as $item) {
+            if ($item['quantity'] <= 0) {
+                throw new BusinessRuleException(__('Enter a quantity greater than zero.'));
+            }
+
+            $discount = $item['discount'] ?? 0;
+
+            if ($discount < 0) {
+                throw new BusinessRuleException(__('The discount cannot be less than zero.'));
+            }
+
+            if (isset($item['rate']) && $discount > $item['rate']) {
+                throw new BusinessRuleException(__('The discount cannot be more than the rate.'));
+            }
+        }
+    }
+
+    /** Pieces must match exactly; weighed birds may be a little under. */
+    private function isShort(OrderItem $item, float $delivered): bool
+    {
+        $ordered = (float) $item->quantity;
+
+        return $item->poultry_type->baseUnit() === Unit::Piece
+            ? $delivered < $ordered
+            : $delivered < $ordered * self::WEIGHT_TOLERANCE;
+    }
+
+    private function completeTripIfDone(Order $order): void
+    {
+        if ($order->trip_id === null) {
+            return;
+        }
+
+        $open = Order::query()
+            ->where('trip_id', $order->trip_id)
+            ->whereKeyNot($order->id)
+            ->whereIn('status', OrderStatus::open())
+            ->exists();
+
+        if (! $open) {
+            Trip::query()->whereKey($order->trip_id)->update(['status' => TripStatus::Completed, 'completed_at' => now()]);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payload(Order $order): array
+    {
+        return (new OrderResource($order->loadMissing('customer', 'items', 'trip.driver', 'trip.vehicle')))->resolve();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function tripPayload(Trip $trip): array
+    {
+        return [
+            'id' => $trip->id,
+            'date' => $trip->trip_date,
+            'driver' => $trip->driver->only(['id', 'name', 'phone']),
+            'vehicle' => $trip->vehicle->only(['id', 'name', 'plate_number']),
+        ];
+    }
+
+    /**
+     * What customers ordered for a day, per poultry type (cancelled and failed
+     * orders left out). With $openOnly, only what is still to be delivered.
+     *
+     * @return Collection<string, float>
+     */
+    public function demand(string $date, bool $openOnly = false): Collection
+    {
+        return OrderItem::query()
+            ->selectRaw('poultry_type as kind, SUM(quantity) as total')
+            ->whereIn('order_id', Order::query()
+                ->where('delivery_date', $date)
+                ->when(
+                    $openOnly,
+                    fn ($q) => $q->whereIn('status', OrderStatus::open()),
+                    fn ($q) => $q->whereNotIn('status', [OrderStatus::Cancelled, OrderStatus::Failed]),
+                )
+                ->select('id'))
+            ->groupBy('poultry_type')
+            ->toBase()
+            ->pluck('total', 'kind')
+            ->map(fn ($total) => round((float) $total, 2));
+    }
+}

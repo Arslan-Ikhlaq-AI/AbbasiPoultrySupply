@@ -1,273 +1,819 @@
-import { Head, usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
-    BarChart3,
+    AlertTriangle,
+    ArrowRight,
+    Check,
+    ClipboardCheck,
     ClipboardList,
-    Download,
-    Drumstick,
+    HandCoins,
     Plus,
-    Table2,
+    Send,
+    ShoppingCart,
+    TrendingDown,
     Truck,
     Wallet,
+    Warehouse,
 } from 'lucide-react';
-import { useState } from 'react';
-import { toast } from 'sonner';
-import { DeliveryList } from '@/components/dashboard/delivery-list';
-import { Panel, PanelHeader } from '@/components/dashboard/panel';
-import { RecentOrders } from '@/components/dashboard/recent-orders';
 import {
-    RevenueChart,
-    RevenueTable,
-} from '@/components/dashboard/revenue-chart';
+    EmptyState,
+    OrderStatusPill,
+    Page,
+    Pill,
+    TypeBadge,
+} from '@/components/app';
+import { Panel, PanelHeader } from '@/components/dashboard/panel';
+import { RateHistoryDialog } from '@/components/dashboard/rate-history-dialog';
+import type { RateHistory } from '@/components/dashboard/rate-history-dialog';
 import { StatCard } from '@/components/dashboard/stat-card';
-import { StockLevels } from '@/components/dashboard/stock-levels';
+import { TodaySetup } from '@/components/dashboard/today-setup';
+import type { Setup } from '@/components/dashboard/today-setup';
 import { Button } from '@/components/ui/button';
-import { formatNumber, formatRupeesCompact } from '@/lib/format';
+import { formatDayLong, formatRate, formatRupees } from '@/lib/format';
+import { t } from '@/lib/i18n';
+import { formatQty, POULTRY, rateSuffix } from '@/lib/poultry';
+import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
-import type {
-    DashboardStats,
-    Delivery,
-    Order,
-    RevenuePoint,
-    StockItem,
-} from '@/types/dashboard';
+import { index as assignmentsIndex } from '@/routes/assignments';
+import { create as orderCreate, index as ordersIndex } from '@/routes/orders';
+import { index as paymentsIndex } from '@/routes/payments';
+import { index as purchasePlanIndex } from '@/routes/purchase-plan';
+import { index as ratesIndex } from '@/routes/rates';
+import { index as warehouseIndex } from '@/routes/warehouse';
+import type { Order, Trip } from '@/types/app';
 
-type Props = {
-    stats: DashboardStats;
-    revenue: RevenuePoint[];
-    orders: Order[];
-    stock: StockItem[];
-    deliveries: Delivery[];
+type Step = {
+    key: string;
+    title: string;
+    detail: string;
+    done: boolean;
+    href: string;
 };
 
-const percentChange = ({
-    today,
-    yesterday,
-}: {
-    today: number;
-    yesterday: number;
-}) => (yesterday === 0 ? 0 : ((today - yesterday) / yesterday) * 100);
+type Props = {
+    date: string;
+    rates: {
+        poultry_type: PoultryType;
+        count: number;
+        best: { rate: number; vendor: string } | null;
+        selling_rate: number | null;
+    }[];
+    plan: {
+        status: 'draft' | 'confirmed' | null;
+        sent: boolean;
+        pickups: number;
+        collected: number;
+        estimated_cost: number;
+        types: {
+            poultry_type: PoultryType;
+            ordered: number;
+            planned: number;
+            collected: number;
+        }[];
+    };
+    orders: {
+        total: number;
+        needs_confirmation: number;
+        open: number;
+        unassigned: number;
+        not_sent: number;
+        delivered: number;
+        failed: number;
+    };
+    pending_deliveries: Order[];
+    trips: (Trip & {
+        orders: number;
+        delivered: number;
+        pickups: number;
+        collected: number;
+    })[];
+    money: {
+        sales_today: number;
+        purchases_today: number;
+        collected_today: number;
+        collected_at_delivery: number;
+        outstanding: number;
+        customers_owing: number;
+        vendor_payable: number;
+        stock_value: number;
+    };
+    stock: { poultry_type: PoultryType; warehouse: number; vehicle: number }[];
+    steps: Step[];
+    alerts: { level: 'warning' | 'critical'; message: string; href: string }[];
+    setup: Setup;
+    /** Only sent when "Rate history" is opened. */
+    rate_history?: RateHistory;
+};
+
+const stepIcons: Record<string, LucideIcon> = {
+    rates: TrendingDown,
+    orders: ClipboardList,
+    plan: ClipboardCheck,
+    assign: Truck,
+    deliver: Send,
+    collect: HandCoins,
+    stock: Warehouse,
+};
 
 function greeting(): string {
     const hour = new Date().getHours();
 
     if (hour < 12) {
-        return 'Good morning';
+        return t('Good morning');
     }
 
-    return hour < 17 ? 'Good afternoon' : 'Good evening';
+    return hour < 17 ? t('Good afternoon') : t('Good evening');
 }
 
-const comingSoon = (feature: string) =>
-    toast.info(`${feature} is coming soon`, {
-        description: 'This dashboard is showing sample data for now.',
-    });
-
-export default function Dashboard({
-    stats,
-    revenue,
-    orders,
-    stock,
-    deliveries,
-}: Props) {
-    const { auth } = usePage().props;
-    const [revenueView, setRevenueView] = useState<'chart' | 'table'>('chart');
-
-    const firstName = auth.user.name.split(' ')[0];
-    const today = new Intl.DateTimeFormat('en-GB', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-    }).format(new Date());
-    const periodTotal = revenue.reduce((sum, d) => sum + d.amount, 0);
-    const lowStock = stock.filter((s) => s.quantity / s.capacity < 0.4).length;
-    const inTransit = orders.filter((o) => o.status === 'in_transit').length;
+/** A thin bar: how much of `total` is done. */
+function Progress({ done, total }: { done: number; total: number }) {
+    const percent = total > 0 ? Math.min(100, (done / total) * 100) : 0;
 
     return (
-        <>
-            <Head title="Dashboard" />
+        <div
+            className="h-2 overflow-hidden rounded-full bg-muted"
+            role="progressbar"
+            aria-valuenow={Math.round(percent)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+        >
+            <div
+                className={cn(
+                    'h-full rounded-full',
+                    percent >= 100 ? 'bg-status-good' : 'bg-brand-orange',
+                )}
+                style={{ width: `${percent}%` }}
+            />
+        </div>
+    );
+}
 
-            <div className="flex flex-1 flex-col gap-6 p-4 md:p-6 lg:p-8">
-                {/* Page header */}
-                <div className="flex flex-wrap items-end justify-between gap-4">
-                    <div>
-                        <p className="text-xs font-semibold tracking-[0.16em] text-brand-orange uppercase">
-                            {today}
-                        </p>
-                        <h1 className="mt-1.5 text-2xl font-bold sm:text-3xl">
-                            {greeting()}, {firstName}
-                        </h1>
-                        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                            Here&apos;s how Abbasi Poultry Supply is doing
-                            today.
-                            <span className="rounded-full border border-dashed px-2 py-0.5 text-[10px] font-bold tracking-wider uppercase">
-                                Sample data
-                            </span>
-                        </p>
-                    </div>
-                    <div className="flex gap-2">
-                        <Button
-                            variant="outline"
-                            className="rounded-lg bg-card"
-                            onClick={() => comingSoon('Exporting reports')}
-                        >
-                            <Download />
-                            Export
-                        </Button>
-                        <Button
-                            className="rounded-lg shadow-md shadow-primary/20"
-                            onClick={() => comingSoon('Creating orders')}
-                        >
+export default function Dashboard({
+    date,
+    rates,
+    plan,
+    orders,
+    pending_deliveries: pending,
+    trips,
+    money,
+    stock,
+    steps,
+    alerts,
+    setup,
+    rate_history: rateHistory,
+}: Props) {
+    const { auth } = usePage().props;
+    const firstName = auth.user.name.split(' ')[0];
+    const next = steps.find((step) => !step.done);
+    const canWork = auth.can.operations;
+    const [showHistory, setShowHistory] = useState(false);
+
+    return (
+        <Page
+            eyebrow={formatDayLong(date)}
+            title={t(':greeting, :name', {
+                greeting: greeting(),
+                name: firstName,
+            })}
+            description={t('What is happening today, and what to do next.')}
+            actions={
+                canWork && (
+                    <Button
+                        asChild
+                        className="h-12 rounded-xl px-5 text-base font-bold shadow-md shadow-primary/20"
+                    >
+                        <Link href={orderCreate()}>
                             <Plus />
-                            New order
-                        </Button>
-                    </div>
-                </div>
+                            {t('New order')}
+                        </Link>
+                    </Button>
+                )
+            }
+        >
+            {/* Start the day: today's selling rate and today's drivers */}
+            <TodaySetup
+                date={date}
+                setup={setup}
+                trips={trips}
+                canEdit={canWork}
+                onShowHistory={() => setShowHistory(true)}
+            />
+            <RateHistoryDialog
+                open={showHistory}
+                onOpenChange={setShowHistory}
+                history={rateHistory}
+                today={date}
+            />
 
-                {/* KPI tiles */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                    <StatCard
-                        featured
-                        label="Revenue today"
-                        value={formatRupeesCompact(stats.revenue.today)}
-                        icon={Wallet}
-                        delta={{
-                            percent: percentChange(stats.revenue),
-                            period: 'yesterday',
-                        }}
-                    />
-                    <StatCard
-                        label="Orders today"
-                        value={formatNumber(stats.orders.today)}
-                        icon={ClipboardList}
-                        delta={{
-                            percent: percentChange(stats.orders),
-                            period: 'yesterday',
-                        }}
-                    />
-                    <StatCard
-                        label="Birds dispatched"
-                        value={formatNumber(stats.birds.today)}
-                        icon={Drumstick}
-                        delta={{
-                            percent: percentChange(stats.birds),
-                            period: 'yesterday',
-                        }}
-                    />
-                    <StatCard
-                        label="Vehicles on the road"
-                        value={`${stats.vehicles.on_road} of ${stats.vehicles.total}`}
-                        icon={Truck}
-                        footnote={`${inTransit} orders currently in transit`}
-                    />
-                </div>
+            {/* Things that need attention */}
+            {alerts.length > 0 && (
+                <ul className="grid gap-2">
+                    {alerts.map((alert) => (
+                        <li key={alert.message}>
+                            <Link
+                                href={alert.href}
+                                className={cn(
+                                    'flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors',
+                                    alert.level === 'critical'
+                                        ? 'border-status-critical/30 bg-status-critical/10 text-status-critical-text hover:bg-status-critical/15'
+                                        : 'border-status-warning/40 bg-status-warning/15 text-status-warning-text hover:bg-status-warning/25',
+                                )}
+                            >
+                                <AlertTriangle className="size-5 shrink-0" />
+                                <span className="flex-1">{alert.message}</span>
+                                <ArrowRight className="size-4 shrink-0" />
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            )}
 
-                {/* Revenue + stock */}
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-                    <Panel className="xl:col-span-2">
-                        <PanelHeader
-                            title="Revenue"
-                            description={`Last 14 days · ${formatRupeesCompact(periodTotal)} total`}
-                            action={
-                                <div
-                                    role="group"
-                                    aria-label="Revenue view"
-                                    className="inline-flex rounded-lg bg-muted p-1"
-                                >
-                                    {(
-                                        [
-                                            ['chart', 'Chart', BarChart3],
-                                            ['table', 'Table', Table2],
-                                        ] as const
-                                    ).map(([key, label, Icon]) => (
-                                        <button
-                                            key={key}
-                                            type="button"
-                                            aria-pressed={revenueView === key}
-                                            onClick={() => setRevenueView(key)}
-                                            className={cn(
-                                                'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors',
-                                                revenueView === key
-                                                    ? 'bg-card text-foreground shadow-sm'
-                                                    : 'text-muted-foreground hover:text-foreground',
-                                            )}
-                                        >
-                                            <Icon className="size-3.5" />
-                                            {label}
-                                        </button>
-                                    ))}
-                                </div>
-                            }
-                        />
-                        <div className="flex flex-1 flex-col px-5 pt-4 pb-5 sm:px-6 sm:pb-6">
-                            {revenueView === 'chart' ? (
-                                <RevenueChart data={revenue} />
-                            ) : (
-                                <RevenueTable data={revenue} />
-                            )}
-                        </div>
-                    </Panel>
+            {/* The working day, step by step */}
+            {canWork && (
+                <Panel>
+                    <PanelHeader
+                        title={t("Today's steps")}
+                        description={
+                            next
+                                ? t('Next: :title.', {
+                                      title: next.title.toLowerCase(),
+                                  })
+                                : t('Everything for today is done.')
+                        }
+                    />
+                    <ol className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-4 xl:grid-cols-7">
+                        {steps.map((step, i) => {
+                            const Icon = stepIcons[step.key] ?? ClipboardList;
+                            const isNext = step.key === next?.key;
 
-                    <Panel>
-                        <PanelHeader
-                            title="Stock levels"
-                            description={
-                                lowStock > 0
-                                    ? `${lowStock} item${lowStock === 1 ? '' : 's'} need restocking`
-                                    : 'All items well stocked'
-                            }
-                        />
-                        <div className="px-5 pt-5 pb-5 sm:px-6 sm:pb-6">
-                            <StockLevels items={stock} />
-                        </div>
-                    </Panel>
-                </div>
+                            return (
+                                <li key={step.key}>
+                                    <Link
+                                        href={step.href}
+                                        className={cn(
+                                            'flex h-full flex-col gap-2 rounded-xl border-2 p-3 transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                                            step.done &&
+                                                'border-status-good/30 bg-status-good/[0.06] hover:bg-status-good/10',
+                                            isNext &&
+                                                'border-brand-orange bg-brand-orange/[0.07] hover:bg-brand-orange/10',
+                                            !step.done &&
+                                                !isNext &&
+                                                'border-border bg-card hover:bg-muted',
+                                        )}
+                                    >
+                                        <span className="flex items-center justify-between">
+                                            <span
+                                                className={cn(
+                                                    'flex size-9 items-center justify-center rounded-full text-sm font-bold',
+                                                    step.done
+                                                        ? 'bg-status-good text-white'
+                                                        : isNext
+                                                          ? 'bg-brand-orange text-white'
+                                                          : 'bg-muted text-muted-foreground',
+                                                )}
+                                            >
+                                                {step.done ? (
+                                                    <Check className="size-5" />
+                                                ) : (
+                                                    i + 1
+                                                )}
+                                            </span>
+                                            <Icon
+                                                className="size-5 text-muted-foreground"
+                                                aria-hidden="true"
+                                            />
+                                        </span>
+                                        <span className="text-sm leading-tight font-bold">
+                                            {step.title}
+                                        </span>
+                                        <span className="text-xs text-muted-foreground">
+                                            {step.detail}
+                                        </span>
+                                        {isNext && (
+                                            <span className="mt-auto inline-flex items-center gap-1 text-xs font-bold text-brand-orange">
+                                                {t('Do this now')}
+                                                <ArrowRight className="size-3.5" />
+                                            </span>
+                                        )}
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                </Panel>
+            )}
 
-                {/* Orders + deliveries */}
-                <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-                    <Panel className="xl:col-span-2">
-                        <PanelHeader
-                            title="Recent orders"
-                            description="Latest orders received today"
-                            action={
+            {/* Money */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <StatCard
+                    featured
+                    label={t('Sold today')}
+                    value={formatRupees(money.sales_today)}
+                    icon={ShoppingCart}
+                    footnote={t('Bought today: :purchases_today', {
+                        purchases_today: formatRupees(money.purchases_today),
+                    })}
+                />
+                <StatCard
+                    label={t('Money received today')}
+                    value={formatRupees(money.collected_today)}
+                    icon={HandCoins}
+                    footnote={t(
+                        ':collected_at_delivery by drivers at delivery',
+                        {
+                            collected_at_delivery: formatRupees(
+                                money.collected_at_delivery,
+                            ),
+                        },
+                    )}
+                />
+                <StatCard
+                    label={t('Customers owe us')}
+                    value={formatRupees(money.outstanding)}
+                    icon={Wallet}
+                    footnote={
+                        money.customers_owing === 1
+                            ? t(
+                                  ':customers_owing customer · we owe vendors :vendor_payable',
+                                  {
+                                      customers_owing: money.customers_owing,
+                                      vendor_payable: formatRupees(
+                                          money.vendor_payable,
+                                      ),
+                                  },
+                              )
+                            : t(
+                                  ':customers_owing customers · we owe vendors :vendor_payable',
+                                  {
+                                      customers_owing: money.customers_owing,
+                                      vendor_payable: formatRupees(
+                                          money.vendor_payable,
+                                      ),
+                                  },
+                              )
+                    }
+                />
+                <StatCard
+                    label={t('Stock value')}
+                    value={formatRupees(money.stock_value)}
+                    icon={Warehouse}
+                    footnote={t('At the last buying rate')}
+                />
+            </div>
+
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+                {/* Today's vendor rates */}
+                <Panel>
+                    <PanelHeader
+                        title={t('Vendor rates today')}
+                        description={t(
+                            'Cheapest vendor rate and our selling rate.',
+                        )}
+                        action={
+                            canWork && (
                                 <Button
-                                    variant="ghost"
+                                    asChild
+                                    variant="outline"
                                     size="sm"
-                                    className="rounded-lg text-xs font-semibold"
-                                    onClick={() =>
-                                        comingSoon('The orders page')
+                                    className="rounded-lg"
+                                >
+                                    <Link href={ratesIndex()}>{t('Open')}</Link>
+                                </Button>
+                            )
+                        }
+                    />
+                    <ul className="grid gap-3 p-4 sm:p-6">
+                        {rates.map((rate) => (
+                            <li
+                                key={rate.poultry_type}
+                                className="flex items-center gap-3 rounded-xl border p-3"
+                            >
+                                <TypeBadge type={rate.poultry_type} />
+                                <div className="min-w-0 flex-1">
+                                    {rate.best ? (
+                                        <>
+                                            <p className="text-base leading-tight font-bold tabular-nums">
+                                                {formatRate(rate.best.rate)}
+                                                <span className="text-xs font-medium text-muted-foreground">
+                                                    {rateSuffix(
+                                                        rate.poultry_type,
+                                                    )}
+                                                </span>
+                                            </p>
+                                            <p className="truncate text-xs text-muted-foreground">
+                                                {rate.count === 1
+                                                    ? t(
+                                                          ':vendor · :count rate',
+                                                          {
+                                                              vendor: rate.best
+                                                                  .vendor,
+                                                              count: rate.count,
+                                                          },
+                                                      )
+                                                    : t(
+                                                          ':vendor · :count rates',
+                                                          {
+                                                              vendor: rate.best
+                                                                  .vendor,
+                                                              count: rate.count,
+                                                          },
+                                                      )}
+                                            </p>
+                                        </>
+                                    ) : (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t('No rate yet')}
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="text-end">
+                                    <p className="text-[11px] font-semibold text-muted-foreground uppercase">
+                                        {t('We sell at')}
+                                    </p>
+                                    <p className="text-sm font-bold tabular-nums">
+                                        {rate.selling_rate === null
+                                            ? t('Not set')
+                                            : formatRate(rate.selling_rate)}
+                                    </p>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </Panel>
+
+                {/* Purchase plan */}
+                <Panel>
+                    <PanelHeader
+                        title={t('Purchase plan')}
+                        description={
+                            plan.pickups === 0
+                                ? t('Nothing planned yet.')
+                                : t(
+                                      ':collected of :pickups pickups collected · about :estimated_cost',
+                                      {
+                                          collected: plan.collected,
+                                          pickups: plan.pickups,
+                                          estimated_cost: formatRupees(
+                                              plan.estimated_cost,
+                                          ),
+                                      },
+                                  )
+                        }
+                        action={
+                            plan.pickups > 0 && (
+                                <Pill
+                                    tone={
+                                        plan.sent
+                                            ? 'good'
+                                            : plan.status === 'confirmed'
+                                              ? 'info'
+                                              : 'warning'
                                     }
                                 >
-                                    View all
-                                </Button>
-                            }
-                        />
-                        <div className="pt-4 pb-2">
-                            <RecentOrders orders={orders} />
+                                    {plan.sent
+                                        ? t('Sent to drivers')
+                                        : plan.status === 'confirmed'
+                                          ? t('Confirmed')
+                                          : t('Not confirmed')}
+                                </Pill>
+                            )
+                        }
+                    />
+                    <ul className="grid gap-4 p-4 sm:p-6">
+                        {plan.types.map((type) => (
+                            <li
+                                key={type.poultry_type}
+                                className="grid gap-1.5"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <TypeBadge type={type.poultry_type} />
+                                    <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+                                        {t(
+                                            'Ordered :ordered · Planned :planned',
+                                            {
+                                                ordered: formatQty(
+                                                    type.poultry_type,
+                                                    type.ordered,
+                                                ),
+                                                planned: formatQty(
+                                                    type.poultry_type,
+                                                    type.planned,
+                                                ),
+                                            },
+                                        )}
+                                    </span>
+                                </div>
+                                <Progress
+                                    done={type.collected}
+                                    total={type.planned}
+                                />
+                                <p className="text-xs text-muted-foreground tabular-nums">
+                                    {t('Collected :collected', {
+                                        collected: formatQty(
+                                            type.poultry_type,
+                                            type.collected,
+                                        ),
+                                    })}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                    {canWork && (
+                        <div className="mt-auto px-4 pb-4 sm:px-6 sm:pb-6">
+                            <Button
+                                asChild
+                                variant="outline"
+                                className="h-11 w-full rounded-xl font-semibold"
+                            >
+                                <Link href={purchasePlanIndex()}>
+                                    <ClipboardCheck />
+                                    {t('Open purchase plan')}
+                                </Link>
+                            </Button>
                         </div>
-                    </Panel>
+                    )}
+                </Panel>
 
-                    <Panel>
-                        <PanelHeader
-                            title="Deliveries"
-                            description={`${stats.vehicles.on_road} vehicles on the road`}
-                        />
-                        <div className="px-5 pt-5 pb-5 sm:px-6 sm:pb-6">
-                            <DeliveryList deliveries={deliveries} />
-                        </div>
-                    </Panel>
-                </div>
+                {/* Warehouse */}
+                <Panel>
+                    <PanelHeader
+                        title={t('Stock')}
+                        description={t(
+                            'In the warehouse and out with drivers.',
+                        )}
+                        action={
+                            canWork && (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="rounded-lg"
+                                >
+                                    <Link href={warehouseIndex()}>
+                                        {t('Open')}
+                                    </Link>
+                                </Button>
+                            )
+                        }
+                    />
+                    <ul className="grid gap-3 p-4 sm:p-6">
+                        {stock.map((row) => (
+                            <li
+                                key={row.poultry_type}
+                                className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border p-3"
+                            >
+                                <TypeBadge type={row.poultry_type} />
+                                <div className="min-w-24 flex-1">
+                                    <p
+                                        className={cn(
+                                            'text-base leading-tight font-bold tabular-nums',
+                                            row.warehouse < 0 &&
+                                                'text-status-critical-text',
+                                        )}
+                                    >
+                                        {formatQty(
+                                            row.poultry_type,
+                                            row.warehouse,
+                                        )}
+                                    </p>
+                                    <p className="text-xs text-muted-foreground">
+                                        {t('in warehouse')}
+                                    </p>
+                                </div>
+                                {row.vehicle !== 0 && (
+                                    <Pill tone="info" icon={Truck}>
+                                        {t(':vehicle with drivers', {
+                                            vehicle: formatQty(
+                                                row.poultry_type,
+                                                row.vehicle,
+                                            ),
+                                        })}
+                                    </Pill>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </Panel>
             </div>
-        </>
+
+            <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+                {/* Deliveries still to make */}
+                <Panel className="xl:col-span-2">
+                    <PanelHeader
+                        title={t('Still to deliver')}
+                        description={
+                            orders.total === 1
+                                ? t(
+                                      ':total order today · :delivered delivered · :open to go:value',
+                                      {
+                                          total: orders.total,
+                                          delivered: orders.delivered,
+                                          open: orders.open,
+                                          value:
+                                              orders.failed > 0
+                                                  ? ' · ' +
+                                                    t(':failed failed', {
+                                                        failed: orders.failed,
+                                                    })
+                                                  : '',
+                                      },
+                                  )
+                                : t(
+                                      ':total orders today · :delivered delivered · :open to go:value',
+                                      {
+                                          total: orders.total,
+                                          delivered: orders.delivered,
+                                          open: orders.open,
+                                          value:
+                                              orders.failed > 0
+                                                  ? ' · ' +
+                                                    t(':failed failed', {
+                                                        failed: orders.failed,
+                                                    })
+                                                  : '',
+                                      },
+                                  )
+                        }
+                        action={
+                            canWork && (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="rounded-lg"
+                                >
+                                    <Link href={ordersIndex()}>
+                                        {t('All orders')}
+                                    </Link>
+                                </Button>
+                            )
+                        }
+                    />
+                    {(orders.needs_confirmation > 0 ||
+                        orders.unassigned > 0 ||
+                        orders.not_sent > 0) && (
+                        <div className="flex flex-wrap gap-2 px-4 pt-3 sm:px-6">
+                            {orders.needs_confirmation > 0 && (
+                                <Pill tone="warning" icon={AlertTriangle}>
+                                    {t(':needs_confirmation need checking', {
+                                        needs_confirmation:
+                                            orders.needs_confirmation,
+                                    })}
+                                </Pill>
+                            )}
+                            {orders.unassigned > 0 && (
+                                <Pill tone="warning" icon={Truck}>
+                                    {t(':unassigned without a driver', {
+                                        unassigned: orders.unassigned,
+                                    })}
+                                </Pill>
+                            )}
+                            {orders.not_sent > 0 && (
+                                <Pill tone="warning" icon={Send}>
+                                    {t(':not_sent not sent to the driver', {
+                                        not_sent: orders.not_sent,
+                                    })}
+                                </Pill>
+                            )}
+                        </div>
+                    )}
+                    {pending.length === 0 ? (
+                        <EmptyState
+                            icon={Check}
+                            title={
+                                orders.total === 0
+                                    ? t('No orders yet today')
+                                    : t('Nothing left to deliver')
+                            }
+                            className="m-4 sm:m-6"
+                        />
+                    ) : (
+                        <ul className="mt-3 divide-y border-t">
+                            {pending.map((order) => (
+                                <li
+                                    key={order.id}
+                                    className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6"
+                                >
+                                    <div className="min-w-0 flex-1 basis-48">
+                                        <p className="truncate font-semibold">
+                                            {order.customer?.name}
+                                        </p>
+                                        <p className="truncate text-xs text-muted-foreground">
+                                            {order.items
+                                                .map(
+                                                    (item) =>
+                                                        `${POULTRY[item.poultry_type].label} ${formatQty(item.poultry_type, item.quantity)}`,
+                                                )
+                                                .join(' · ')}
+                                        </p>
+                                    </div>
+                                    <span className="text-xs font-semibold text-muted-foreground">
+                                        {order.trip
+                                            ? order.trip.driver.name
+                                            : t('No driver yet')}
+                                    </span>
+                                    <OrderStatusPill status={order.status} />
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Panel>
+
+                {/* Drivers out today */}
+                <Panel>
+                    <PanelHeader
+                        title={t('Drivers on the road')}
+                        description={
+                            trips.length === 0
+                                ? t('No driver chosen for today.')
+                                : trips.length === 1
+                                  ? t(':count driver working today.', {
+                                        count: trips.length,
+                                    })
+                                  : t(':count drivers working today.', {
+                                        count: trips.length,
+                                    })
+                        }
+                        action={
+                            canWork && (
+                                <Button
+                                    asChild
+                                    variant="outline"
+                                    size="sm"
+                                    className="rounded-lg"
+                                >
+                                    <Link href={assignmentsIndex()}>
+                                        {t('Open')}
+                                    </Link>
+                                </Button>
+                            )
+                        }
+                    />
+                    {trips.length === 0 ? (
+                        <EmptyState
+                            icon={Truck}
+                            title={t('No drivers yet')}
+                            description={t(
+                                'Choose who drives which vehicle today.',
+                            )}
+                            className="m-4 sm:m-6"
+                        />
+                    ) : (
+                        <ul className="grid gap-3 p-4 sm:p-6">
+                            {trips.map((trip) => (
+                                <li
+                                    key={trip.id}
+                                    className="grid gap-2 rounded-xl border p-3"
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="truncate font-bold">
+                                            {trip.driver.name}
+                                        </p>
+                                        <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-bold tabular-nums">
+                                            {trip.vehicle.plate_number}
+                                        </span>
+                                    </div>
+                                    <Progress
+                                        done={trip.delivered}
+                                        total={trip.orders}
+                                    />
+                                    <p className="text-xs text-muted-foreground tabular-nums">
+                                        {t(
+                                            ':delivered of :orders delivered · :collected of :pickups collected',
+                                            {
+                                                delivered: trip.delivered,
+                                                orders: trip.orders,
+                                                collected: trip.collected,
+                                                pickups: trip.pickups,
+                                            },
+                                        )}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {auth.can.payments && (
+                        <div className="mt-auto px-4 pb-4 sm:px-6 sm:pb-6">
+                            <Button
+                                asChild
+                                variant="outline"
+                                className="h-11 w-full rounded-xl font-semibold"
+                            >
+                                <Link href={paymentsIndex()}>
+                                    <HandCoins />
+                                    {t('Collect payments')}
+                                </Link>
+                            </Button>
+                        </div>
+                    )}
+                </Panel>
+            </div>
+        </Page>
     );
 }
 
 Dashboard.layout = {
-    breadcrumbs: [
-        {
-            title: 'Dashboard',
-            href: dashboard(),
-        },
-    ],
+    breadcrumbs: [{ title: t('Dashboard'), href: dashboard() }],
 };

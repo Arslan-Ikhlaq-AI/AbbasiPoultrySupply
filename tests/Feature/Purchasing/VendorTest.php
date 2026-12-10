@@ -2,9 +2,12 @@
 
 namespace Tests\Feature\Purchasing;
 
+use App\Enums\PaymentMethod;
+use App\Enums\UserRole;
 use App\Models\DailyRate;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Services\PurchaseService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -34,6 +37,54 @@ class VendorTest extends TestCase
                 ->where('vendors.0.latest_rate.date', '2026-11-28')
                 ->where('vendors.0.rates_count', 2)
             );
+    }
+
+    public function test_the_add_vendor_page_opens_empty(): void
+    {
+        $this->actingAs(User::factory()->create())
+            ->get(route('vendors.create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('vendors/form')
+                ->where('vendor', null)
+            );
+    }
+
+    public function test_the_edit_vendor_page_is_filled_in_with_the_vendor(): void
+    {
+        $user = User::factory()->create();
+        $vendor = Vendor::factory()->create([
+            'name' => 'Green Valley Farm',
+            'kind' => 'broker',
+            'phone' => '923001234567',
+            'opening_balance' => 10000,
+        ]);
+        DailyRate::factory()->for($vendor)->create();
+        app(PurchaseService::class)->payVendor($vendor, 4000, today()->toDateString(), PaymentMethod::Cash, null, $user);
+
+        $this->actingAs($user)
+            ->get(route('vendors.edit', $vendor))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('vendors/form')
+                ->where('vendor.id', $vendor->id)
+                ->where('vendor.name', 'Green Valley Farm')
+                ->where('vendor.kind', 'broker')
+                ->where('vendor.phone_display', '+92 300 1234567')
+                ->where('vendor.opening_balance', 10000)
+                ->where('vendor.balance', 6000)
+                ->where('vendor.rates_count', 1)
+            );
+    }
+
+    public function test_the_cashier_cannot_open_the_vendor_forms(): void
+    {
+        $vendor = Vendor::factory()->create();
+
+        $this->actingAs(User::factory()->role(UserRole::Accountant)->create());
+
+        $this->get(route('vendors.create'))->assertForbidden();
+        $this->get(route('vendors.edit', $vendor))->assertForbidden();
     }
 
     public function test_a_vendor_can_be_added_and_the_phone_is_normalised(): void

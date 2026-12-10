@@ -75,6 +75,12 @@ return [
 
     'home' => '/dashboard',
 
+    // After logging in, "/" sends each person to their own home page:
+    // drivers to their tasks, the accountant to the collection list.
+    'redirects' => [
+        'login' => '/',
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Fortify Routes Prefix / Subdomain
@@ -161,7 +167,7 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Features::registration(), // off: staff logins are created by the owner on the Staff page
         Features::resetPasswords(),
         // Features::emailVerification(), // disabled for now: new users can log in straight away
         Features::twoFactorAuthentication([

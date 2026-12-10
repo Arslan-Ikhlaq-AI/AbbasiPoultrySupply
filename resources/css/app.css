@@ -9,12 +9,20 @@
 
 @theme {
     --font-sans:
-        'Montserrat', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-        'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+        'Montserrat', 'Noto Sans Arabic', ui-sans-serif, system-ui, sans-serif,
+        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
+        'Noto Color Emoji';
+
+    /* Cards: a hairline plus a soft, wide shadow; a little higher on hover. */
+    --shadow-card:
+        0 1px 2px rgb(11 21 48 / 0.04), 0 12px 32px -16px rgb(11 21 48 / 0.12);
+    --shadow-card-hover:
+        0 1px 2px rgb(11 21 48 / 0.05), 0 20px 40px -18px rgb(11 21 48 / 0.22);
 
     /* Brand colours sampled from the Abbasi Poultry Supply logo */
-    --color-brand-navy: #0b1e4a;
-    --color-brand-navy-deep: #061233;
+    /* Navy for dark surfaces; buttons and highlights use the lighter brand blue (--primary). */
+    --color-brand-navy: #17336f;
+    --color-brand-navy-deep: #0f2a5f;
     --color-brand-blue: #2a56b8;
     --color-brand-orange: #f67412;
     --color-brand-gold: #f5b014;
@@ -83,14 +91,14 @@
     --card-foreground: #0b1530;
     --popover: #ffffff;
     --popover-foreground: #0b1530;
-    --primary: #0f2a5f;
+    --primary: #2a56b8;
     --primary-foreground: #ffffff;
-    --secondary: #edf0f6;
-    --secondary-foreground: #0f2a5f;
+    --secondary: #eef3fc;
+    --secondary-foreground: #2a56b8;
     --muted: #edf0f6;
     --muted-foreground: #5a6479;
-    --accent: #edf0f6;
-    --accent-foreground: #0f2a5f;
+    --accent: #eef3fc;
+    --accent-foreground: #2a56b8;
     --destructive: #dc2626;
     --destructive-foreground: #dc2626;
     --border: #e2e6ee;
@@ -99,7 +107,7 @@
     --chart-1: #2a56b8;
     --chart-2: #f67412;
     --chart-3: #f5b014;
-    --chart-4: #0f2a5f;
+    --chart-4: #17336f;
     --chart-5: #8c95a8;
     --status-good: #0aac23;
     --status-good-text: #006c10;
@@ -108,13 +116,13 @@
     --status-critical: #dc3c3d;
     --status-critical-text: #b42318;
     --radius: 0.75rem;
-    --sidebar: #0a1a3f;
-    --sidebar-foreground: #b8c3db;
+    --sidebar: #17336f;
+    --sidebar-foreground: #dce4f5;
     --sidebar-primary: #f67412;
     --sidebar-primary-foreground: #ffffff;
-    --sidebar-accent: #15285a;
+    --sidebar-accent: #234386;
     --sidebar-accent-foreground: #ffffff;
-    --sidebar-border: #1b2e62;
+    --sidebar-border: #2a4a8c;
     --sidebar-ring: #f5b014;
 }
 
@@ -149,8 +157,8 @@
     --status-warning-text: #fbb315;
     --status-critical: #dc3c3d;
     --status-critical-text: #ff8a80;
-    --sidebar: #050a18;
-    --sidebar-foreground: #a9b4cc;
+    --sidebar: #0e1a3a;
+    --sidebar-foreground: #c3cde2;
     --sidebar-primary: #f5b014;
     --sidebar-primary-foreground: #0b1530;
     --sidebar-accent: #121d3b;
@@ -172,5 +180,119 @@
     h2,
     h3 {
         letter-spacing: -0.015em;
+    }
+
+    /* Urdu: letter-spacing breaks the joins between letters, and the script needs taller lines. */
+    [dir='rtl'] * {
+        letter-spacing: normal !important;
+    }
+
+    [dir='rtl'] body {
+        line-height: 1.75;
+    }
+
+    /* Arrows point the other way in a right-to-left page. */
+    [dir='rtl']
+        :is(
+            .lucide-arrow-right,
+            .lucide-arrow-left,
+            .lucide-chevron-right,
+            .lucide-chevron-left
+        ) {
+        scale: -1 1;
+    }
+
+    /* Code samples stay left-to-right. */
+    [dir='rtl'] :is(pre, code) {
+        direction: ltr;
+        text-align: left;
+    }
+
+    /* Phone numbers, emails and codes keep their left-to-right order inside Urdu text. */
+    [dir='rtl'] input:is([type='tel'], [type='email'], [type='url']) {
+        unicode-bidi: plaintext;
+        text-align: right;
+    }
+
+    ::selection {
+        background: color-mix(
+            in srgb,
+            var(--color-brand-orange) 28%,
+            transparent
+        );
+    }
+
+    /* Slim scrollbars instead of the system ones */
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: color-mix(
+                in srgb,
+                var(--muted-foreground) 40%,
+                transparent
+            )
+            transparent;
+    }
+}
+
+@layer components {
+    /* The navy menu: a soft glow at the top and bottom instead of a flat colour */
+    .sidebar-surface {
+        background-image:
+            radial-gradient(
+                120% 30% at 0% 0%,
+                rgb(96 140 230 / 0.32),
+                transparent 70%
+            ),
+            radial-gradient(
+                100% 25% at 100% 100%,
+                rgb(245 176 20 / 0.12),
+                transparent 70%
+            ),
+            linear-gradient(180deg, rgb(255 255 255 / 0.04), transparent 50%);
+        box-shadow: inset -1px 0 0 rgb(255 255 255 / 0.05);
+    }
+
+    [dir='rtl'] .sidebar-surface {
+        box-shadow: inset 1px 0 0 rgb(255 255 255 / 0.05);
+    }
+
+    /* The list fades out at its edges and its scrollbar only shows on hover */
+    .sidebar-surface [data-slot='sidebar-content'] {
+        scrollbar-color: transparent transparent;
+        mask-image: linear-gradient(
+            to bottom,
+            transparent,
+            #000 12px,
+            #000 calc(100% - 28px),
+            transparent
+        );
+        transition: scrollbar-color 0.2s;
+    }
+
+    .sidebar-surface [data-slot='sidebar-content']:hover {
+        scrollbar-color: rgb(255 255 255 / 0.16) transparent;
+    }
+
+    /* Collapsed to icons: still scrolls, without a bar over the icons */
+    [data-collapsible='icon'] [data-slot='sidebar-content'] {
+        scrollbar-width: none;
+    }
+
+    /* Content settles in gently when a page opens */
+    .page-enter {
+        animation: page-enter 0.35s ease-out both;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .page-enter {
+            animation: none;
+        }
+    }
+}
+
+@keyframes page-enter {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
     }
 }

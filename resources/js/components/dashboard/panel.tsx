@@ -11,7 +11,7 @@ export function Panel({
     return (
         <section
             className={cn(
-                'flex min-w-0 flex-col rounded-2xl border bg-card text-card-foreground shadow-[0_1px_2px_rgba(11,21,48,0.04),0_8px_24px_-12px_rgba(11,21,48,0.08)]',
+                'flex min-w-0 flex-col rounded-2xl border bg-card text-card-foreground shadow-card',
                 className,
             )}
         >

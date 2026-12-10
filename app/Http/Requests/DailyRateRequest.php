@@ -2,14 +2,32 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\PoultryType;
+use App\Enums\Unit;
+use App\Http\Requests\Concerns\ReadsQuantities;
 use App\Services\WhatsApp\RateMessageParser;
+use App\Support\Farm;
+use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class DailyRateRequest extends FormRequest
 {
+    use ReadsQuantities;
+
     public function authorize(): bool
     {
         return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        // Older forms and API clients that do not send a type mean broiler.
+        $this->mergeIfMissing(['poultry_type' => PoultryType::Broiler->value]);
+
+        if ($this->filled('farm_phone')) {
+            $this->merge(['farm_phone' => PhoneNumber::normalize($this->string('farm_phone')->toString()) ?? $this->input('farm_phone')]);
+        }
     }
 
     /**
@@ -20,10 +38,53 @@ class DailyRateRequest extends FormRequest
         return [
             'vendor_id' => ['required', 'integer', 'exists:vendors,id'],
             'rate_date' => ['required', 'date_format:Y-m-d'],
-            'rate' => ['required', 'numeric', 'min:'.RateMessageParser::MIN_RATE, 'max:'.RateMessageParser::MAX_RATE],
+            'poultry_type' => ['required', Rule::enum(PoultryType::class)],
+            'rate' => ['required', 'numeric', 'min:'.RateMessageParser::MIN_RATE, 'max:'.(RateMessageParser::MAX_RATE * Unit::KG_PER_MAUND)],
+            // Broiler may be typed per maund (40 kg); it is stored per kg.
+            'rate_unit' => ['nullable', Rule::enum(Unit::class), $this->unitFits()],
             'quantity' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'note' => ['nullable', 'string', 'max:500'],
+            // Where the birds are collected (the vendor or broker tells us).
+            'farm_name' => ['nullable', 'string', 'max:120'],
+            'farm_address' => ['nullable', 'string', 'max:255'],
+            'farm_phone' => ['nullable', 'string', 'regex:/^\d{10,15}$/'],
         ];
+    }
+
+    /**
+     * The farm, or null when the request does not mention one (older API
+     * clients), so a saved farm is kept.
+     */
+    public function farm(): ?Farm
+    {
+        if (! $this->hasAny(['farm_name', 'farm_address', 'farm_phone'])) {
+            return null;
+        }
+
+        $data = $this->validated();
+
+        return Farm::from($data['farm_name'] ?? null, $data['farm_address'] ?? null, $data['farm_phone'] ?? null);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'farm_phone.regex' => __('Enter a valid phone number, e.g. 0300 1234567 or +92 300 1234567.'),
+        ];
+    }
+
+    public function poultryType(): PoultryType
+    {
+        return PoultryType::from((string) $this->validated('poultry_type'));
+    }
+
+    /** The rate per kg (per piece for layer). */
+    public function rate(): float
+    {
+        return $this->baseRate($this->validated());
     }
 
     /**
@@ -32,8 +93,11 @@ class DailyRateRequest extends FormRequest
     public function attributes(): array
     {
         return [
-            'vendor_id' => 'vendor',
-            'rate_date' => 'date',
+            'vendor_id' => __('vendor'),
+            'rate_date' => __('date'),
+            'farm_name' => __('farm name'),
+            'farm_address' => __('farm address'),
+            'farm_phone' => __('farm contact number'),
         ];
     }
 }

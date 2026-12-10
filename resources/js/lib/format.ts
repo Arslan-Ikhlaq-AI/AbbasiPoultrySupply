@@ -1,3 +1,5 @@
+import { dateLocale, timeLocale } from '@/lib/i18n';
+
 const full = new Intl.NumberFormat('en-US');
 const compact = new Intl.NumberFormat('en-US', {
     notation: 'compact',
@@ -41,17 +43,23 @@ export function formatRate(value: number): string {
     return `Rs ${Number.isInteger(value) ? full.format(value) : twoDecimals.format(value)}`;
 }
 
-const dayLong = new Intl.DateTimeFormat('en-GB', {
+const dayLong = new Intl.DateTimeFormat(dateLocale, {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
 });
-const dayShort = new Intl.DateTimeFormat('en-GB', {
+const dayShort = new Intl.DateTimeFormat(dateLocale, {
     day: 'numeric',
     month: 'short',
 });
-const time = new Intl.DateTimeFormat('en-US', {
+const dayMedium = new Intl.DateTimeFormat(dateLocale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+});
+const time = new Intl.DateTimeFormat(timeLocale, {
     hour: 'numeric',
     minute: '2-digit',
 });
@@ -59,6 +67,11 @@ const time = new Intl.DateTimeFormat('en-US', {
 /** "2026-11-29" -> "Sunday 29 November 2026" */
 export function formatDayLong(value: string): string {
     return dayLong.format(parseLocalDate(value));
+}
+
+/** "2026-11-29" -> "Sun, 29 Nov 2026" */
+export function formatDayMedium(value: string): string {
+    return dayMedium.format(parseLocalDate(value));
 }
 
 /** "2026-11-29" -> "29 Nov" */

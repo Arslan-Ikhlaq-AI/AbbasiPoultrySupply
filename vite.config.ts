@@ -15,6 +15,12 @@ export default defineConfig({
                 bunny('Montserrat', {
                     weights: [400, 500, 600, 700, 800],
                 }),
+                // Urdu. Not preloaded: the browser only fetches it when Urdu text is shown.
+                bunny('Noto Sans Arabic', {
+                    weights: [400, 500, 600, 700, 800],
+                    subsets: ['arabic'],
+                    preload: false,
+                }),
             ],
         }),
         inertia(),
@@ -31,6 +37,7 @@ export default defineConfig({
                 '**/.claude/**',
                 '**/.cursor/**',
                 '**/.junie/**',
+                '**/mobile/**',
                 '**/vendor/**',
             ],
         },
@@ -40,6 +47,7 @@ export default defineConfig({
             'vendor/**',
             'node_modules/**',
             'public/**',
+            'mobile/**',
             'bootstrap/ssr/**',
             'tailwind.config.js',
             'resources/js/actions/**',
@@ -61,6 +69,7 @@ export default defineConfig({
         htmlWhitespaceSensitivity: 'css',
         ignorePatterns: [
             '.github/**',
+            'mobile/**',
             'composer.json',
             'resources/js/components/ui/*',
             'resources/views/mail/*',

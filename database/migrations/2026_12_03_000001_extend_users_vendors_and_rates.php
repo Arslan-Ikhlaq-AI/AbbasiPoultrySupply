@@ -10,7 +10,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            // admin | manager | cashier | driver
+            // admin | manager | accountant | driver (accountant was "cashier" before 2026-12-10)
             $table->string('role', 20)->default('manager')->after('email');
             $table->string('phone', 20)->nullable()->after('role');
             $table->boolean('is_active')->default(true)->after('phone');

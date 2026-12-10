@@ -1,19 +1,68 @@
 # Abbasi Poultry Supply
 
-Laravel 13 + React (Inertia, TypeScript, Tailwind, shadcn/ui) application with built-in authentication.
+Poultry supply management: vendor rates, purchase planning, customer orders, drivers and vehicles,
+deliveries, payment collection, warehouse stock and settlement reports, with WhatsApp automation,
+a REST API for the mobile app, and outgoing webhooks.
 
-## Features
+Laravel 13 + React (Inertia, TypeScript, Tailwind, shadcn/ui).
 
-- Registration, login, logout
-- Email verification (currently switched off; see `app/Models/User.php`)
-- Password reset
-- Two-factor authentication and passkeys
-- Profile, password and appearance settings
-- **Vendors**: the farms you buy from (name, phone/WhatsApp, contact person, location, notes)
-- **Daily rates**: live bird rate per vendor per day (Rs/kg), lowest first, with change vs. last rate
-  and a "still to call" list. Enter rates by hand or let vendors send them on WhatsApp
-- **WhatsApp webhook**: messages like `RATE 520` from a registered vendor's number become that day's rate
-- Pest test suite
+## The working day
+
+The menu follows the day from top to bottom. The **Today** page shows the same steps as a checklist, with
+the next thing to do highlighted.
+
+| Step       | Page                                                           | What happens                                                                                                                                       |
+| ---------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Buy     | **Vendor rates**                                               | Vendors and brokers send rates on WhatsApp (or you type them). Compare per type, cheapest first, and tick who you buy from today.                  |
+|            | **Purchase plan**                                              | Choose vendors and quantities, split a quantity between vendors, give each pickup to a driver, confirm, and send it to the drivers' app.           |
+|            | **Vendors**                                                    | Vendors and brokers, what you owe each, and payments to them.                                                                                      |
+| 2. Sell    | **Orders**                                                     | Orders arrive on WhatsApp or are typed in. Set the day's selling rates, give orders to drivers, send them to the app, follow delivery and payment. |
+| 3. Deliver | **Today's drivers**                                            | Pair a driver with a vehicle for the day and give them pickups and deliveries.                                                                     |
+|            | **Drivers & vehicles**                                         | Who and what you have; create a driver's app login here.                                                                                           |
+| 4. Money   | **Payments**                                                   | The Munshi's page: who owes what, for which deliveries; record full or part payments.                                                              |
+|            | **Customers**                                                  | Details, order history, payment history, balance, credit limit.                                                                                    |
+|            | **Reports**                                                    | Delivery settlement, collection settlement and a financial summary, per day, week or month. Excel (CSV) download and print / save as PDF.          |
+| 5. Stock   | **Warehouse**                                                  | What is in the shed and what is still out with drivers; returns, losses and corrections, each with who and why.                                    |
+|            | **Bulk purchase**                                              | Special days (Ramadan): buy straight into the warehouse with no delivery.                                                                          |
+| Setup      | **WhatsApp**, **Staff logins**, **Webhooks**, **Activity log** |                                                                                                                                                    |
+
+Every page has the same top bar: the menu button (or Ctrl+B), English / Urdu, light / dark, and the
+signed-in person's menu (profile, security, appearance, log out).
+
+### Languages
+
+English and Urdu (right-to-left). The choice is kept in the `locale` cookie.
+
+- Wrap UI text in `t('...')` (`@/lib/i18n`) in React and `__('...')` in PHP, using `:name` for values. The English
+  text is the key.
+- Add the Urdu to `lang/ur.json`; anything missing shows in English. Validation messages are in `lang/ur/`.
+- Use `ms-`/`me-`/`ps-`/`pe-`/`start-`/`end-`/`text-start` classes instead of left/right so pages mirror correctly.
+- Saved data stays as it was written: the activity log, WhatsApp replies, CSV files and the API are in English.
+
+Drivers get their own phone-sized screen (**My tasks**) with the same data and actions as the mobile API.
+
+### Poultry types and units
+
+| Type    | Rates quoted per | Stored in | Can be typed in               |
+| ------- | ---------------- | --------- | ----------------------------- |
+| Broiler | maund            | kg        | kg or maund (1 maund = 40 kg) |
+| Breeder | kg               | kg        | kg                            |
+| Layer   | piece            | pieces    | pieces                        |
+
+Rates are stored per kg (per piece for layer). Broiler rates are quoted and shown per maund and saved per kg.
+
+### Roles
+
+| Role             | Can do                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| Owner / Admin    | Everything, including staff logins, webhooks, the activity log and removing payments |
+| Manager          | Rates, purchasing, orders, drivers, stock, payments, reports                         |
+| Cashier (Munshi) | Payments, customers (read only), reports, the Today page                             |
+| Driver           | Only their own tasks (web screen and mobile API)                                     |
+
+Public registration is switched off: the owner creates logins on the **Staff logins** page. To switch it
+back on, re-enable `Features::registration()` in `config/fortify.php` and restore `resources/js/pages/auth/register.tsx`
+from git history.
 
 ## Requirements
 
@@ -25,10 +74,16 @@ Laravel 13 + React (Inertia, TypeScript, Tailwind, shadcn/ui) application with b
 
 ```bash
 composer run setup
+php artisan db:seed          # creates the owner login below
 ```
 
-This installs PHP and npm dependencies, creates `.env`, generates the app key,
-runs migrations (creating `database/database.sqlite`) and builds the frontend.
+`composer run setup` installs PHP and npm dependencies, creates `.env`, generates the app key, runs migrations
+(creating `database/database.sqlite`) and builds the frontend.
+
+Owner login for local development: `admin@abbasipoultrysupply.com` / `password`.
+**Change this password (Settings → Security) before using the app for real.**
+
+After pulling new code into an existing install: `composer install && npm install && php artisan migrate && npm run build`.
 
 ## Run locally
 
@@ -39,29 +94,83 @@ composer run dev
 This starts the PHP server, queue worker, log tail and Vite together.
 Open the URL printed by the `server` process (http://localhost:8001 with the current `.env`).
 
-## Email in local development
+### Demo data (optional)
 
-`MAIL_MAILER=log`, so emails (verification links, password resets) are written to
-`storage/logs/laravel.log` instead of being sent. Open the link from the log to verify
-a new account, or set real SMTP credentials in `.env`.
+One complete working day plus yesterday: vendors, rates, customers, drivers, a purchase plan, orders (typed
+and from WhatsApp), deliveries, payments and stock. Only load it into a database you don't mind filling:
 
-## Daily rates and WhatsApp
-
-Rates are stored once per vendor per day; saving again (by hand or by a new WhatsApp message)
-replaces that day's rate. "Today" uses `APP_TIMEZONE` (set to `Asia/Karachi` in `.env`).
-
-### Message format vendors send
-
-```
-RATE 520
-RATE 518.50 QTY 1500
-RATE 520 QTY 900 NOTE ready after 4pm
+```bash
+php artisan db:seed --class=DemoDataSeeder
 ```
 
-Case, `Rs`, `:` / `=` and commas are all accepted, as are the Urdu word `ریٹ` and Urdu digits.
-The message must come from the phone number saved on the vendor; numbers are compared in
-international format (`0300 1234567` and `+92 300 1234567` are the same vendor).
-Every message, saved or not, is listed on the **WhatsApp** page with the reason.
+It adds `manager@`, `munshi@` and `driver@abbasipoultrysupply.com` (password `password`) to try the roles.
+
+## On the server
+
+Two background processes must run for webhooks, WhatsApp replies and backups:
+
+```bash
+php artisan queue:work                                                   # keep running (Supervisor / systemd)
+* * * * * cd /path/to/app && php artisan schedule:run >> /dev/null 2>&1   # cron
+```
+
+| Scheduled command            | When            | What                                                                                                                                                       |
+| ---------------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `php artisan app:backup`     | 02:00 daily     | Copies the database to `storage/app/backups` (SQLite copy or `mysqldump`); keeps 14 days (`--keep=30` to change). Copy that folder off the server as well. |
+| `php artisan webhooks:retry` | Every 5 minutes | Sends webhook deliveries that are still waiting                                                                                                            |
+
+Set `APP_ENV=production`, `APP_DEBUG=false` and a real `APP_URL` (https). In production, passwords must be
+12+ characters with mixed case, numbers and symbols.
+
+## WhatsApp
+
+Vendors send rates and customers send orders to your WhatsApp Business number. The sender's phone number
+decides what a message means:
+
+- a **vendor's** saved number → daily rates
+- a **customer's** saved number → an order
+- an **unknown** number that says "order" → a new customer is created and the order waits to be checked
+
+Numbers are compared in international format (`0300 1234567` and `+92 300 1234567` are the same).
+Anything unclear is not guessed: it appears on the **WhatsApp** page under "Needs your attention". The same
+message delivered twice, or the same order sent again within 10 minutes, creates nothing new.
+
+### Vendor rate templates
+
+```
+BROILER 20800 MAUND      Rs per maund, 40 kg (saved as Rs 520/kg)
+BROILER 520              Rs per kg
+BREEDER 410              Rs per kg
+LAYER 350                Rs per piece
+BROILER 20800 MAUND QTY 1500 NOTE ready after 4pm
+```
+
+The farm to collect from, one line each (optional; it applies to every rate in the message):
+
+```
+BROILER 20800 MAUND
+FARM Al-Noor Farm                 farm name
+ADDRESS Sheikhupura Road          farm address
+CONTACT 0300 1234567              farm contact number
+```
+
+Farm lines may also start with `FARM NAME`, `PHONE`, `MOBILE`, `NUMBER`, `LOCATION`, or in Urdu `فارم`, `پتہ`, `رابطہ`.
+A message without farm lines keeps the farm already saved for that rate. The driver sees the farm on the pickup.
+
+Several lines in one message are fine. A later message on the same day replaces the rate. The older `RATE 520`
+still works and means broiler per kg, and the old `PIECE 350` now means layer. A broiler number above 3,000 with no unit is read as a per-maund rate.
+
+### Customer order templates
+
+```
+ORDER BROILER 200 KG
+ORDER BROILER 5 MAUND    saved as 200 kg
+ORDER BREEDER 50 KG
+ORDER LAYER 30           pieces
+```
+
+Several lines make one order. `KAL` or `TOMORROW` asks for delivery the next day. Case, extra words, commas
+and Urdu keywords and digits (`آرڈر`, `برائلر`, `من`, `کل`, `۵۲۰`) are all accepted.
 
 ### Connecting WhatsApp (Meta Cloud API)
 
@@ -70,7 +179,7 @@ Every message, saved or not, is listed on the **WhatsApp** page with the reason.
 
     | Key                        | Where it comes from                                                      |
     | -------------------------- | ------------------------------------------------------------------------ |
-    | `WHATSAPP_VERIFY_TOKEN`    | Any secret text you choose (already generated in `.env`)                 |
+    | `WHATSAPP_VERIFY_TOKEN`    | Any secret text you choose                                               |
     | `WHATSAPP_APP_SECRET`      | App settings → Basic → App secret (turns on signature checking)          |
     | `WHATSAPP_ACCESS_TOKEN`    | WhatsApp → API Setup, or a System user token (optional: enables replies) |
     | `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp → API Setup (optional: enables replies)                         |
@@ -81,18 +190,41 @@ Every message, saved or not, is listed on the **WhatsApp** page with the reason.
    (ngrok, limited by `ngrok-whatsapp.yml` so only `/webhooks/whatsapp` is reachable); the
    WhatsApp page then shows the public callback URL to copy.
 
-Without Meta set up you can still try the format with the **Send a test message** box on the WhatsApp page.
+Without Meta set up you can still try every template with the **Send a test message** box on the WhatsApp page.
 
-Optional demo data (7 sample vendors with a week of rates). Only load it into a database you don't mind filling:
+Replies ("rate saved", "order received") are sent inside WhatsApp's 24-hour reply window, so they need no
+approved message template. Messages the business starts on its own (reminders, notifications) do need
+templates approved by Meta and are not sent by this app.
 
-```bash
-php artisan db:seed --class=DemoPurchasingSeeder
-```
+## API and webhooks
+
+- **REST API** for the mobile app and other systems: `/api/v1`, token sign-in (Laravel Sanctum).
+  Full reference with examples: [docs/API.md](docs/API.md).
+- **Outgoing webhooks**: add an address on the Webhooks page and the app POSTs signed JSON to it when a rate is
+  received, an order is created, a plan is confirmed or sent, orders are assigned or sent, a vehicle is
+  assigned, poultry is collected, a delivery completes / is partial / fails, a payment is collected, or
+  stock is returned. Failed deliveries are retried and listed with a "Try again" button.
+  Details and signature check: [docs/API.md](docs/API.md#13-webhooks-events-sent-by-the-app).
+
+## How the numbers work
+
+- **Customer balance** = opening balance + everything delivered − everything paid. A negative balance is an advance.
+- **A payment** pays the delivery it was collected for (if one is chosen), then the opening balance, then the
+  oldest unpaid deliveries; anything left over is kept as an advance. One collection can cover several
+  deliveries, and one delivery can be paid in several collections.
+- **Bill for a delivery** = delivered quantity × selling rate (not the ordered quantity).
+- **Vendor balance** = opening balance + everything bought − everything paid.
+- **Stock** sits in the warehouse or on a vehicle. Collecting puts it on the vehicle, delivering takes it off,
+  returning moves it to the warehouse. Whatever a driver neither delivered nor returned shows on the Warehouse
+  page as "still out with drivers" until it is returned or written off as a loss.
+- **Estimated profit** (reports) = sold quantity × (average selling rate − average buying rate of the period).
+  It is an estimate: it does not include transport, wages or other costs.
 
 ## Tests
 
 ```bash
-php artisan test
+php artisan test        # tests only
+composer test           # code style + static analysis + tests
 ```
 
 ## Using MySQL instead of SQLite
@@ -109,3 +241,8 @@ DB_PASSWORD=your_password
 ```
 
 Then create the database and run `php artisan migrate`.
+
+## Email in local development
+
+`MAIL_MAILER=log`, so emails (password resets) are written to `storage/logs/laravel.log` instead of being
+sent. Set real SMTP credentials in `.env` to send them.

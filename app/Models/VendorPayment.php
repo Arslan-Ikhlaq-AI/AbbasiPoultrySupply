@@ -16,11 +16,12 @@ use Illuminate\Support\Carbon;
  * @property string $amount
  * @property string $paid_on
  * @property PaymentMethod $method
+ * @property string|null $reference
  * @property string|null $note
  * @property int|null $created_by
  * @property Carbon|null $created_at
  */
-#[Fillable(['vendor_id', 'amount', 'paid_on', 'method', 'note', 'created_by'])]
+#[Fillable(['vendor_id', 'amount', 'paid_on', 'method', 'reference', 'note', 'created_by'])]
 class VendorPayment extends Model
 {
     protected function casts(): array

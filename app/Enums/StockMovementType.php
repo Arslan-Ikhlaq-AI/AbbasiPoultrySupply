@@ -22,6 +22,11 @@ enum StockMovementType: string
     case Loss = 'loss';
     /** Manual correction of the warehouse count. */
     case Adjustment = 'adjustment';
+    /**
+     * The vehicle changed driver with stock still on it: vehicle - on the
+     * trip that handed it over, vehicle + on the trip that took it (a pair).
+     */
+    case Handover = 'handover';
 
     public function label(): string
     {
@@ -33,6 +38,7 @@ enum StockMovementType: string
             self::Returned => 'Returned to warehouse',
             self::Loss => 'Loss',
             self::Adjustment => 'Manual adjustment',
+            self::Handover => 'Handed to next driver',
         };
     }
 }

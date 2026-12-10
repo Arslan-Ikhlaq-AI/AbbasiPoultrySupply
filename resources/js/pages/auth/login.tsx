@@ -9,24 +9,19 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
-import { register } from '@/routes';
+import { t } from '@/lib/i18n';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
 
 type Props = {
     status?: string;
     canResetPassword: boolean;
-    canRegister?: boolean;
 };
 
-export default function Login({
-    status,
-    canResetPassword,
-    canRegister = true,
-}: Props) {
+export default function Login({ status, canResetPassword }: Props) {
     return (
         <>
-            <Head title="Log in" />
+            <Head title={t('Log in')} />
 
             {status && (
                 <div
@@ -49,9 +44,11 @@ export default function Login({
                     <>
                         <div className="grid gap-5">
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
+                                <Label htmlFor="email">
+                                    {t('Email address')}
+                                </Label>
                                 <div className="relative">
-                                    <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                                    <Mail className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                                     <Input
                                         id="email"
                                         type="email"
@@ -61,7 +58,7 @@ export default function Login({
                                         tabIndex={1}
                                         autoComplete="email"
                                         placeholder="you@example.com"
-                                        className="pl-10"
+                                        className="ps-10"
                                     />
                                 </div>
                                 <InputError message={errors.email} />
@@ -69,27 +66,29 @@ export default function Login({
 
                             <div className="grid gap-2">
                                 <div className="flex items-center">
-                                    <Label htmlFor="password">Password</Label>
+                                    <Label htmlFor="password">
+                                        {t('Password')}
+                                    </Label>
                                     {canResetPassword && (
                                         <TextLink
                                             href={request()}
-                                            className="ml-auto text-xs font-semibold text-brand-orange no-underline hover:underline"
+                                            className="ms-auto text-xs font-semibold text-brand-orange no-underline hover:underline"
                                             tabIndex={5}
                                         >
-                                            Forgot password?
+                                            {t('Forgot password?')}
                                         </TextLink>
                                     )}
                                 </div>
                                 <div className="relative">
-                                    <LockKeyhole className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
+                                    <LockKeyhole className="pointer-events-none absolute start-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-muted-foreground" />
                                     <PasswordInput
                                         id="password"
                                         name="password"
                                         required
                                         tabIndex={2}
                                         autoComplete="current-password"
-                                        placeholder="Enter your password"
-                                        className="pl-10"
+                                        placeholder={t('Enter your password')}
+                                        className="ps-10"
                                     />
                                 </div>
                                 <InputError message={errors.password} />
@@ -105,7 +104,7 @@ export default function Login({
                                     htmlFor="remember"
                                     className="font-medium! text-muted-foreground"
                                 >
-                                    Keep me signed in
+                                    {t('Keep me signed in')}
                                 </Label>
                             </div>
 
@@ -117,25 +116,18 @@ export default function Login({
                                 data-test="login-button"
                             >
                                 {processing && <Spinner />}
-                                Sign in
+                                {t('Sign in')}
                                 {!processing && (
                                     <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
                                 )}
                             </Button>
                         </div>
 
-                        {canRegister && (
-                            <p className="text-center text-sm text-balance text-muted-foreground">
-                                New to Abbasi Poultry Supply?{' '}
-                                <TextLink
-                                    href={register()}
-                                    tabIndex={5}
-                                    className="font-semibold"
-                                >
-                                    Create an account
-                                </TextLink>
-                            </p>
-                        )}
+                        <p className="text-center text-sm text-balance text-muted-foreground">
+                            {t(
+                                'No login yet? Ask the owner to create one for you.',
+                            )}
+                        </p>
                     </>
                 )}
             </Form>
@@ -144,7 +136,8 @@ export default function Login({
 }
 
 Login.layout = {
-    title: 'Welcome back',
-    description:
+    title: t('Welcome back'),
+    description: t(
         'Sign in to manage orders, deliveries and stock for Abbasi Poultry Supply.',
+    ),
 };

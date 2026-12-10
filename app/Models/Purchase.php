@@ -14,7 +14,8 @@ use Illuminate\Support\Carbon;
  * @property int $vendor_id
  * @property string $purchase_date
  * @property PoultryType $poultry_type
- * @property string $quantity
+ * @property string $quantity What the vendor is paid for
+ * @property string|null $received_quantity What reached the warehouse (null = all of it)
  * @property string $rate
  * @property string $amount
  * @property PurchaseKind $kind
@@ -25,7 +26,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  */
 #[Fillable([
-    'vendor_id', 'purchase_date', 'poultry_type', 'quantity', 'rate', 'amount',
+    'vendor_id', 'purchase_date', 'poultry_type', 'quantity', 'received_quantity', 'rate', 'amount',
     'kind', 'purchase_plan_item_id', 'trip_id', 'note', 'created_by',
 ])]
 class Purchase extends Model
@@ -36,6 +37,7 @@ class Purchase extends Model
             'poultry_type' => PoultryType::class,
             'kind' => PurchaseKind::class,
             'quantity' => 'decimal:2',
+            'received_quantity' => 'decimal:2',
             'rate' => 'decimal:2',
             'amount' => 'decimal:2',
         ];
@@ -51,6 +53,18 @@ class Purchase extends Model
     public function trip(): BelongsTo
     {
         return $this->belongsTo(Trip::class);
+    }
+
+    /** What reached the warehouse, in kg / pieces. */
+    public function received(): float
+    {
+        return $this->received_quantity === null ? (float) $this->quantity : (float) $this->received_quantity;
+    }
+
+    /** Bought but never reached the warehouse (died or short on the way). */
+    public function shortfall(): float
+    {
+        return round(max(0, (float) $this->quantity - $this->received()), 2);
     }
 
     /** @return BelongsTo<User, $this> */

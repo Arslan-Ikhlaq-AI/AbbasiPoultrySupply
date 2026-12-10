@@ -1,5 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import { Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 type Delta = {
@@ -47,7 +48,7 @@ function DeltaLine({ delta, featured }: { delta: Delta; featured: boolean }) {
             <span
                 className={featured ? 'text-white/70' : 'text-muted-foreground'}
             >
-                vs {period}
+                {t('vs :period', { period })}
             </span>
         </p>
     );
@@ -64,16 +65,16 @@ export function StatCard({
     return (
         <div
             className={cn(
-                'relative overflow-hidden rounded-2xl border p-5 shadow-[0_1px_2px_rgba(11,21,48,0.04),0_8px_24px_-12px_rgba(11,21,48,0.08)]',
+                'group relative overflow-hidden rounded-2xl border p-5 shadow-card transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-card-hover',
                 featured
-                    ? 'border-transparent bg-gradient-to-br from-[#0f2a5f] via-[#13306b] to-[#1d4291] text-white'
+                    ? 'border-transparent bg-gradient-to-br from-[#2a56b8] via-[#3161c6] to-[#4676d8] text-white'
                     : 'bg-card text-card-foreground',
             )}
         >
             {featured && (
                 <>
-                    <div className="pointer-events-none absolute -top-10 -right-10 size-36 rounded-full bg-brand-orange/30 blur-2xl" />
-                    <div className="pointer-events-none absolute right-0 bottom-0 left-0 h-1 bg-gradient-to-r from-brand-orange to-brand-gold" />
+                    <div className="pointer-events-none absolute -end-10 -top-10 size-36 rounded-full bg-brand-orange/30 blur-2xl" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-brand-orange to-brand-gold" />
                 </>
             )}
             <div className="relative flex items-start justify-between gap-3">
@@ -87,7 +88,7 @@ export function StatCard({
                 </p>
                 <span
                     className={cn(
-                        'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                        'flex size-11 shrink-0 items-center justify-center rounded-xl transition-transform duration-300 group-hover:scale-105',
                         featured
                             ? 'bg-white/10 text-brand-gold ring-1 ring-white/15'
                             : 'bg-brand-orange/10 text-brand-orange',

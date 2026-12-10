@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\OrderStatus;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $delivered_at
  * @property string $total_amount
  * @property string $paid_amount
+ * @property string|null $payments_max_paid_on
  * @property string|null $note
  * @property string|null $failure_reason
  * @property int|null $created_by
@@ -86,10 +89,66 @@ class Order extends Model
         return max(0, round((float) $this->total_amount - (float) $this->paid_amount, 2));
     }
 
-    /** Expected value before delivery: ordered quantity x rate. */
+    /** Expected value before delivery: ordered quantity x (rate - discount). */
     public function estimatedAmount(): float
     {
-        return round($this->items->sum(fn (OrderItem $i) => (float) $i->quantity * (float) $i->rate), 2);
+        return round($this->items->sum(fn (OrderItem $i) => (float) $i->quantity * $i->netRate()), 2);
+    }
+
+    /** Money taken off by the discounts: on what was delivered, or on what was ordered before that. */
+    public function discountAmount(): float
+    {
+        $delivered = $this->status->isDelivered();
+
+        return round($this->items->sum(function (OrderItem $i) use ($delivered) {
+            $quantity = $delivered ? (float) $i->delivered_quantity : (float) $i->quantity;
+
+            return $quantity * ((float) $i->rate - $i->netRate());
+        }), 2);
+    }
+
+    /**
+     * Adds "rate_pending" to each order: true when one of its types has no
+     * selling rate set for the order's own day (it is still on an older day's rate).
+     */
+    #[Scope]
+    protected function withRatePending(Builder $query): void
+    {
+        $query->withExists(['items as rate_pending' => fn (Builder $items) => $items->whereNotExists(
+            fn ($rates) => $rates->selectRaw('1')
+                ->from('selling_rates')
+                ->whereColumn('selling_rates.poultry_type', 'order_items.poultry_type')
+                ->whereColumn('selling_rates.rate_date', 'orders.delivery_date'),
+        )]);
+    }
+
+    /**
+     * Still waiting for the day's selling rate. Such an order was made before
+     * the rate was set, carries an earlier day's rate, and may not go to a
+     * driver until the day's rate is set.
+     */
+    public function ratePending(): bool
+    {
+        if (! $this->status->isOpen()) {
+            return false;
+        }
+
+        if (array_key_exists('rate_pending', $this->attributes)) {
+            return (bool) $this->attributes['rate_pending'];
+        }
+
+        $types = $this->items->map(fn (OrderItem $i) => $i->poultry_type->value)->unique();
+
+        if ($types->isEmpty()) {
+            return false;
+        }
+
+        $set = SellingRate::query()
+            ->where('rate_date', $this->delivery_date)
+            ->whereIn('poultry_type', $types->all())
+            ->count();
+
+        return $set < $types->count();
     }
 
     /** unpaid | partial | paid, or null while nothing has been delivered. */

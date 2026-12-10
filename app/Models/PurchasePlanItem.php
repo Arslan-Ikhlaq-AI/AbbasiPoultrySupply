@@ -22,15 +22,20 @@ use Illuminate\Support\Carbon;
  * @property string $quantity
  * @property string|null $rate
  * @property int|null $trip_id
+ * @property Carbon|null $sent_at When it went to the driver's app; null while the office is still preparing it
  * @property PickupStatus $status
  * @property string|null $collected_quantity
  * @property Carbon|null $collected_at
  * @property int|null $collected_by
  * @property string|null $note
+ * @property string|null $farm_name Where to collect, copied from the vendor's rate for the day
+ * @property string|null $farm_address
+ * @property string|null $farm_phone
  */
 #[Fillable([
-    'purchase_plan_id', 'vendor_id', 'poultry_type', 'quantity', 'rate', 'trip_id',
+    'purchase_plan_id', 'vendor_id', 'poultry_type', 'quantity', 'rate', 'trip_id', 'sent_at',
     'status', 'collected_quantity', 'collected_at', 'collected_by', 'note',
+    'farm_name', 'farm_address', 'farm_phone',
 ])]
 class PurchasePlanItem extends Model
 {
@@ -48,6 +53,7 @@ class PurchasePlanItem extends Model
             'rate' => 'decimal:2',
             'collected_quantity' => 'decimal:2',
             'collected_at' => 'datetime',
+            'sent_at' => 'datetime',
         ];
     }
 
@@ -69,10 +75,25 @@ class PurchasePlanItem extends Model
         return $this->belongsTo(Trip::class);
     }
 
+    /**
+     * Who said it was collected: the driver from the app, or someone in the office.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function collector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'collected_by');
+    }
+
     /** @return HasOne<Purchase, $this> */
     public function purchase(): HasOne
     {
         return $this->hasOne(Purchase::class);
+    }
+
+    public function isSent(): bool
+    {
+        return $this->sent_at !== null;
     }
 
     /** Planned cost: quantity x rate. */

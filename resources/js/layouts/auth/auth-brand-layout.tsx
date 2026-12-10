@@ -1,23 +1,26 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Drumstick, ShieldCheck, Truck } from 'lucide-react';
+import { LanguageSwitch } from '@/components/language-switch';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { t } from '@/lib/i18n';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
 
 const highlights = [
     {
         icon: Drumstick,
-        title: 'Farm-fresh supply',
-        text: 'Live and dressed poultry, sourced daily.',
+        title: t('Farm-fresh supply'),
+        text: t('Live and dressed poultry, sourced daily.'),
     },
     {
         icon: Truck,
-        title: 'On-time delivery',
-        text: 'Every vehicle tracked to the doorstep.',
+        title: t('On-time delivery'),
+        text: t('Every vehicle tracked to the doorstep.'),
     },
     {
         icon: ShieldCheck,
-        title: 'Secure access',
-        text: 'Two-factor login and passkeys built in.',
+        title: t('Secure access'),
+        text: t('Two-factor login and passkeys built in.'),
     },
 ];
 
@@ -86,7 +89,7 @@ export default function AuthBrandLayout({
                 <div className="relative z-10 flex w-full flex-col justify-between p-10 xl:p-14">
                     <div className="flex items-center gap-3 text-xs font-semibold tracking-[0.2em] text-white/60 uppercase">
                         <span className="h-px w-8 bg-brand-gold" />
-                        Wholesale poultry &amp; delivery
+                        {t('Wholesale poultry & delivery')}
                     </div>
 
                     <div className="mx-auto flex w-full max-w-xl flex-col items-center text-center">
@@ -99,14 +102,15 @@ export default function AuthBrandLayout({
                             />
                         </div>
                         <h2 className="mt-8 text-3xl leading-tight font-bold text-balance xl:text-4xl">
-                            Fresh poultry,{' '}
+                            {t('Fresh poultry,')}{' '}
                             <span className="bg-gradient-to-r from-brand-orange to-brand-gold bg-clip-text text-transparent">
-                                delivered on time.
+                                {t('delivered on time.')}
                             </span>
                         </h2>
                         <p className="mt-4 max-w-md text-sm leading-relaxed text-white/70 xl:text-base">
-                            Orders, deliveries and stock for your poultry supply
-                            business, in one place.
+                            {t(
+                                'Orders, deliveries and stock for your poultry supply business, in one place.',
+                            )}
                         </p>
                     </div>
 
@@ -130,7 +134,10 @@ export default function AuthBrandLayout({
                             ))}
                         </ul>
                         <p className="text-xs text-white/40">
-                            &copy; {year} {name}. All rights reserved.
+                            {t('© :year :name. All rights reserved.', {
+                                year,
+                                name,
+                            })}
                         </p>
                     </div>
                 </div>
@@ -139,6 +146,10 @@ export default function AuthBrandLayout({
             {/* Form panel */}
             <main className="relative flex flex-col">
                 <div className="h-1.5 w-full bg-gradient-to-r from-brand-navy via-brand-orange to-brand-gold lg:hidden" />
+                <div className="flex items-center justify-end gap-2 px-6 pt-5 sm:gap-3 sm:px-8">
+                    <LanguageSwitch />
+                    <ThemeToggle />
+                </div>
                 <div className="flex flex-1 items-center justify-center px-6 py-10 sm:px-12">
                     <div className="w-full max-w-[400px]">
                         <Link
@@ -167,7 +178,7 @@ export default function AuthBrandLayout({
                     </div>
                 </div>
                 <p className="px-6 pb-6 text-center text-xs text-muted-foreground lg:hidden">
-                    &copy; {year} {name}. All rights reserved.
+                    {t('© :year :name. All rights reserved.', { year, name })}
                 </p>
             </main>
         </div>

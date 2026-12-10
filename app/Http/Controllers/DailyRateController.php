@@ -2,35 +2,45 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\RateSource;
+use App\Enums\PoultryType;
+use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\DailyRateRequest;
+use App\Http\Resources\RateResource;
 use App\Models\DailyRate;
 use App\Models\Vendor;
+use App\Services\RateService;
+use App\Support\Farm;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
-use Throwable;
 
 class DailyRateController extends Controller
 {
+    use WorksWithDates;
+
     public function index(Request $request): Response
     {
-        $date = $this->resolveDate($request->query('date'));
+        $date = $this->dateFrom($request);
         $day = Carbon::parse($date);
+        $type = PoultryType::tryFrom((string) $request->query('type')) ?? PoultryType::Broiler;
+
+        $allToday = DailyRate::query()->where('rate_date', $date)->get(['vendor_id', 'poultry_type']);
 
         // Lowest rate first: that's the vendor to buy from.
         $rates = DailyRate::query()
             ->with('vendor')
             ->where('rate_date', $date)
+            ->where('poultry_type', $type)
             ->orderBy('rate')
             ->orderBy('updated_at')
             ->get();
 
-        // Each vendor's most recent earlier rate, to show the change.
+        // Each vendor's most recent earlier rate for this type, to show the change.
         $previous = DailyRate::query()
             ->whereIn('vendor_id', $rates->pluck('vendor_id'))
+            ->where('poultry_type', $type)
             ->where('rate_date', '<', $date)
             ->where('rate_date', '>=', $day->copy()->subDays(30)->toDateString())
             ->orderByDesc('rate_date')
@@ -39,83 +49,100 @@ class DailyRateController extends Controller
             ->keyBy('vendor_id');
 
         $activeVendors = Vendor::query()->active()->orderBy('name')->get();
-        $pending = $activeVendors->whereNotIn('id', $rates->pluck('vendor_id'))->values();
+        // "Still to call": active vendors who have not sent any rate today.
+        $pending = $activeVendors->whereNotIn('id', $allToday->pluck('vendor_id'))->values();
         $values = $rates->map(fn (DailyRate $r) => (float) $r->rate);
 
+        // Each vendor's most recent farm (up to this day), to fill the rate form.
+        $lastFarms = DailyRate::query()
+            ->where('rate_date', '<=', $date)
+            ->where('rate_date', '>=', $day->copy()->subDays(90)->toDateString())
+            ->where(fn ($q) => $q->whereNotNull('farm_name')->orWhereNotNull('farm_address')->orWhereNotNull('farm_phone'))
+            ->orderByDesc('rate_date')
+            ->orderByDesc('updated_at')
+            ->get(['vendor_id', 'farm_name', 'farm_address', 'farm_phone'])
+            ->unique('vendor_id')
+            ->keyBy('vendor_id');
+
         return Inertia::render('rates/index', [
-            'date' => $date,
-            'today' => today()->toDateString(),
-            'prevDate' => $day->copy()->subDay()->toDateString(),
-            'nextDate' => $day->copy()->addDay()->toDateString(),
+            ...$this->dateNav($date),
+            'type' => $type->value,
+            'typeCounts' => collect(PoultryType::cases())->mapWithKeys(fn (PoultryType $t) => [
+                $t->value => $allToday->where('poultry_type', $t)->count(),
+            ]),
             'rates' => $rates->map(fn (DailyRate $rate) => [
-                'id' => $rate->id,
-                'rate' => (float) $rate->rate,
+                ...(new RateResource($rate))->resolve($request),
                 'previous_rate' => isset($previous[$rate->vendor_id]) ? (float) $previous[$rate->vendor_id]->rate : null,
-                'quantity' => $rate->quantity,
-                'note' => $rate->note,
-                'source' => $rate->source->value,
-                'updated_at' => $rate->updated_at?->toIso8601String(),
-                'vendor' => $this->vendorData($rate->vendor),
             ])->values(),
             'pending' => $pending->map(fn (Vendor $vendor) => $this->vendorData($vendor)),
             'vendors' => $activeVendors->map(fn (Vendor $vendor) => [
                 'id' => $vendor->id,
                 'name' => $vendor->name,
+                // Offered again in the rate form: vendors often send us to the same farm.
+                'farm' => isset($lastFarms[$vendor->id]) ? Farm::of($lastFarms[$vendor->id])->toArray() : null,
             ])->values(),
             'summary' => [
                 'lowest' => $values->min(),
                 'highest' => $values->max(),
                 'average' => $values->isEmpty() ? null : round($values->avg(), 2),
                 'reported' => $rates->count(),
+                'selected' => $rates->where('is_selected', true)->count(),
                 'active_vendors' => $activeVendors->count(),
             ],
         ]);
     }
 
     /**
-     * Create or replace a vendor's rate for a day.
+     * Create or replace a vendor's rate for a day and poultry type.
      */
-    public function store(DailyRateRequest $request): RedirectResponse
+    public function store(DailyRateRequest $request, RateService $rates): RedirectResponse
     {
         $data = $request->validated();
 
-        $rate = DailyRate::updateOrCreate(
-            ['vendor_id' => $data['vendor_id'], 'rate_date' => $data['rate_date']],
-            [
-                'rate' => $data['rate'],
-                'quantity' => $data['quantity'] ?? null,
-                'note' => $data['note'] ?? null,
-                'source' => RateSource::Manual,
-                'recorded_by' => $request->user()?->id,
-            ],
+        $rate = $rates->record(
+            $this->one(Vendor::class, $data['vendor_id']),
+            $request->poultryType(),
+            $data['rate_date'],
+            $request->rate(),
+            isset($data['quantity']) ? (int) $data['quantity'] : null,
+            $data['note'] ?? null,
+            by: $request->user(),
+            farm: $request->farm(),
         );
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => "Rate saved for {$rate->vendor->name}."]);
+        $this->toast(__('Rate saved for :name.', ['name' => $rate->vendor->name]));
 
-        return to_route('rates.index', ['date' => $rate->rate_date]);
+        return to_route('rates.index', $this->query($rate));
+    }
+
+    /** Tick or untick "buy from this vendor today". */
+    public function select(Request $request, DailyRate $rate, RateService $rates): RedirectResponse
+    {
+        $rates->select($rate, $request->boolean('selected', ! $rate->is_selected));
+
+        $this->toast($rate->is_selected ? __(':name chosen for today.', ['name' => $rate->vendor->name]) : __(':name removed from today\'s choice.', ['name' => $rate->vendor->name]));
+
+        return to_route('rates.index', $this->query($rate));
     }
 
     public function destroy(DailyRate $rate): RedirectResponse
     {
-        $date = $rate->rate_date;
+        $query = $this->query($rate);
         $rate->delete();
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => 'Rate removed.']);
+        $this->toast(__('Rate removed.'));
 
-        return to_route('rates.index', ['date' => $date]);
+        return to_route('rates.index', $query);
     }
 
-    private function resolveDate(mixed $value): string
+    /**
+     * @return array<string, string>
+     */
+    private function query(DailyRate $rate): array
     {
-        if (is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
-            try {
-                return Carbon::createFromFormat('Y-m-d', $value)->toDateString();
-            } catch (Throwable) {
-                // Fall through to today.
-            }
-        }
-
-        return today()->toDateString();
+        return $rate->poultry_type === PoultryType::Broiler
+            ? ['date' => $rate->rate_date]
+            : ['date' => $rate->rate_date, 'type' => $rate->poultry_type->value];
     }
 
     /**
@@ -126,6 +153,7 @@ class DailyRateController extends Controller
         return [
             'id' => $vendor->id,
             'name' => $vendor->name,
+            'kind' => $vendor->kind,
             'contact_person' => $vendor->contact_person,
             'phone' => $vendor->phone,
             'phone_display' => $vendor->phoneDisplay(),

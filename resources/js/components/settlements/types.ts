@@ -1,0 +1,200 @@
+import type { PoultryType } from '@/lib/poultry';
+import type { DateNavProps, OrderStatus } from '@/types/app';
+
+/*
+| Shapes sent by App\Services\SettlementService.
+*/
+
+/** How a day stands: never settled (null), settled, or opened again. */
+export type Settlement = {
+    settled: boolean;
+    settled_at: string | null;
+    settled_by: string | null;
+    unsettled_at: string | null;
+    unsettled_by: string | null;
+    /** Driver id => cash handed in (driver settlement). */
+    handovers: Record<string, number>;
+    /** Cash in hand when the day was closed (account settlement). */
+    cash_counted: number | null;
+    note: string | null;
+};
+
+export type SettlementPageProps<TReport> = DateNavProps & {
+    report: TReport;
+    settlement: Settlement | null;
+    /** The day is settled, but something has been changed since. */
+    changed: boolean;
+};
+
+/* -------------------------- Driver settlement -------------------------- */
+
+export type DriverPickup = {
+    id: number;
+    vendor: string;
+    poultry_type: PoultryType;
+    planned_quantity: number;
+    /** null while not collected yet. */
+    quantity: number | null;
+    rate: number | null;
+    amount: number;
+    collected: boolean;
+};
+
+export type DriverDelivery = {
+    order_id: number;
+    number: string;
+    customer: string;
+    area: string | null;
+    status: OrderStatus;
+    items: {
+        poultry_type: PoultryType;
+        quantity: number;
+        rate: number | null;
+        amount: number;
+    }[];
+    total: number;
+    received: number;
+    received_cash: number;
+    outstanding: number;
+};
+
+export type DriverStock = {
+    poultry_type: PoultryType;
+    collected: number;
+    loaded: number;
+    delivered: number;
+    returned: number;
+    lost: number;
+    handover: number;
+    left: number;
+};
+
+export type DriverTotals = {
+    pickups: number;
+    pickups_done: number;
+    vendor_amount: number;
+    deliveries: number;
+    deliveries_done: number;
+    sales: number;
+    received: number;
+    received_cash: number;
+    received_other: number;
+    outstanding: number;
+};
+
+export type DriverDay = {
+    trip_id: number;
+    driver: { id: number; name: string; phone: string };
+    vehicle: { name: string; plate_number: string };
+    shift: number;
+    status: 'planned' | 'dispatched' | 'completed';
+    pickups: DriverPickup[];
+    deliveries: DriverDelivery[];
+    stock: DriverStock[];
+    totals: DriverTotals;
+};
+
+export type DriverReport = {
+    date: string;
+    drivers: DriverDay[];
+    totals: DriverTotals;
+};
+
+/* -------------------------- Account settlement ------------------------- */
+
+export type VendorLine = {
+    vendor_id: number;
+    name: string;
+    quantities: { poultry_type: PoultryType; quantity: number }[];
+    opening: number;
+    bought: number;
+    paid: number;
+    closing: number;
+};
+
+export type CustomerLine = {
+    customer_id: number;
+    name: string;
+    area: string | null;
+    opening: number;
+    billed: number;
+    received_at_delivery: number;
+    received_later: number;
+    received: number;
+    closing: number;
+};
+
+export type DriverCashLine = {
+    driver_id: number | null;
+    name: string | null;
+    received: number;
+    cash: number;
+    other: number;
+    /** null until the driver settlement for the day is settled. */
+    handed_over: number | null;
+    difference: number | null;
+};
+
+export type ExpenseLine = {
+    id: number;
+    name: string;
+    reason: string | null;
+    driver: string | null;
+    amount: number;
+    paid: number;
+    remaining: number;
+    status: 'paid' | 'partial' | 'unpaid';
+};
+
+type ExpenseBlock = {
+    rows: ExpenseLine[];
+    totals: { amount: number; paid: number; remaining: number };
+};
+
+export type AccountReport = {
+    date: string;
+    vendors: {
+        rows: VendorLine[];
+        totals: Record<'opening' | 'bought' | 'paid' | 'closing', number>;
+        owed_all: number;
+    };
+    customers: {
+        rows: CustomerLine[];
+        totals: Record<
+            | 'opening'
+            | 'billed'
+            | 'received_at_delivery'
+            | 'received_later'
+            | 'received'
+            | 'closing',
+            number
+        >;
+        owed_all: number;
+    };
+    drivers: {
+        rows: DriverCashLine[];
+        totals: Record<'received' | 'cash' | 'other', number>;
+        settled: boolean;
+    };
+    expenses: ExpenseBlock;
+    salaries: ExpenseBlock;
+    cash: {
+        in: { cash: number; other: number };
+        out: {
+            vendors_cash: number;
+            vendors_other: number;
+            expenses: number;
+            salaries: number;
+        };
+        in_total: number;
+        out_total: number;
+        net_cash: number;
+        net_all: number;
+    };
+    result: {
+        sales: number;
+        purchases: number;
+        expenses: number;
+        margin: number;
+    };
+};

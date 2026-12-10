@@ -213,7 +213,7 @@ class WhatsAppWebhookTest extends TestCase
 
         Bus::assertDispatchedAfterResponse(
             SendWhatsAppReply::class,
-            fn (SendWhatsAppReply $job) => $job->to === '923001234567' && str_contains($job->body, 'Rs 520/kg'),
+            fn (SendWhatsAppReply $job) => $job->to === '923001234567' && str_contains($job->body, 'Broiler: Rs 20,800/maund'),
         );
     }
 

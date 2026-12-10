@@ -40,6 +40,15 @@ class HandleInertiaRequests extends Middleware
             'name' => config('app.name'),
             'auth' => [
                 'user' => $request->user(),
+                // Which parts of the app this person may open (drives the menu).
+                'can' => [
+                    'office' => (bool) $request->user()?->allowed('office'),
+                    'operations' => (bool) $request->user()?->allowed('operations'),
+                    'payments' => (bool) $request->user()?->allowed('payments'),
+                    'reports' => (bool) $request->user()?->allowed('reports'),
+                    'admin' => (bool) $request->user()?->allowed('admin'),
+                    'driver' => $request->user()?->driver()->exists() ?? false,
+                ],
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

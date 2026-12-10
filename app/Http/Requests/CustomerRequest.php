@@ -1,0 +1,81 @@
+<?php
+
+namespace App\Http\Requests;
+
+use App\Models\Customer;
+use App\Support\PhoneNumber;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+class CustomerRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $this->merge([
+            'phone' => PhoneNumber::normalize($this->string('phone')->toString()) ?? $this->input('phone'),
+            'is_active' => $this->has('is_active') ? $this->boolean('is_active') : true,
+            'opening_balance' => $this->input('opening_balance') ?: 0,
+            'credit_limit' => $this->filled('credit_limit') ? $this->input('credit_limit') : null,
+            // An empty discount box means no discount.
+            'broiler_discount' => $this->input('broiler_discount') ?: 0,
+            'broiler_discount_unit' => $this->input('broiler_discount_unit') ?: 'kg',
+            'breeder_discount' => $this->input('breeder_discount') ?: 0,
+            'breeder_discount_unit' => $this->input('breeder_discount_unit') ?: 'kg',
+            'layer_discount' => $this->input('layer_discount') ?: 0,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function rules(): array
+    {
+        /** @var Customer|null $customer */
+        $customer = $this->route('customer');
+
+        return [
+            'name' => ['required', 'string', 'max:255'],
+            'phone' => ['required', 'string', 'regex:/^\d{10,15}$/', Rule::unique('customers', 'phone')->ignore($customer?->id)],
+            'contact_person' => ['nullable', 'string', 'max:255'],
+            'address' => ['nullable', 'string', 'max:500'],
+            'area' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'opening_balance' => ['numeric', 'min:0', 'max:999999999'],
+            'credit_limit' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            'is_active' => ['boolean'],
+            'broiler_discount' => ['numeric', 'min:0', 'max:100000'],
+            'broiler_discount_unit' => [Rule::in(['kg', 'maund'])],
+            'breeder_discount' => ['numeric', 'min:0', 'max:100000'],
+            'breeder_discount_unit' => [Rule::in(['kg', 'maund'])],
+            'layer_discount' => ['numeric', 'min:0', 'max:100000'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'phone.regex' => __('Enter a valid phone number, e.g. 0300 1234567 or +92 300 1234567.'),
+            'phone.unique' => __('Another customer already uses this phone number.'),
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'broiler_discount' => __('broiler discount'),
+            'breeder_discount' => __('breeder discount'),
+            'layer_discount' => __('layer discount'),
+        ];
+    }
+}

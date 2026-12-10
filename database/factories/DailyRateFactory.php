@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\PoultryType;
 use App\Enums\RateSource;
 use App\Models\DailyRate;
 use App\Models\Vendor;
@@ -17,6 +18,7 @@ class DailyRateFactory extends Factory
         return [
             'vendor_id' => Vendor::factory(),
             'rate_date' => today()->toDateString(),
+            'poultry_type' => PoultryType::Broiler,
             'rate' => fake()->numberBetween(480, 560),
             'quantity' => fake()->optional()->numberBetween(300, 3000),
             'note' => null,

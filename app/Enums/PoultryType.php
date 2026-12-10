@@ -3,28 +3,37 @@
 namespace App\Enums;
 
 /**
- * The three things the business buys and sells.
- * Quantities are always stored in the type's base unit (kg or pieces).
+ * The three things the business buys and sells:
+ *   broiler  bought per maund (40 kg), stored per kg
+ *   breeder  per kg
+ *   layer    per piece
+ * Quantities and rates are always stored in the type's base unit (kg or pieces).
  */
 enum PoultryType: string
 {
     case Broiler = 'broiler';
+    case Breeder = 'breeder';
     case Layer = 'layer';
-    case Piece = 'piece';
 
     public function label(): string
     {
         return match ($this) {
             self::Broiler => 'Broiler',
+            self::Breeder => 'Breeder',
             self::Layer => 'Layer',
-            self::Piece => 'Piece',
         };
     }
 
     /** The unit quantities and rates are stored in. */
     public function baseUnit(): Unit
     {
-        return $this === self::Piece ? Unit::Piece : Unit::Kg;
+        return $this === self::Layer ? Unit::Piece : Unit::Kg;
+    }
+
+    /** The unit vendors quote this type's rate in: broiler per maund, breeder per kg, layer per piece. */
+    public function rateUnit(): Unit
+    {
+        return $this === self::Broiler ? Unit::Maund : $this->baseUnit();
     }
 
     /**
@@ -36,8 +45,8 @@ enum PoultryType: string
     {
         return match ($this) {
             self::Broiler => [Unit::Kg, Unit::Maund],
-            self::Layer => [Unit::Kg],
-            self::Piece => [Unit::Piece],
+            self::Breeder => [Unit::Kg],
+            self::Layer => [Unit::Piece],
         };
     }
 

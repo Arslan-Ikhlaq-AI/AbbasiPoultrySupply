@@ -1,0 +1,777 @@
+import { Link } from '@inertiajs/react';
+import {
+    AlertTriangle,
+    CheckCircle2,
+    CircleDashed,
+    HandCoins,
+    History,
+    Hourglass,
+    Printer,
+    Search,
+    Truck,
+    Users,
+    XCircle,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import { DateNav, EmptyState, Page, Pill, TypeBadge } from '@/components/app';
+import { ContactLinks } from '@/components/customers/contact-links';
+import { BalanceLabel } from '@/components/customers/customer-marks';
+import { Panel } from '@/components/dashboard/panel';
+import { daysAgoLabel, formatDate } from '@/components/payments/format';
+import { PaymentDialog } from '@/components/payments/payment-dialog';
+import type { PaymentTarget } from '@/components/payments/payment-dialog';
+import { PRINT_CSS } from '@/components/reports/print-css';
+import {
+    Money,
+    PrintHeading,
+    Tiles,
+} from '@/components/settlements/settlement-ui';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { formatDayLong, formatRate, formatRupees } from '@/lib/format';
+import { t } from '@/lib/i18n';
+import { formatQty } from '@/lib/poultry';
+import type { PoultryType } from '@/lib/poultry';
+import { cn } from '@/lib/utils';
+import { index as collectionsIndex } from '@/routes/collections';
+import { show as customerShow } from '@/routes/customers';
+import { drivers as driverSettlement } from '@/routes/settlements';
+import type { DateNavProps, OrderStatus, Option } from '@/types/app';
+
+/* ------------------------------------------------------------------ */
+/* What the server sends (App\Services\CollectionService::day)          */
+/* ------------------------------------------------------------------ */
+
+type OrderLine = {
+    id: number;
+    number: string;
+    delivery_date: string;
+    days_ago: number;
+    total: number;
+    paid: number;
+    /** Taken by the driver at the door. */
+    paid_driver: number;
+    /** Collected later by the office. */
+    paid_office: number;
+    /** Cheques / transfers counted as paid but not in the account yet. */
+    waiting: number;
+    outstanding: number;
+    payment_status: 'paid' | 'partial' | 'unpaid' | null;
+    /** Only on the day's own deliveries. */
+    status?: OrderStatus;
+    driver?: string | null;
+    items?: {
+        poultry_type: PoultryType;
+        quantity: number;
+        rate: number | null;
+        amount: number;
+    }[];
+};
+
+type DayStatus = 'paid_to_driver' | 'closed' | 'partial' | 'unpaid';
+
+type CustomerBlock = {
+    customer: {
+        id: number;
+        name: string;
+        phone: string;
+        phone_display: string;
+        area: string | null;
+        address: string | null;
+        over_limit: boolean;
+    };
+    /** Everything owed right now (negative = advance). */
+    balance: number;
+    opening_outstanding: number;
+    /** Other deliveries not fully paid, oldest first. */
+    earlier: OrderLine[];
+    earlier_outstanding: number;
+};
+
+type DeliveredCustomer = CustomerBlock & {
+    orders: OrderLine[];
+    day: {
+        total: number;
+        paid_driver: number;
+        paid_office: number;
+        outstanding: number;
+        status: DayStatus;
+    };
+};
+
+type OwingCustomer = CustomerBlock & { last_delivery: string | null };
+
+type DriverCash = {
+    driver_id: number | null;
+    name: string | null;
+    received: number;
+    cash: number;
+    other: number;
+    handed_over: number | null;
+    difference: number | null;
+};
+
+type Props = DateNavProps & {
+    yesterday: string;
+    delivered: DeliveredCustomer[];
+    others: OwingCustomer[];
+    drivers: { rows: DriverCash[]; settled: boolean };
+    totals: {
+        customers: number;
+        orders: number;
+        sales: number;
+        paid_driver: number;
+        paid_office: number;
+        day_outstanding: number;
+        customers_closed: number;
+        earlier_outstanding: number;
+        others: number;
+        others_outstanding: number;
+        all_outstanding: number;
+        collected_today: number;
+        collected_today_receipts: number;
+    };
+    methods: Option[];
+};
+
+/**
+ * The accountant's day: the deliveries of one day (yesterday by default),
+ * customer by customer, with what was paid to the driver and what is still
+ * due, then every other customer who still owes. "Collect" saves a payment;
+ * a delivery paid in full is closed, a part paid one stays on the list.
+ */
+export default function Collections({
+    yesterday,
+    delivered,
+    others,
+    drivers,
+    totals,
+    methods,
+    ...nav
+}: Props) {
+    const [paying, setPaying] = useState<PaymentTarget | null>(null);
+    const [query, setQuery] = useState('');
+
+    const match = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        const digits = q.replace(/\D/g, '');
+
+        return (c: CustomerBlock) =>
+            q === '' ||
+            c.customer.name.toLowerCase().includes(q) ||
+            (c.customer.area ?? '').toLowerCase().includes(q) ||
+            (digits.length >= 3 && c.customer.phone.includes(digits));
+    }, [query]);
+
+    const shownDelivered = delivered.filter(match);
+    const shownOthers = others.filter(match);
+    const dayLabel =
+        nav.date === yesterday
+            ? t('Yesterday')
+            : nav.date === nav.today
+              ? t('Today')
+              : formatDayLong(nav.date);
+
+    const collect = (block: CustomerBlock, order?: OrderLine) =>
+        setPaying({
+            customer: {
+                id: block.customer.id,
+                name: block.customer.name,
+                balance: block.balance,
+            },
+            order: order
+                ? {
+                      id: order.id,
+                      number: order.number,
+                      delivery_date: order.delivery_date,
+                      outstanding: order.outstanding,
+                  }
+                : null,
+        });
+
+    return (
+        <Page
+            eyebrow={t('Accounts')}
+            title={t('Daily collection')}
+            description={t(
+                'The deliveries of the day, customer by customer: what was paid to the driver, what is still due, and what they owe from before. Below them, everyone else who still owes.',
+            )}
+            actions={
+                <Button
+                    variant="outline"
+                    onClick={() => window.print()}
+                    className="h-11 rounded-xl font-semibold print:hidden"
+                >
+                    <Printer />
+                    {t('Print list')}
+                </Button>
+            }
+        >
+            <style>{PRINT_CSS}</style>
+            <PrintHeading title={t('Daily collection')} date={nav.date} />
+
+            <div className="print:hidden">
+                <DateNav
+                    {...nav}
+                    allowFuture={false}
+                    todayLabel={t('Today')}
+                    otherLabel={
+                        nav.date === yesterday
+                            ? t('Yesterday · deliveries to collect')
+                            : t('Past day')
+                    }
+                    href={(date) => collectionsIndex.url({ query: { date } })}
+                />
+            </div>
+
+            <Tiles
+                items={[
+                    {
+                        label: t('Delivered :day', { day: dayLabel }),
+                        value: formatRupees(totals.sales),
+                        hint:
+                            totals.customers === 1
+                                ? t('1 customer · :orders deliveries', {
+                                      orders: totals.orders,
+                                  })
+                                : t(
+                                      ':customers customers · :orders deliveries',
+                                      {
+                                          customers: totals.customers,
+                                          orders: totals.orders,
+                                      },
+                                  ),
+                    },
+                    {
+                        label: t('Paid to the driver'),
+                        value: formatRupees(totals.paid_driver),
+                        hint: t(
+                            ':closed of :customers customers paid in full',
+                            {
+                                closed: totals.customers_closed,
+                                customers: totals.customers,
+                            },
+                        ),
+                        tone: 'good',
+                    },
+                    {
+                        label: t('Still due for the day'),
+                        value: formatRupees(totals.day_outstanding),
+                        hint:
+                            totals.paid_office > 0
+                                ? t('You already collected :amount', {
+                                      amount: formatRupees(totals.paid_office),
+                                  })
+                                : t('Not paid to the driver'),
+                        tone: totals.day_outstanding > 0 ? 'critical' : 'good',
+                    },
+                    {
+                        label: t('Everyone owes now'),
+                        value: formatRupees(totals.all_outstanding),
+                        hint: t('Collected today :amount', {
+                            amount: formatRupees(totals.collected_today),
+                        }),
+                        tone: 'brand',
+                    },
+                ]}
+            />
+
+            {drivers.rows.length > 0 && (
+                <DriverCashStrip date={nav.date} drivers={drivers} />
+            )}
+
+            <div className="relative print:hidden">
+                <Search
+                    className="pointer-events-none absolute start-3.5 top-1/2 size-4.5 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                />
+                <Input
+                    type="search"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t('Find a customer by name, area or phone')}
+                    aria-label={t('Find a customer')}
+                    className="h-12 rounded-xl bg-card ps-10 text-base"
+                />
+            </div>
+
+            <ListSection
+                title={t('Delivered on :date', {
+                    date: formatDayLong(nav.date),
+                })}
+                description={t(
+                    'Customers who still owe anything come first. Each shows what they got, what they paid the driver, and older deliveries still open.',
+                )}
+                count={shownDelivered.length}
+            >
+                {shownDelivered.length === 0 ? (
+                    <EmptyState
+                        icon={Truck}
+                        title={
+                            query
+                                ? t('No customer matches your search')
+                                : t('Nothing was delivered on this day')
+                        }
+                        className="m-4 sm:m-6"
+                    />
+                ) : (
+                    <ul className="divide-y">
+                        {shownDelivered.map((block) => (
+                            <CustomerCard
+                                key={block.customer.id}
+                                block={block}
+                                onCollect={collect}
+                            />
+                        ))}
+                    </ul>
+                )}
+            </ListSection>
+
+            <ListSection
+                title={t('Others who still owe')}
+                description={
+                    totals.others > 0
+                        ? t(
+                              'No delivery on this day, but money is still owed from before: :amount from :count customers.',
+                              {
+                                  amount: formatRupees(
+                                      totals.others_outstanding,
+                                  ),
+                                  count: totals.others,
+                              },
+                          )
+                        : t('No one else owes money.')
+                }
+                count={shownOthers.length}
+            >
+                {shownOthers.length === 0 ? (
+                    <EmptyState
+                        icon={Users}
+                        title={
+                            query
+                                ? t('No customer matches your search')
+                                : t('No one else owes money')
+                        }
+                        className="m-4 sm:m-6"
+                    />
+                ) : (
+                    <ul className="divide-y">
+                        {shownOthers.map((block) => (
+                            <CustomerCard
+                                key={block.customer.id}
+                                block={block}
+                                onCollect={collect}
+                            />
+                        ))}
+                    </ul>
+                )}
+            </ListSection>
+
+            <PaymentDialog
+                target={paying}
+                onClose={() => setPaying(null)}
+                today={nav.today}
+                methods={methods}
+            />
+        </Page>
+    );
+}
+
+/* ------------------------------------------------------------------ */
+
+function ListSection({
+    title,
+    description,
+    count,
+    children,
+}: {
+    title: string;
+    description: string;
+    count: number;
+    children: ReactNode;
+}) {
+    return (
+        <Panel className="overflow-hidden print:shadow-none">
+            <header className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4 sm:px-6">
+                <div className="min-w-0">
+                    <h2 className="flex items-center gap-2 text-lg font-bold">
+                        {title}
+                        <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-bold text-muted-foreground tabular-nums">
+                            {count}
+                        </span>
+                    </h2>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                        {description}
+                    </p>
+                </div>
+            </header>
+            {children}
+        </Panel>
+    );
+}
+
+/** Money the drivers took at the door, and whether it has been handed in. */
+function DriverCashStrip({
+    date,
+    drivers,
+}: {
+    date: string;
+    drivers: Props['drivers'];
+}) {
+    return (
+        <Panel className="px-5 py-4 sm:px-6 print:shadow-none">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="flex items-center gap-2 text-base font-bold">
+                    <HandCoins
+                        className="size-5 text-brand-orange"
+                        aria-hidden="true"
+                    />
+                    {t('Money with the drivers')}
+                </h2>
+                <Button
+                    variant="ghost"
+                    asChild
+                    className="h-9 rounded-lg font-semibold print:hidden"
+                >
+                    <Link href={driverSettlement.url({ query: { date } })}>
+                        {t('Driver settlement')}
+                    </Link>
+                </Button>
+            </div>
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                {drivers.rows.map((d) => (
+                    <li
+                        key={d.driver_id ?? 'office'}
+                        className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border px-4 py-3"
+                    >
+                        <div className="min-w-0">
+                            <p className="truncate font-semibold">
+                                {d.name ?? t('Delivered from the office')}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                                {t('Took :total · cash :cash', {
+                                    total: formatRupees(d.received),
+                                    cash: formatRupees(d.cash),
+                                })}
+                            </p>
+                        </div>
+                        {d.handed_over === null ? (
+                            <Pill tone="muted" icon={CircleDashed}>
+                                {t('Not handed in yet')}
+                            </Pill>
+                        ) : d.difference !== null && d.difference < 0 ? (
+                            <Pill tone="critical" icon={AlertTriangle}>
+                                {t('Short :amount', {
+                                    amount: formatRupees(-d.difference),
+                                })}
+                            </Pill>
+                        ) : (
+                            <Pill tone="good" icon={CheckCircle2}>
+                                {t('Handed in :amount', {
+                                    amount: formatRupees(d.handed_over),
+                                })}
+                            </Pill>
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </Panel>
+    );
+}
+
+const dayStatus: Record<
+    DayStatus,
+    { tone: 'good' | 'warning' | 'critical'; icon: typeof Truck; label: string }
+> = {
+    paid_to_driver: {
+        tone: 'good',
+        icon: Truck,
+        label: t('Paid to driver'),
+    },
+    closed: { tone: 'good', icon: CheckCircle2, label: t('Paid in full') },
+    partial: { tone: 'warning', icon: CircleDashed, label: t('Part paid') },
+    unpaid: { tone: 'critical', icon: XCircle, label: t('Not paid') },
+};
+
+function lineStatus(line: OrderLine): DayStatus {
+    if (line.outstanding <= 0) {
+        return line.paid_office <= 0 && line.paid_driver > 0
+            ? 'paid_to_driver'
+            : 'closed';
+    }
+
+    return line.paid > 0 ? 'partial' : 'unpaid';
+}
+
+function StatusPill({ status }: { status: DayStatus }) {
+    const s = dayStatus[status];
+
+    return (
+        <Pill tone={s.tone} icon={s.icon}>
+            {s.label}
+        </Pill>
+    );
+}
+
+/** One customer: the day's deliveries (if any), older open ones, old balance. */
+function CustomerCard({
+    block,
+    onCollect,
+}: {
+    block: DeliveredCustomer | OwingCustomer;
+    onCollect: (block: CustomerBlock, order?: OrderLine) => void;
+}) {
+    const { customer, balance, earlier, opening_outstanding } = block;
+    const day = 'day' in block ? block : null;
+    const lastDelivery = 'last_delivery' in block ? block.last_delivery : null;
+    const owes = balance > 0;
+
+    return (
+        <li
+            className={cn(
+                'px-4 py-5 sm:px-6 print:break-inside-avoid',
+                !owes && 'bg-status-good/[0.03]',
+            )}
+        >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+                <div className="min-w-0 flex-1 basis-56">
+                    <p className="flex flex-wrap items-center gap-2 text-lg font-bold">
+                        <Link
+                            href={customerShow(customer.id)}
+                            className="truncate rounded hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                        >
+                            {customer.name}
+                        </Link>
+                        {day && <StatusPill status={day.day.status} />}
+                        {customer.over_limit && (
+                            <Pill tone="critical" icon={AlertTriangle}>
+                                {t('Over limit')}
+                            </Pill>
+                        )}
+                    </p>
+                    <p className="mt-0.5 truncate text-sm text-muted-foreground">
+                        <bdi dir="ltr">{customer.phone_display}</bdi>
+                        {customer.area && ` · ${customer.area}`}
+                        {lastDelivery &&
+                            ` · ${t('Last delivery :date', { date: formatDate(lastDelivery) })}`}
+                    </p>
+                </div>
+
+                <div className="text-end">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                        {t('Owes in total')}
+                    </p>
+                    <BalanceLabel balance={balance} className="text-2xl" />
+                </div>
+
+                <div className="flex w-full items-center gap-2 sm:w-auto print:hidden">
+                    <ContactLinks phone={customer.phone} name={customer.name} />
+                    {owes && (
+                        <Button
+                            variant={day ? 'outline' : 'default'}
+                            onClick={() => onCollect(block)}
+                            className="h-12 flex-1 rounded-xl px-5 text-base font-bold sm:flex-none"
+                        >
+                            <HandCoins />
+                            {t('Collect')}
+                        </Button>
+                    )}
+                </div>
+            </div>
+
+            {day && day.orders.length > 0 && (
+                <OrderList
+                    title={t('Delivered this day')}
+                    lines={day.orders}
+                    onCollect={(order) => onCollect(block, order)}
+                    showItems
+                />
+            )}
+
+            {(earlier.length > 0 || opening_outstanding > 0) && (
+                <OrderList
+                    title={
+                        day
+                            ? t('Still owed from before · :amount', {
+                                  amount: formatRupees(
+                                      block.earlier_outstanding +
+                                          opening_outstanding,
+                                  ),
+                              })
+                            : t('Unpaid deliveries')
+                    }
+                    lines={earlier}
+                    opening={opening_outstanding}
+                    onCollect={(order) => onCollect(block, order)}
+                    muted={day !== null}
+                />
+            )}
+        </li>
+    );
+}
+
+function OrderList({
+    title,
+    lines,
+    opening = 0,
+    onCollect,
+    showItems = false,
+    muted = false,
+}: {
+    title: string;
+    lines: OrderLine[];
+    opening?: number;
+    /** Without an order the payment goes to the old balance, then the oldest deliveries. */
+    onCollect: (order?: OrderLine) => void;
+    showItems?: boolean;
+    muted?: boolean;
+}) {
+    return (
+        <div
+            className={cn(
+                'mt-4 overflow-hidden rounded-xl border',
+                muted && 'bg-muted/30',
+            )}
+        >
+            <p className="flex items-center gap-1.5 border-b bg-muted/50 px-4 py-2 text-xs font-bold text-muted-foreground">
+                {muted && <History className="size-3.5" aria-hidden="true" />}
+                {title}
+            </p>
+            <ul className="divide-y">
+                {lines.map((line) => (
+                    <OrderRow
+                        key={line.id}
+                        line={line}
+                        showItems={showItems}
+                        onCollect={() => onCollect(line)}
+                    />
+                ))}
+                {opening > 0 && (
+                    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+                        <div className="min-w-0 flex-1 basis-48">
+                            <p className="font-semibold">{t('Old balance')}</p>
+                            <p className="text-xs text-muted-foreground">
+                                {t('From before the system')}
+                            </p>
+                        </div>
+                        <Figure label={t('Left to pay')}>
+                            <Money value={opening} tone="owed" />
+                        </Figure>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onCollect()}
+                            className="h-10 rounded-lg font-semibold print:hidden"
+                        >
+                            {t('Collect')}
+                        </Button>
+                    </li>
+                )}
+            </ul>
+        </div>
+    );
+}
+
+function OrderRow({
+    line,
+    showItems,
+    onCollect,
+}: {
+    line: OrderLine;
+    showItems: boolean;
+    onCollect: () => void;
+}) {
+    const status = lineStatus(line);
+
+    return (
+        <li className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
+            <div className="min-w-0 flex-1 basis-56">
+                <p className="flex flex-wrap items-center gap-2 font-semibold">
+                    {line.number}
+                    {!showItems && (
+                        <span className="text-sm font-medium text-muted-foreground">
+                            {formatDate(line.delivery_date)} ·{' '}
+                            {daysAgoLabel(line.days_ago)}
+                        </span>
+                    )}
+                    <StatusPill status={status} />
+                    {line.waiting > 0 && (
+                        <Pill tone="info" icon={Hourglass}>
+                            {t(':amount waiting to clear', {
+                                amount: formatRupees(line.waiting),
+                            })}
+                        </Pill>
+                    )}
+                </p>
+                {showItems && line.items && (
+                    <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                        {line.items.map((item, i) => (
+                            <span
+                                key={i}
+                                className="flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                                <TypeBadge type={item.poultry_type} iconOnly />
+                                {formatQty(item.poultry_type, item.quantity)}
+                                {item.rate !== null &&
+                                    ` × ${formatRate(item.rate)}`}
+                            </span>
+                        ))}
+                        {line.driver && (
+                            <span className="flex items-center gap-1 whitespace-nowrap">
+                                <Truck
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                {line.driver}
+                            </span>
+                        )}
+                    </p>
+                )}
+            </div>
+
+            <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
+                <Figure label={t('Bill')}>
+                    <Money value={line.total} />
+                </Figure>
+                <Figure label={t('Paid to driver')}>
+                    <Money value={line.paid_driver} />
+                </Figure>
+                {line.paid_office > 0 && (
+                    <Figure label={t('Collected')}>
+                        <Money value={line.paid_office} />
+                    </Figure>
+                )}
+                <Figure label={t('Left to pay')}>
+                    <Money value={line.outstanding} tone="owed" />
+                </Figure>
+            </div>
+
+            {line.outstanding > 0 ? (
+                <Button
+                    onClick={onCollect}
+                    className="h-10 rounded-lg px-4 font-bold print:hidden"
+                >
+                    <HandCoins />
+                    {t('Collect')}
+                </Button>
+            ) : (
+                <span className="flex h-10 items-center gap-1.5 px-2 text-sm font-semibold text-status-good-text">
+                    <CheckCircle2 className="size-4" aria-hidden="true" />
+                    {t('Closed')}
+                </span>
+            )}
+        </li>
+    );
+}
+
+function Figure({ label, children }: { label: string; children: ReactNode }) {
+    return (
+        <div className="min-w-20 text-end">
+            <p className="text-[11px] font-semibold text-muted-foreground">
+                {label}
+            </p>
+            <p className="text-sm font-semibold">{children}</p>
+        </div>
+    );
+}

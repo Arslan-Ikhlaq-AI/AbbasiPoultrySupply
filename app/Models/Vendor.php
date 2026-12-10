@@ -20,6 +20,8 @@ use Illuminate\Support\Carbon;
  * @property string $opening_balance
  * @property string|float|null $purchases_sum_amount
  * @property string|float|null $payments_sum_amount
+ * @property string|null $payments_max_paid_on
+ * @property string|null $purchases_max_purchase_date
  * @property string|null $contact_person
  * @property string $phone
  * @property string|null $location

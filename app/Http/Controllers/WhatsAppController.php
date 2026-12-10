@@ -3,9 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Enums\WhatsAppMessageStatus;
+use App\Models\Customer;
 use App\Models\Vendor;
 use App\Models\WhatsAppMessage;
-use App\Services\WhatsApp\InboundRateMessageHandler;
+use App\Services\WhatsApp\InboundMessageHandler;
 use App\Services\WhatsApp\WhatsAppClient;
 use App\Support\PhoneNumber;
 use Illuminate\Http\RedirectResponse;
@@ -23,29 +24,58 @@ class WhatsAppController extends Controller
 {
     public function index(WhatsAppClient $client): Response
     {
+        $present = fn (WhatsAppMessage $m) => [
+            'id' => $m->id,
+            'received_at' => $m->received_at->toIso8601String(),
+            'from_phone' => $m->from_phone,
+            'from_display' => PhoneNumber::display($m->from_phone),
+            'contact_name' => $m->contact_name,
+            'vendor' => $m->vendor?->only(['id', 'name']),
+            'customer' => $m->customer?->only(['id', 'name']),
+            'body' => $m->body,
+            'source' => $m->source,
+            'kind' => $m->kind,
+            'status' => $m->status->value,
+            'error' => $m->error,
+            'resolved' => $m->resolved_at !== null,
+            'rate' => $m->dailyRate ? [
+                'rate' => (float) $m->dailyRate->rate,
+                'date' => $m->dailyRate->rate_date,
+                'quantity' => $m->dailyRate->quantity,
+                'poultry_type' => $m->dailyRate->poultry_type->value,
+            ] : null,
+            'order' => $m->order ? [
+                'id' => $m->order->id,
+                'number' => $m->order->number(),
+                'delivery_date' => $m->order->delivery_date,
+                'status' => $m->order->status->value,
+            ] : null,
+        ];
+
+        $with = ['vendor:id,name', 'customer:id,name', 'dailyRate', 'order'];
+
         $messages = WhatsAppMessage::query()
-            ->with(['vendor:id,name', 'dailyRate:id,rate,rate_date,quantity'])
+            ->with($with)
             ->latest('received_at')
             ->latest('id')
             ->limit(50)
             ->get()
-            ->map(fn (WhatsAppMessage $m) => [
-                'id' => $m->id,
-                'received_at' => $m->received_at->toIso8601String(),
-                'from_phone' => $m->from_phone,
-                'from_display' => PhoneNumber::display($m->from_phone),
-                'contact_name' => $m->contact_name,
-                'vendor' => $m->vendor?->only(['id', 'name']),
-                'body' => $m->body,
-                'source' => $m->source,
-                'status' => $m->status->value,
-                'error' => $m->error,
-                'rate' => $m->dailyRate ? [
-                    'rate' => (float) $m->dailyRate->rate,
-                    'date' => $m->dailyRate->rate_date,
-                    'quantity' => $m->dailyRate->quantity,
-                ] : null,
-            ]);
+            ->map($present);
+
+        // Messages a person has to look at: unreadable rates/orders, and voice
+        // notes or photos from people we know.
+        $review = WhatsAppMessage::query()
+            ->with($with)
+            ->whereNull('resolved_at')
+            ->where(fn ($q) => $q
+                ->where('status', WhatsAppMessageStatus::NeedsReview)
+                ->orWhere(fn ($q) => $q
+                    ->where('status', WhatsAppMessageStatus::Unsupported)
+                    ->where(fn ($q) => $q->whereNotNull('vendor_id')->orWhereNotNull('customer_id'))))
+            ->latest('received_at')
+            ->limit(30)
+            ->get()
+            ->map($present);
 
         return Inertia::render('whatsapp/index', [
             'webhook' => $this->webhook(),
@@ -55,6 +85,12 @@ class WhatsAppController extends Controller
                 'replies' => $client->isConfigured(),
             ],
             'messages' => $messages,
+            'review' => $review,
+            'customers' => Customer::query()->active()->orderBy('name')->get()->map(fn (Customer $c) => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'phone' => $c->phone,
+            ]),
             'vendors' => Vendor::query()->active()->orderBy('name')->get()->map(fn (Vendor $v) => [
                 'id' => $v->id,
                 'name' => $v->name,
@@ -76,7 +112,8 @@ class WhatsAppController extends Controller
         if (app()->isLocal()) {
             try {
                 $port = (string) request()->getPort();
-                $tunnel = collect(Http::timeout(1)->get('http://127.0.0.1:4040/api/tunnels')->json('tunnels', []))
+                $tunnels = Http::timeout(1)->get('http://127.0.0.1:4040/api/tunnels')->json('tunnels', []);
+                $tunnel = collect(is_array($tunnels) ? $tunnels : [])
                     ->first(fn ($t) => str_starts_with((string) ($t['public_url'] ?? ''), 'https://')
                         && str_ends_with((string) ($t['config']['addr'] ?? ''), ':'.$port));
 
@@ -99,7 +136,7 @@ class WhatsAppController extends Controller
      * Process a message exactly as if it had arrived through the webhook
      * (without replying on WhatsApp).
      */
-    public function test(Request $request, InboundRateMessageHandler $handler): RedirectResponse
+    public function test(Request $request, InboundMessageHandler $handler): RedirectResponse
     {
         $data = $request->validate([
             'phone' => ['required', 'string', 'max:30'],
@@ -108,12 +145,21 @@ class WhatsAppController extends Controller
 
         $log = $handler->handle(from: $data['phone'], body: $data['message'], source: 'test');
 
-        $toast = match ($log->status) {
-            WhatsAppMessageStatus::Saved => ['type' => 'success', 'message' => 'Rate saved from the test message.'],
-            default => ['type' => 'warning', 'message' => 'Not saved: '.$log->error],
+        match ($log->status) {
+            WhatsAppMessageStatus::Saved => $this->toast(__('Rate saved from the test message.')),
+            WhatsAppMessageStatus::OrderCreated => $this->toast(__('Order created from the test message.')),
+            default => $this->toast(__('Not saved: :error', ['error' => $log->error]), 'warning'),
         };
 
-        Inertia::flash('toast', $toast);
+        return to_route('whatsapp.index');
+    }
+
+    /** A person has dealt with a message that needed checking. */
+    public function resolve(WhatsAppMessage $message): RedirectResponse
+    {
+        $message->update(['resolved_at' => now()]);
+
+        $this->toast(__('Message marked as done.'));
 
         return to_route('whatsapp.index');
     }

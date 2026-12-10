@@ -1,27 +1,219 @@
 <?php
 
+use App\Http\Controllers\ActivityController;
+use App\Http\Controllers\AssignmentController;
+use App\Http\Controllers\BulkPurchaseController;
+use App\Http\Controllers\CollectionController;
+use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DailyRateController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DaySummaryController;
+use App\Http\Controllers\DriverController;
+use App\Http\Controllers\ExpenseController;
+use App\Http\Controllers\FleetController;
+use App\Http\Controllers\HomeController;
+use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PurchasePlanController;
+use App\Http\Controllers\ReportController;
+use App\Http\Controllers\SellingRateController;
+use App\Http\Controllers\SettlementController;
+use App\Http\Controllers\StockReportController;
+use App\Http\Controllers\SummaryReportController;
+use App\Http\Controllers\UserController;
 use App\Http\Controllers\VendorController;
+use App\Http\Controllers\VendorPaymentController;
+use App\Http\Controllers\WarehouseController;
+use App\Http\Controllers\WebhookController;
 use App\Http\Controllers\WhatsAppController;
 use Illuminate\Support\Facades\Route;
 
-// The app has no public landing page: guests are sent on to the login screen.
-Route::redirect('/', '/dashboard')->name('home');
+// The app has no public landing page: guests are sent on to the login screen,
+// and each person who logs in lands on their own home page (see HomeController).
+Route::get('/', HomeController::class)->name('home');
 
+/*
+| Who may open what (see App\Enums\UserRole):
+|   office      everyone who works in the office (owner, manager, accountant)
+|   operations  rates, purchasing, orders, drivers, stock (owner, manager)
+|   payments    collecting money (owner, manager, accountant)
+|   reports     settlement and financial reports (owner, manager, accountant)
+|   admin       staff logins, webhooks, audit log (owner only)
+|   driver      the driver's own task screen
+*/
 Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('dashboard', DashboardController::class)->name('dashboard');
+    Route::get('dashboard', DashboardController::class)->middleware('allow:office')->name('dashboard');
 
-    // Purchasing
-    Route::resource('vendors', VendorController::class)->only(['index', 'store', 'update', 'destroy']);
+    Route::middleware('allow:operations')->group(function () {
+        // 1. Vendors and their daily rates
+        Route::resource('vendors', VendorController::class)->except(['show']);
+        Route::post('vendors/{vendor}/payments', [VendorController::class, 'pay'])->name('vendors.pay');
 
-    Route::get('rates', [DailyRateController::class, 'index'])->name('rates.index');
-    Route::post('rates', [DailyRateController::class, 'store'])->name('rates.store');
-    Route::delete('rates/{rate}', [DailyRateController::class, 'destroy'])->name('rates.destroy');
+        // Money going out: what we owe vendors, paying them, and every payment made.
+        Route::get('payments/vendors', [VendorPaymentController::class, 'index'])->name('vendor-payments.index');
+        Route::post('payments/vendors/{vendor}', [VendorPaymentController::class, 'store'])->name('vendor-payments.store');
 
-    // WhatsApp integration page (the webhook itself lives in routes/webhooks.php)
-    Route::get('whatsapp', [WhatsAppController::class, 'index'])->name('whatsapp.index');
-    Route::post('whatsapp/test', [WhatsAppController::class, 'test'])->name('whatsapp.test');
+        Route::get('rates', [DailyRateController::class, 'index'])->name('rates.index');
+        Route::post('rates', [DailyRateController::class, 'store'])->name('rates.store');
+        Route::post('rates/{rate}/select', [DailyRateController::class, 'select'])->name('rates.select');
+        Route::delete('rates/{rate}', [DailyRateController::class, 'destroy'])->name('rates.destroy');
+
+        // The standard rate customers pay today (set from the dashboard)
+        Route::post('selling-rates', [SellingRateController::class, 'store'])->name('selling-rates.store');
+
+        // 2. Daily purchase plan
+        Route::get('purchase-plan', [PurchasePlanController::class, 'index'])->name('purchase-plan.index');
+        Route::post('purchase-plan/items', [PurchasePlanController::class, 'storeItem'])->name('purchase-plan.items.store');
+        Route::put('purchase-plan/items/{item}', [PurchasePlanController::class, 'updateItem'])->name('purchase-plan.items.update');
+        Route::delete('purchase-plan/items/{item}', [PurchasePlanController::class, 'destroyItem'])->name('purchase-plan.items.destroy');
+        Route::post('purchase-plan/items/{item}/assign', [PurchasePlanController::class, 'assignItem'])->name('purchase-plan.items.assign');
+        Route::post('purchase-plan/items/{item}/collect', [PurchasePlanController::class, 'collectItem'])->name('purchase-plan.items.collect');
+        Route::post('purchase-plan/items/{item}/undo', [PurchasePlanController::class, 'undoCollect'])->name('purchase-plan.items.undo');
+        Route::post('purchase-plan/{plan}/confirm', [PurchasePlanController::class, 'confirm'])->name('purchase-plan.confirm');
+        Route::post('purchase-plan/{plan}/assign', [PurchasePlanController::class, 'assignDriver'])->name('purchase-plan.assign');
+        Route::post('purchase-plan/{plan}/reopen', [PurchasePlanController::class, 'reopen'])->name('purchase-plan.reopen');
+        Route::post('purchase-plan/{plan}/send', [PurchasePlanController::class, 'send'])->name('purchase-plan.send');
+        // Skip warehouse stock for a type, use part of it, or buy extra to fill it.
+        Route::post('purchase-plan/{plan}/stock', [PurchasePlanController::class, 'stock'])->name('purchase-plan.stock');
+
+        // Special days: buy straight into the warehouse
+        Route::get('bulk-purchases', [BulkPurchaseController::class, 'index'])->name('bulk-purchases.index');
+        Route::post('bulk-purchases', [BulkPurchaseController::class, 'store'])->name('bulk-purchases.store');
+        Route::put('bulk-purchases/{purchase}', [BulkPurchaseController::class, 'update'])->name('bulk-purchases.update');
+        Route::delete('bulk-purchases/{purchase}', [BulkPurchaseController::class, 'destroy'])->name('bulk-purchases.destroy');
+
+        // 3. Customers and their orders
+        Route::get('customers/create', [CustomerController::class, 'create'])->name('customers.create');
+        Route::get('customers/{customer}/edit', [CustomerController::class, 'edit'])->name('customers.edit');
+        Route::post('customers', [CustomerController::class, 'store'])->name('customers.store');
+        Route::put('customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
+        Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
+
+        Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
+        Route::get('orders/create', [OrderController::class, 'create'])->name('orders.create');
+        Route::post('orders', [OrderController::class, 'store'])->name('orders.store');
+        Route::get('orders/{order}/edit', [OrderController::class, 'edit'])->name('orders.edit');
+        Route::post('orders/assign', [OrderController::class, 'assign'])->name('orders.assign');
+        Route::post('orders/send', [OrderController::class, 'send'])->name('orders.send');
+        Route::post('orders/selling-rate', [OrderController::class, 'sellingRate'])->name('orders.selling-rate');
+        Route::put('orders/{order}', [OrderController::class, 'update'])->name('orders.update');
+        Route::post('orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
+        Route::post('orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
+        Route::post('orders/{order}/start', [OrderController::class, 'start'])->name('orders.start');
+        Route::post('orders/{order}/deliver', [OrderController::class, 'deliver'])->name('orders.deliver');
+        Route::post('orders/{order}/fail', [OrderController::class, 'fail'])->name('orders.fail');
+        Route::post('orders/{order}/reopen', [OrderController::class, 'reopen'])->name('orders.reopen');
+        Route::post('orders/{order}/rates', [OrderController::class, 'rates'])->name('orders.rates');
+
+        // 4. Drivers and vehicles: who we have, and who drives what today
+        Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
+        Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');
+        Route::post('assignments/repeat', [AssignmentController::class, 'repeat'])->name('assignments.repeat');
+        Route::put('assignments/{trip}', [AssignmentController::class, 'update'])->name('assignments.update');
+        Route::delete('assignments/{trip}', [AssignmentController::class, 'destroy'])->name('assignments.destroy');
+        Route::post('assignments/{trip}/assign', [AssignmentController::class, 'assign'])->name('assignments.assign');
+        Route::post('assignments/{trip}/send', [AssignmentController::class, 'send'])->name('assignments.send');
+        Route::post('assignments/{trip}/handover', [AssignmentController::class, 'handover'])->name('assignments.handover');
+
+        Route::get('fleet', [FleetController::class, 'index'])->name('fleet.index');
+        Route::post('fleet/drivers', [FleetController::class, 'storeDriver'])->name('fleet.drivers.store');
+        Route::put('fleet/drivers/{driver}', [FleetController::class, 'updateDriver'])->name('fleet.drivers.update');
+        Route::delete('fleet/drivers/{driver}', [FleetController::class, 'destroyDriver'])->name('fleet.drivers.destroy');
+        Route::post('fleet/vehicles', [FleetController::class, 'storeVehicle'])->name('fleet.vehicles.store');
+        Route::put('fleet/vehicles/{vehicle}', [FleetController::class, 'updateVehicle'])->name('fleet.vehicles.update');
+        Route::delete('fleet/vehicles/{vehicle}', [FleetController::class, 'destroyVehicle'])->name('fleet.vehicles.destroy');
+
+        // 6. Warehouse and unsold stock
+        Route::get('warehouse', [WarehouseController::class, 'index'])->name('warehouse.index');
+        Route::post('warehouse/returns', [WarehouseController::class, 'storeReturn'])->name('warehouse.returns.store');
+        Route::post('warehouse/losses', [WarehouseController::class, 'storeLoss'])->name('warehouse.losses.store');
+        Route::post('warehouse/adjustments', [WarehouseController::class, 'storeAdjustment'])->name('warehouse.adjustments.store');
+        Route::post('warehouse/trips/{trip}/settle', [WarehouseController::class, 'settle'])->name('warehouse.settle');
+        // Stock reports: day by day, and the overall picture between two dates.
+        Route::get('warehouse/daily', [StockReportController::class, 'daily'])->name('warehouse.daily');
+        Route::get('warehouse/daily/export', [StockReportController::class, 'dailyExport'])->name('warehouse.daily-export');
+        Route::get('warehouse/report', [StockReportController::class, 'overall'])->name('warehouse.report');
+        Route::get('warehouse/report/export', [StockReportController::class, 'overallExport'])->name('warehouse.report-export');
+
+        // WhatsApp integration page (the webhook itself lives in routes/webhooks.php)
+        Route::get('whatsapp', [WhatsAppController::class, 'index'])->name('whatsapp.index');
+        Route::post('whatsapp/test', [WhatsAppController::class, 'test'])->name('whatsapp.test');
+        Route::post('whatsapp/messages/{message}/resolve', [WhatsAppController::class, 'resolve'])->name('whatsapp.resolve');
+    });
+
+    // 5. Payment collection (accountant / Munshi). Customers are readable here so the
+    //    cashier can look up who owes what.
+    Route::middleware('allow:payments')->group(function () {
+        Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
+        Route::get('customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
+
+        // The accountant's day: yesterday's deliveries customer by customer, what was
+        // paid to the driver, what is still due, and everyone else who still owes.
+        Route::get('collections', [CollectionController::class, 'index'])->name('collections.index');
+
+        Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
+        Route::post('payments', [PaymentController::class, 'store'])->name('payments.store');
+        // Every delivery with its payment status, and every payment received.
+        Route::get('payments/bills', [PaymentController::class, 'bills'])->name('payments.bills');
+        Route::get('payments/history', [PaymentController::class, 'history'])->name('payments.history');
+        Route::get('payments/history/export', [PaymentController::class, 'export'])->name('payments.export');
+        // One receipt: print it, and mark a cheque / transfer as received or bounced.
+        Route::get('payments/receipts/{receipt}', [PaymentController::class, 'receipt'])->where('receipt', '[A-Za-z0-9-]+')->name('payments.receipt');
+        Route::post('payments/receipts/{receipt}/clear', [PaymentController::class, 'clear'])->where('receipt', '[A-Za-z0-9-]+')->name('payments.clear');
+        Route::post('payments/receipts/{receipt}/bounce', [PaymentController::class, 'bounce'])->where('receipt', '[A-Za-z0-9-]+')->name('payments.bounce');
+
+        // Business expenses, kept day by day (deleting one is for the owner only, below).
+        Route::get('expenses', [ExpenseController::class, 'index'])->name('expenses.index');
+        Route::get('expenses/create', [ExpenseController::class, 'create'])->name('expenses.create');
+        Route::post('expenses', [ExpenseController::class, 'store'])->name('expenses.store');
+        Route::get('expenses/{expense}/edit', [ExpenseController::class, 'edit'])->name('expenses.edit');
+        Route::put('expenses/{expense}', [ExpenseController::class, 'update'])->name('expenses.update');
+        Route::post('expenses/{expense}/pay', [ExpenseController::class, 'pay'])->name('expenses.pay');
+    });
+
+    Route::middleware('allow:reports')->group(function () {
+        Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
+        Route::get('reports/export', [ReportController::class, 'export'])->name('reports.export');
+        Route::get('reports/summary', [SummaryReportController::class, 'index'])->name('reports.summary');
+        // One day at a time: delivered (driver settlement) + received (account settlement) + profit.
+        Route::get('reports/daily', [DaySummaryController::class, 'index'])->name('reports.daily');
+        Route::get('reports/summary/export', [SummaryReportController::class, 'export'])->name('reports.summary-export');
+
+        // End-of-day settlement: one page for the drivers, one for the accounts.
+        Route::get('settlements/drivers', [SettlementController::class, 'drivers'])->name('settlements.drivers');
+        Route::get('settlements/accounts', [SettlementController::class, 'accounts'])->name('settlements.accounts');
+        Route::post('settlements/{kind}/settle', [SettlementController::class, 'settle'])->whereIn('kind', ['driver', 'account'])->name('settlements.settle');
+        Route::post('settlements/{kind}/unsettle', [SettlementController::class, 'unsettle'])->whereIn('kind', ['driver', 'account'])->name('settlements.unsettle');
+    });
+
+    Route::middleware('allow:admin')->group(function () {
+        Route::delete('payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
+        Route::delete('vendor-payments/{payment}', [VendorPaymentController::class, 'destroy'])->name('vendor-payments.destroy');
+        Route::delete('expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
+
+        Route::get('users', [UserController::class, 'index'])->name('users.index');
+        Route::post('users', [UserController::class, 'store'])->name('users.store');
+        Route::put('users/{user}', [UserController::class, 'update'])->name('users.update');
+
+        Route::get('webhooks', [WebhookController::class, 'index'])->name('webhooks.index');
+        Route::post('webhooks', [WebhookController::class, 'store'])->name('webhooks.store');
+        Route::put('webhooks/{webhook}', [WebhookController::class, 'update'])->name('webhooks.update');
+        Route::delete('webhooks/{webhook}', [WebhookController::class, 'destroy'])->name('webhooks.destroy');
+        Route::post('webhooks/{webhook}/test', [WebhookController::class, 'test'])->name('webhooks.test');
+        Route::post('webhook-deliveries/{delivery}/retry', [WebhookController::class, 'retry'])->name('webhooks.retry');
+
+        Route::get('activity', [ActivityController::class, 'index'])->name('activity.index');
+    });
+
+    // The driver's own screen (same data and actions as the mobile API).
+    Route::middleware('allow:driver,operations')->prefix('driver')->name('driver.')->group(function () {
+        Route::get('/', [DriverController::class, 'index'])->name('index');
+        Route::post('pickups/{item}/collect', [DriverController::class, 'collect'])->name('collect');
+        Route::post('orders/{order}/start', [DriverController::class, 'start'])->name('start');
+        Route::post('orders/{order}/deliver', [DriverController::class, 'deliver'])->name('deliver');
+        Route::post('orders/{order}/fail', [DriverController::class, 'fail'])->name('fail');
+        Route::post('returns', [DriverController::class, 'storeReturn'])->name('returns.store');
+    });
 });
 
 require __DIR__.'/settings.php';

@@ -10,8 +10,11 @@ enum UserRole: string
     /** Office staff: rates, purchasing, orders, assignments, stock. */
     case Manager = 'manager';
 
-    /** Munshi: collects payments and sees the money reports. */
-    case Cashier = 'cashier';
+    /**
+     * Accountant (Munshi): the day after delivery, collects what customers
+     * still owe, and sees the money reports.
+     */
+    case Accountant = 'accountant';
 
     /** Driver: only their own tasks, through the mobile app. */
     case Driver = 'driver';
@@ -21,7 +24,7 @@ enum UserRole: string
         return match ($this) {
             self::Admin => 'Owner / Admin',
             self::Manager => 'Manager',
-            self::Cashier => 'Cashier (Munshi)',
+            self::Accountant => 'Accountant (Munshi)',
             self::Driver => 'Driver',
         };
     }
@@ -36,7 +39,7 @@ enum UserRole: string
         return match ($this) {
             self::Admin => ['*'],
             self::Manager => ['office', 'operations', 'payments', 'reports'],
-            self::Cashier => ['office', 'payments', 'reports'],
+            self::Accountant => ['office', 'payments', 'reports'],
             self::Driver => ['driver'],
         };
     }

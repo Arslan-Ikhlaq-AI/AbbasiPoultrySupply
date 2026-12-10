@@ -1,0 +1,232 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Enums\PickupStatus;
+use App\Enums\PoultryType;
+use App\Enums\Unit;
+use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Http\Requests\PlanItemRequest;
+use App\Http\Requests\StockQuantityRequest;
+use App\Http\Resources\PurchasePlanResource;
+use App\Http\Resources\RateResource;
+use App\Http\Resources\TripResource;
+use App\Models\DailyRate;
+use App\Models\PurchasePlan;
+use App\Models\PurchasePlanItem;
+use App\Models\Trip;
+use App\Models\Vendor;
+use App\Services\OrderService;
+use App\Services\PurchasePlanService;
+use App\Services\StockService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+/**
+ * Purchase planning: choose today's vendors, split the quantity between them,
+ * confirm, and send the pickups to the drivers.
+ */
+class PurchasePlanController extends Controller
+{
+    use WorksWithDates;
+
+    public function index(Request $request, PurchasePlanService $plans, OrderService $orders, StockService $stock): Response
+    {
+        $date = $this->dateFrom($request);
+        $plan = $plans->forDate($date)->load('items.vendor', 'items.trip.driver', 'items.trip.vehicle', 'items.collector');
+
+        $active = $plan->items->where('status', '!=', PickupStatus::Cancelled);
+        $demand = $orders->demand($date);
+        $balances = $stock->balances();
+
+        return Inertia::render('purchase-plan/index', [
+            ...$this->dateNav($date),
+            'plan' => (new PurchasePlanResource($plan))->resolve($request),
+            // Today's vendor rates, cheapest first, to pick from.
+            'rates' => RateResource::collection(
+                DailyRate::query()->with('vendor')->where('rate_date', $date)->orderBy('rate')->get(),
+            )->resolve($request),
+            'vendors' => Vendor::query()->active()->orderBy('name')->get(['id', 'name', 'kind']),
+            'trips' => TripResource::collection(
+                Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->get(),
+            )->resolve($request),
+            // Per type: what customers ordered, what is planned, what the warehouse has,
+            // and how this plan uses the warehouse (skip it, part of it, or buy extra for it).
+            'needs' => collect(PoultryType::cases())->map(function (PoultryType $type) use ($plan, $plans, $demand, $active, $balances): array {
+                $ordered = (float) ($demand[$type->value] ?? 0);
+                $inWarehouse = $balances[$type->value]['warehouse'];
+                $option = $plan->stockOption($type);
+
+                return [
+                    'poultry_type' => $type->value,
+                    'ordered' => $ordered,
+                    // What we will really have: the collected amount once picked up, else the plan.
+                    'planned' => round((float) $active->where('poultry_type', $type)->sum(
+                        fn (PurchasePlanItem $i) => $i->status === PickupStatus::Collected ? $i->collected_quantity : $i->quantity,
+                    ), 2),
+                    'collected' => round((float) $active->where('poultry_type', $type)->sum('collected_quantity'), 2),
+                    'in_warehouse' => $inWarehouse,
+                    'stock_mode' => $option['mode'],
+                    'stock_use' => $option['use'],
+                    'from_stock' => $plans->fromStock($plan, $type, $ordered, $inWarehouse),
+                    'for_stock' => $option['extra'],
+                ];
+            })->values(),
+            'estimatedCost' => round($active->sum(fn (PurchasePlanItem $i) => $i->estimatedAmount()), 2),
+        ]);
+    }
+
+    public function storeItem(PlanItemRequest $request, PurchasePlanService $plans): RedirectResponse
+    {
+        $data = $request->validated();
+        $plan = $plans->forDate($data['plan_date']);
+
+        $item = $plans->addItem(
+            $plan,
+            $this->one(Vendor::class, $data['vendor_id']),
+            $request->poultryType(),
+            $request->quantity(),
+            $request->rate(),
+            $this->maybe(Trip::class, $data['trip_id'] ?? null),
+            $data['note'] ?? null,
+        );
+
+        $this->toast(__(':name added to the plan.', ['name' => $item->vendor->name]));
+
+        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
+    }
+
+    public function updateItem(PlanItemRequest $request, PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
+    {
+        $plans->updateItem($item, $request->quantity(), $request->rate(), $request->validated('note'));
+
+        if ($request->has('trip_id')) {
+            $plans->assign($item, $this->maybe(Trip::class, $request->validated('trip_id')));
+        }
+
+        $this->toast(__('Plan updated.'));
+
+        return to_route('purchase-plan.index', ['date' => $item->plan->plan_date]);
+    }
+
+    public function destroyItem(PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
+    {
+        $date = $item->plan->plan_date;
+        $plans->removeItem($item);
+
+        $this->toast(__('Removed from the plan.'));
+
+        return to_route('purchase-plan.index', ['date' => $date]);
+    }
+
+    /** Give a pickup to a driver (trip_id) or take it back (empty). */
+    public function assignItem(Request $request, PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
+    {
+        $data = $request->validate(['trip_id' => ['nullable', 'integer', 'exists:trips,id']]);
+
+        $plans->assign($item, $this->maybe(Trip::class, $data['trip_id'] ?? null));
+
+        $this->toast(isset($data['trip_id']) ? __('Driver chosen for the pickup.') : __('Driver removed from the pickup.'));
+
+        return back();
+    }
+
+    /** Give many pickups to one driver: the chosen ones, or all without a driver. */
+    public function assignDriver(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
+    {
+        $data = $request->validate([
+            'trip_id' => ['required', 'integer', 'exists:trips,id'],
+            'item_ids' => ['nullable', 'array'],
+            'item_ids.*' => ['integer'],
+        ]);
+
+        $trip = $this->one(Trip::class, $data['trip_id']);
+        $count = $plans->assignMany($plan, $trip, isset($data['item_ids']) ? array_map('intval', $data['item_ids']) : null);
+
+        $this->toast(trans_choice(':count pickup given to :name.|:count pickups given to :name.', $count, [
+            'count' => $count,
+            'name' => $trip->driver->name,
+        ]));
+
+        return back();
+    }
+
+    public function collectItem(StockQuantityRequest $request, PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
+    {
+        $plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'));
+
+        $this->toast(__('Collected from :name.', ['name' => $item->vendor->name]));
+
+        return back();
+    }
+
+    public function undoCollect(PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
+    {
+        $plans->undoCollect($item);
+
+        $this->toast(__('Collection undone.'));
+
+        return back();
+    }
+
+    /** Skip the warehouse stock for a type, use part of it, or buy extra to fill it. */
+    public function stock(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
+    {
+        $data = $request->validate([
+            'poultry_type' => ['required', Rule::enum(PoultryType::class)],
+            'mode' => ['required', Rule::in(['auto', 'skip', 'custom'])],
+            'use' => ['required_if:mode,custom', 'nullable', 'numeric', 'min:0', 'max:1000000'],
+            'use_unit' => ['nullable', Rule::enum(Unit::class)],
+            'extra' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'extra_unit' => ['nullable', Rule::enum(Unit::class)],
+        ], attributes: ['use' => __('quantity from the warehouse'), 'extra' => __('extra for the warehouse')]);
+
+        $type = PoultryType::from($data['poultry_type']);
+        $inBase = function (string $key) use ($data, $type): ?float {
+            if (! isset($data[$key]) || $data[$key] === '') {
+                return null;
+            }
+
+            $unit = Unit::tryFrom((string) ($data[$key.'_unit'] ?? ''));
+
+            return $type->toBase((float) $data[$key], $unit && $type->allows($unit) ? $unit : null);
+        };
+
+        $plans->setStockOption($plan, $type, $data['mode'], $inBase('use'), $inBase('extra') ?? 0, $request->user());
+
+        $this->toast(__(':type stock plan saved.', ['type' => __($type->label())]));
+
+        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
+    }
+
+    public function confirm(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
+    {
+        $plans->confirm($plan, $request->user());
+
+        $this->toast(__('Purchase plan confirmed.'));
+
+        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
+    }
+
+    public function reopen(PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
+    {
+        $plans->reopen($plan);
+
+        $this->toast(__('The plan can be changed again.'));
+
+        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
+    }
+
+    public function send(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
+    {
+        $again = $plan->sent_at !== null;
+        $plans->send($plan, $request->user());
+
+        $this->toast($again ? __('The new pickups were sent to the drivers.') : __('Purchase plan sent to the drivers.'));
+
+        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
+    }
+}

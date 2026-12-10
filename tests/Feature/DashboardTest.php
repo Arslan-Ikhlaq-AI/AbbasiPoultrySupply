@@ -2,7 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PoultryType;
+use App\Enums\UserRole;
+use App\Models\Customer;
+use App\Models\DailyRate;
 use App\Models\User;
+use App\Services\OrderService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -10,33 +15,60 @@ class DashboardTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_guests_are_redirected_to_the_login_page()
+    public function test_guests_are_redirected_to_the_login_page(): void
     {
-        $response = $this->get(route('dashboard'));
-        $response->assertRedirect(route('login'));
+        $this->get(route('dashboard'))->assertRedirect(route('login'));
     }
 
-    public function test_authenticated_users_can_visit_the_dashboard()
+    public function test_authenticated_users_can_visit_the_dashboard(): void
     {
-        $user = User::factory()->create();
-        $this->actingAs($user);
-
-        $response = $this->get(route('dashboard'));
-        $response->assertOk();
+        $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertOk();
     }
 
-    public function test_dashboard_receives_sample_data()
+    public function test_the_dashboard_shows_todays_real_numbers(): void
     {
-        $this->actingAs(User::factory()->create());
+        DailyRate::factory()->create(['rate' => 515]);
+        $customer = Customer::factory()->create(['credit_limit' => 1000]);
+        $orders = app(OrderService::class);
 
-        $this->get(route('dashboard'))
+        $delivered = $orders->create($customer, today()->toDateString(), [['poultry_type' => PoultryType::Broiler, 'quantity' => 100, 'rate' => 550]]);
+        $orders->deliver($delivered, amountCollected: 15000);
+        $orders->create($customer, today()->toDateString(), [['poultry_type' => PoultryType::Breeder, 'quantity' => 40, 'rate' => 450]]);
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('dashboard'))
             ->assertInertia(fn ($page) => $page
                 ->component('dashboard')
-                ->has('stats.revenue.today')
-                ->has('revenue', 14)
-                ->has('orders')
-                ->has('stock')
-                ->has('deliveries')
+                ->where('rates.0.poultry_type', 'broiler')
+                ->where('rates.0.best.rate', 515)
+                ->where('orders.total', 2)
+                ->where('orders.open', 1)
+                ->where('orders.delivered', 1)
+                ->where('money.sales_today', 55000)
+                ->where('money.collected_today', 15000)
+                ->where('money.outstanding', 40000)
+                ->has('pending_deliveries', 1)
+                ->has('steps', 7)
+                ->where('steps.0.done', true)   // rates received
+                ->where('steps.2.done', false)  // purchase plan not confirmed
+                ->has('stock', 3)
+                // Breeder still to deliver with nothing planned; broiler was delivered without any
+                // stock on record (warehouse below zero); the customer is over their credit limit.
+                ->has('alerts', 3)
             );
+    }
+
+    public function test_drivers_are_sent_to_their_own_screen(): void
+    {
+        $this->actingAs(User::factory()->role(UserRole::Driver)->create())
+            ->get(route('dashboard'))
+            ->assertRedirect(route('driver.index'));
+    }
+
+    public function test_switched_off_accounts_cannot_open_anything(): void
+    {
+        $this->actingAs(User::factory()->create(['is_active' => false]))
+            ->get(route('dashboard'))
+            ->assertForbidden();
     }
 }

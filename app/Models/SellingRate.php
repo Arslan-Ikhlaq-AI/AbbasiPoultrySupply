@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\PoultryType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int $id
@@ -25,16 +26,55 @@ class SellingRate extends Model
     }
 
     /**
+     * Who set this rate.
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function setter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'set_by');
+    }
+
+    /**
      * The selling rate to use on a day: that day's rate, or the most recent earlier one.
      */
     public static function rateFor(PoultryType $type, string $date): ?float
     {
-        $rate = self::query()
+        $rate = self::latestFor($type, $date)?->rate;
+
+        return $rate === null ? null : (float) $rate;
+    }
+
+    /** The rate row in force on a day: that day's own, or the most recent earlier one. */
+    public static function latestFor(PoultryType $type, string $date): ?self
+    {
+        return self::query()
             ->where('poultry_type', $type)
             ->where('rate_date', '<=', $date)
             ->orderByDesc('rate_date')
-            ->value('rate');
+            ->first();
+    }
 
-        return $rate === null ? null : (float) $rate;
+    /**
+     * Per type: the rate in force on a day, the day it was set, and whether
+     * it was set for that very day (false = still the rate of an earlier day).
+     *
+     * @return array<string, array{rate: float|null, rate_date: string|null, is_set: bool}>
+     */
+    public static function forDay(string $date): array
+    {
+        $rates = [];
+
+        foreach (PoultryType::cases() as $type) {
+            $row = self::latestFor($type, $date);
+
+            $rates[$type->value] = [
+                'rate' => $row === null ? null : (float) $row->rate,
+                'rate_date' => $row?->rate_date,
+                'is_set' => $row !== null && $row->rate_date === $date,
+            ];
+        }
+
+        return $rates;
     }
 }

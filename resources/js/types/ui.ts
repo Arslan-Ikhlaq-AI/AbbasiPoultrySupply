@@ -11,6 +11,8 @@ export type AppVariant = 'header' | 'sidebar';
 export type FlashToast = {
     type: 'success' | 'info' | 'warning' | 'error';
     message: string;
+    /** A button on the toast, e.g. "Print receipt". */
+    action?: { label: string; url: string };
 };
 
 export type AuthLayoutProps = {

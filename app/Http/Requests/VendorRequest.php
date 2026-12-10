@@ -19,6 +19,8 @@ class VendorRequest extends FormRequest
         $this->merge([
             'phone' => PhoneNumber::normalize($this->string('phone')->toString()) ?? $this->input('phone'),
             'is_active' => $this->boolean('is_active'),
+            'kind' => $this->input('kind') ?: 'vendor',
+            'opening_balance' => $this->input('opening_balance') ?: 0,
         ]);
     }
 
@@ -32,6 +34,8 @@ class VendorRequest extends FormRequest
 
         return [
             'name' => ['required', 'string', 'max:255'],
+            'kind' => ['nullable', Rule::in(['vendor', 'broker'])],
+            'opening_balance' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'contact_person' => ['nullable', 'string', 'max:255'],
             'phone' => [
                 'required',
@@ -51,8 +55,8 @@ class VendorRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'phone.regex' => 'Enter a valid phone number, e.g. 0300 1234567 or +92 300 1234567.',
-            'phone.unique' => 'Another vendor already uses this phone number.',
+            'phone.regex' => __('Enter a valid phone number, e.g. 0300 1234567 or +92 300 1234567.'),
+            'phone.unique' => __('Another vendor already uses this phone number.'),
         ];
     }
 }

@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\SendWhatsAppReply;
-use App\Services\WhatsApp\InboundRateMessageHandler;
+use App\Services\WhatsApp\InboundMessageHandler;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,7 +33,7 @@ class WhatsAppWebhookController extends Controller
             : response('Verification failed', 403);
     }
 
-    public function receive(Request $request, InboundRateMessageHandler $handler, WhatsAppClient $client): JsonResponse
+    public function receive(Request $request, InboundMessageHandler $handler, WhatsAppClient $client): JsonResponse
     {
         if (! $this->hasValidSignature($request)) {
             return response()->json(['error' => 'Invalid signature'], 401);
@@ -42,8 +42,11 @@ class WhatsAppWebhookController extends Controller
         foreach ($request->input('entry', []) as $entry) {
             foreach ($entry['changes'] ?? [] as $change) {
                 $value = $change['value'] ?? [];
-                $names = collect($value['contacts'] ?? [])
-                    ->mapWithKeys(fn ($c) => [($c['wa_id'] ?? '') => $c['profile']['name'] ?? null]);
+                $names = [];
+
+                foreach ($value['contacts'] ?? [] as $contact) {
+                    $names[(string) ($contact['wa_id'] ?? '')] = $contact['profile']['name'] ?? null;
+                }
 
                 foreach ($value['messages'] ?? [] as $message) {
                     try {

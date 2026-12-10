@@ -1,0 +1,1254 @@
+import { Link, router } from '@inertiajs/react';
+import type { LucideIcon } from 'lucide-react';
+import {
+    AlertTriangle,
+    Ban,
+    BadgePercent,
+    CheckCircle2,
+    ClipboardList,
+    Clock,
+    MessageCircle,
+    MoreHorizontal,
+    Pencil,
+    Plus,
+    RotateCcw,
+    Search,
+    Send,
+    Truck,
+    Undo2,
+    UserRound,
+    Wallet,
+    X,
+    XCircle,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useState } from 'react';
+import OrderController from '@/actions/App/Http/Controllers/OrderController';
+import {
+    DateNav,
+    EmptyState,
+    Field,
+    FormDialog,
+    moneyInputClass,
+    OrderStatusPill,
+    Page,
+    PaymentPill,
+    Pill,
+    PostButton,
+    RupeePrefix,
+    Segmented,
+    TypeBadge,
+} from '@/components/app';
+import { Panel } from '@/components/dashboard/panel';
+import { DeliverDialog } from '@/components/orders/deliver-dialog';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { formatRate, formatRupees } from '@/lib/format';
+import { t } from '@/lib/i18n';
+import {
+    formatQty,
+    formatQtyLong,
+    POULTRY,
+    POULTRY_TYPES,
+    rateSuffix,
+} from '@/lib/poultry';
+import type { PoultryType } from '@/lib/poultry';
+import { tripLabel } from '@/lib/trips';
+import { cn } from '@/lib/utils';
+import { index as assignmentsIndex } from '@/routes/assignments';
+import { create, edit, index as ordersIndex } from '@/routes/orders';
+import type { DateNavProps, DayRate, Order, Trip } from '@/types/app';
+
+type Props = DateNavProps & {
+    orders: Order[];
+    trips: Trip[];
+    sellingRates: Record<PoultryType, DayRate>;
+    summary: {
+        total: number;
+        rate_pending: number;
+        needs_confirmation: number;
+        open: number;
+        delivered: number;
+        failed: number;
+        billed: number;
+        collected: number;
+        outstanding: number;
+        demand: Record<PoultryType, number>;
+    };
+};
+
+type Filter = 'all' | 'open' | 'done' | 'check' | 'rate';
+
+const OPEN = ['needs_confirmation', 'pending', 'collected', 'in_transit'];
+const isOpen = (order: Order) => OPEN.includes(order.status);
+const isDelivered = (order: Order) =>
+    order.status === 'delivered' || order.status === 'partially_delivered';
+
+/** Customer, items, driver, amount, status, actions: the same on every row. */
+const COLUMNS =
+    'lg:grid lg:grid-cols-[1.25rem_minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,1fr)_8.5rem_9.5rem_6.5rem] lg:items-center lg:gap-x-5';
+
+export default function Orders({
+    orders,
+    trips,
+    sellingRates,
+    summary,
+    ...nav
+}: Props) {
+    const [filter, setFilter] = useState<Filter>('all');
+    const [query, setQuery] = useState('');
+    const [selected, setSelected] = useState<number[]>([]);
+    const [delivering, setDelivering] = useState<Order | null>(null);
+    const [failing, setFailing] = useState<Order | null>(null);
+    const [cancelling, setCancelling] = useState<Order | null>(null);
+    const [fixingRates, setFixingRates] = useState<Order | null>(null);
+    // The orders being given to a driver: the ticked ones, or one from its row.
+    const [assigning, setAssigning] = useState<Order[] | null>(null);
+    const [rateType, setRateType] = useState<PoultryType | null>(null);
+
+    const q = query.trim().toLowerCase();
+    const visible = orders.filter((order) => {
+        const matches =
+            q === '' ||
+            order.number.includes(q) ||
+            (order.customer?.name ?? '').toLowerCase().includes(q) ||
+            (order.customer?.area ?? '').toLowerCase().includes(q) ||
+            (order.customer?.phone_display ?? '')
+                .replace(/\D/g, '')
+                .includes(q.replace(/\D/g, '') || '-');
+
+        if (!matches) {
+            return false;
+        }
+
+        switch (filter) {
+            case 'open':
+                return isOpen(order);
+            case 'done':
+                return isDelivered(order) || order.status === 'failed';
+            case 'check':
+                return order.status === 'needs_confirmation';
+            case 'rate':
+                return order.rate_pending;
+            default:
+                return true;
+        }
+    });
+
+    // Only orders still to be delivered, on the day's own rate, can go to a driver.
+    const selectable = visible
+        .filter((o) => isOpen(o) && !o.rate_pending)
+        .map((o) => o.id);
+    const chosen = selected.filter((id) => selectable.includes(id));
+    const allChosen =
+        selectable.length > 0 && chosen.length === selectable.length;
+
+    const toggle = (id: number) =>
+        setSelected((ids) =>
+            ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
+        );
+
+    const demand = POULTRY_TYPES.filter((p) => summary.demand[p.value] > 0)
+        .map((p) => `${p.label} ${formatQty(p.value, summary.demand[p.value])}`)
+        .join(' · ');
+
+    // Types the waiting orders need a rate for.
+    const missing = POULTRY_TYPES.filter(
+        (p) =>
+            !sellingRates[p.value].is_set &&
+            orders.some(
+                (o) =>
+                    o.rate_pending &&
+                    o.items.some((i) => i.poultry_type === p.value),
+            ),
+    );
+
+    const filters: { value: Filter; label: string; count: number }[] = [
+        { value: 'all', label: t('All'), count: orders.length },
+        { value: 'open', label: t('To deliver'), count: summary.open },
+        {
+            value: 'done',
+            label: t('Finished'),
+            count: summary.delivered + summary.failed,
+        },
+        ...(summary.needs_confirmation > 0
+            ? [
+                  {
+                      value: 'check' as const,
+                      label: t('Needs checking'),
+                      count: summary.needs_confirmation,
+                  },
+              ]
+            : []),
+        ...(summary.rate_pending > 0
+            ? [
+                  {
+                      value: 'rate' as const,
+                      label: t('Waiting for rate'),
+                      count: summary.rate_pending,
+                  },
+              ]
+            : []),
+    ];
+
+    return (
+        <Page
+            eyebrow={t('Sell')}
+            title={t('All orders')}
+            description={t(
+                'Every customer order for the day: who gets what, which driver takes it, and what is paid.',
+            )}
+            actions={
+                <Button
+                    asChild
+                    className="h-11 rounded-xl px-5 font-bold shadow-md shadow-primary/20"
+                >
+                    <Link href={create({ query: { date: nav.date } })}>
+                        <Plus />
+                        {t('New order')}
+                    </Link>
+                </Button>
+            }
+        >
+            <DateNav
+                {...nav}
+                href={(date) => ordersIndex.url({ query: { date } })}
+                todayLabel={t("Today's orders")}
+            />
+
+            {/* The day's selling rates, and the day in four numbers */}
+            <Panel className="overflow-hidden">
+                <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3 sm:px-5">
+                    <span className="me-1 text-xs font-semibold tracking-[0.1em] text-muted-foreground uppercase">
+                        {t('Selling rate')}
+                    </span>
+                    {POULTRY_TYPES.map((p) => (
+                        <RateChip
+                            key={p.value}
+                            type={p.value}
+                            rate={sellingRates[p.value]}
+                            onClick={() => setRateType(p.value)}
+                        />
+                    ))}
+                </div>
+                <dl className="grid grid-cols-2 gap-px bg-border lg:grid-cols-4">
+                    <Stat
+                        icon={ClipboardList}
+                        label={t('Orders')}
+                        value={String(summary.total)}
+                        note={demand || t('No orders yet')}
+                    />
+                    <Stat
+                        icon={Truck}
+                        label={t('Still to deliver')}
+                        value={String(summary.open)}
+                        note={
+                            summary.needs_confirmation > 0
+                                ? t(':needs_confirmation need checking first', {
+                                      needs_confirmation:
+                                          summary.needs_confirmation,
+                                  })
+                                : t('All checked')
+                        }
+                    />
+                    <Stat
+                        icon={CheckCircle2}
+                        label={t('Delivered')}
+                        value={String(summary.delivered)}
+                        note={t(':billed billed', {
+                            billed: formatRupees(summary.billed),
+                        })}
+                    />
+                    <Stat
+                        icon={Wallet}
+                        label={t('Not paid yet')}
+                        value={formatRupees(summary.outstanding)}
+                        note={t(':collected received', {
+                            collected: formatRupees(summary.collected),
+                        })}
+                        tone={summary.outstanding > 0 ? 'critical' : undefined}
+                    />
+                </dl>
+            </Panel>
+
+            {/* Orders made before the day's rate was set */}
+            {summary.rate_pending > 0 && (
+                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-status-critical/30 bg-status-critical/[0.07] px-4 py-3.5 sm:px-5">
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-status-critical/15 text-status-critical-text">
+                        <AlertTriangle className="size-5" />
+                    </span>
+                    <div className="min-w-0 flex-1 basis-64">
+                        <p className="font-bold text-status-critical-text">
+                            {t(
+                                ':count order(s) are waiting for the day’s rate',
+                                { count: summary.rate_pending },
+                            )}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'They were made with the last rate and cannot go to a driver until the rate is set. Their price updates by itself.',
+                            )}
+                        </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                        {missing.map((p) => (
+                            <Button
+                                key={p.value}
+                                onClick={() => setRateType(p.value)}
+                                className="h-10 rounded-xl bg-status-critical font-semibold text-white hover:bg-status-critical/90"
+                            >
+                                {t('Set :label rate', { label: p.label })}
+                            </Button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            <Panel className="overflow-hidden">
+                {/* Filters and search */}
+                <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-5">
+                    <div className="-mx-1 max-w-full overflow-x-auto px-1">
+                        <Segmented
+                            label={t('Show')}
+                            value={filter}
+                            onChange={setFilter}
+                            options={filters.map((f) => ({
+                                ...f,
+                                dot:
+                                    f.value === 'rate'
+                                        ? 'bg-status-critical'
+                                        : f.value === 'check'
+                                          ? 'bg-status-warning'
+                                          : undefined,
+                            }))}
+                            className="w-max"
+                        />
+                    </div>
+                    <div className="relative ms-auto w-full sm:w-64">
+                        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                            value={query}
+                            onChange={(e) => setQuery(e.target.value)}
+                            placeholder={t('Find a customer or #number')}
+                            aria-label={t('Find an order')}
+                            className="h-10 rounded-xl ps-9"
+                        />
+                    </div>
+                </div>
+
+                {visible.length === 0 ? (
+                    <EmptyState
+                        icon={ClipboardList}
+                        title={
+                            orders.length === 0
+                                ? t('No orders for this day')
+                                : t('Nothing in this list')
+                        }
+                        description={
+                            orders.length === 0
+                                ? t(
+                                      'Customers can send orders on WhatsApp, or press "New order" to add one.',
+                                  )
+                                : undefined
+                        }
+                        action={
+                            orders.length === 0 && (
+                                <Button asChild className="h-11 rounded-xl">
+                                    <Link
+                                        href={create({
+                                            query: { date: nav.date },
+                                        })}
+                                    >
+                                        <Plus />
+                                        {t('New order')}
+                                    </Link>
+                                </Button>
+                            )
+                        }
+                        className="m-4 sm:m-6"
+                    />
+                ) : (
+                    <>
+                        {/* Column names (wide screens) */}
+                        <div
+                            className={cn(
+                                'hidden border-b bg-muted/40 px-5 py-2.5 text-xs font-semibold text-muted-foreground',
+                                COLUMNS,
+                            )}
+                        >
+                            <Checkbox
+                                checked={allChosen}
+                                disabled={selectable.length === 0}
+                                onCheckedChange={(checked) =>
+                                    setSelected(checked ? selectable : [])
+                                }
+                                aria-label={t('Select all')}
+                                className="size-[18px]"
+                            />
+                            <span>{t('Customer')}</span>
+                            <span>{t('Items')}</span>
+                            <span>{t('Driver')}</span>
+                            <span className="text-end">{t('Amount')}</span>
+                            <span>{t('Status')}</span>
+                            <span className="sr-only">{t('Actions')}</span>
+                        </div>
+
+                        {/* Select all (phones) */}
+                        {selectable.length > 0 && (
+                            <label className="flex cursor-pointer items-center gap-2.5 border-b px-4 py-3 text-sm font-semibold lg:hidden">
+                                <Checkbox
+                                    checked={allChosen}
+                                    onCheckedChange={(checked) =>
+                                        setSelected(checked ? selectable : [])
+                                    }
+                                    className="size-5"
+                                />
+                                {t('Select all')}
+                            </label>
+                        )}
+
+                        <ul className="divide-y">
+                            {visible.map((order) => (
+                                <OrderRow
+                                    key={order.id}
+                                    order={order}
+                                    checked={chosen.includes(order.id)}
+                                    onToggle={() => toggle(order.id)}
+                                    onDeliver={() => setDelivering(order)}
+                                    onFail={() => setFailing(order)}
+                                    onCancel={() => setCancelling(order)}
+                                    onFixRates={() => setFixingRates(order)}
+                                    onAssign={() => setAssigning([order])}
+                                />
+                            ))}
+                        </ul>
+                    </>
+                )}
+            </Panel>
+
+            {/* Floats at the bottom while orders are ticked */}
+            {chosen.length > 0 && (
+                <div className="sticky bottom-4 z-10 flex flex-wrap items-center gap-2 rounded-2xl border bg-card/95 p-2.5 ps-4 shadow-card-hover backdrop-blur">
+                    <span className="me-auto text-sm font-bold">
+                        {t(':count selected', { count: chosen.length })}
+                    </span>
+                    <Button
+                        variant="ghost"
+                        onClick={() => setSelected([])}
+                        className="h-10 rounded-xl"
+                    >
+                        <X />
+                        {t('Clear')}
+                    </Button>
+                    <Button
+                        variant="outline"
+                        onClick={() =>
+                            setAssigning(
+                                orders.filter((o) => chosen.includes(o.id)),
+                            )
+                        }
+                        className="h-10 rounded-xl font-semibold"
+                    >
+                        <UserRound />
+                        {t('Give to driver')}
+                    </Button>
+                    <PostButton
+                        action={OrderController.send.form()}
+                        data={{ order_ids: chosen }}
+                        onDone={() => setSelected([])}
+                        className="h-10 rounded-xl font-semibold"
+                    >
+                        <Send />
+                        {t('Send to driver app')}
+                    </PostButton>
+                </div>
+            )}
+
+            <DeliverDialog
+                order={delivering}
+                onClose={() => setDelivering(null)}
+                action={(id) => OrderController.deliver.form(id)}
+            />
+
+            {/* Give the selected orders to a driver */}
+            <FormDialog
+                open={assigning !== null}
+                onOpenChange={(open) => !open && setAssigning(null)}
+                title={
+                    assigning?.length === 1 && assigning[0].trip
+                        ? t('Change driver')
+                        : t('Give to a driver')
+                }
+                description={
+                    assigning?.length === 1
+                        ? t(':name · order :number', {
+                              name: assigning[0].customer?.name,
+                              number: assigning[0].number,
+                          })
+                        : t(':count order(s) selected.', {
+                              count: assigning?.length ?? 0,
+                          })
+                }
+                action={OrderController.assign.form()}
+                submitLabel={t('Give to driver')}
+                canSubmit={trips.length > 0}
+                formKey={assigning?.map((o) => o.id).join('-')}
+            >
+                {(errors) => (
+                    <>
+                        {(assigning ?? []).map((order, i) => (
+                            <input
+                                key={order.id}
+                                type="hidden"
+                                name={`order_ids[${i}]`}
+                                value={order.id}
+                            />
+                        ))}
+                        {trips.length === 0 ? (
+                            <EmptyState
+                                icon={Truck}
+                                title={t('No driver chosen for this day')}
+                                description={t(
+                                    'First pair a driver with a vehicle for this day.',
+                                )}
+                                action={
+                                    <Button asChild className="h-11 rounded-xl">
+                                        <Link
+                                            href={assignmentsIndex({
+                                                query: { date: nav.date },
+                                            })}
+                                        >
+                                            {t("Choose today's drivers")}
+                                        </Link>
+                                    </Button>
+                                }
+                            />
+                        ) : (
+                            <Field label={t('Driver')} error={errors.trip_id}>
+                                <Select
+                                    name="trip_id"
+                                    required
+                                    defaultValue={
+                                        assigning?.length === 1 &&
+                                        assigning[0].trip
+                                            ? String(assigning[0].trip.id)
+                                            : trips.length === 1
+                                              ? String(trips[0].id)
+                                              : undefined
+                                    }
+                                >
+                                    <SelectTrigger className="h-12 w-full">
+                                        <SelectValue
+                                            placeholder={t('Choose a driver')}
+                                        />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {trips.map((trip) => (
+                                            <SelectItem
+                                                key={trip.id}
+                                                value={String(trip.id)}
+                                            >
+                                                {tripLabel(trip)}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </Field>
+                        )}
+                    </>
+                )}
+            </FormDialog>
+
+            {/* Delivery failed */}
+            <FormDialog
+                open={failing !== null}
+                onOpenChange={(open) => !open && setFailing(null)}
+                title={t('Delivery failed')}
+                description={
+                    failing
+                        ? t(':name · order :number', {
+                              name: failing.customer?.name,
+                              number: failing.number,
+                          })
+                        : ''
+                }
+                action={failing ? OrderController.fail.form(failing.id) : null}
+                submitLabel={t('Mark as failed')}
+                destructive
+                formKey={failing?.id}
+            >
+                {(errors) => (
+                    <Field
+                        label={t('What happened?')}
+                        htmlFor="fail-reason"
+                        error={errors.reason}
+                    >
+                        <Textarea
+                            id="fail-reason"
+                            name="reason"
+                            required
+                            rows={3}
+                            autoFocus
+                            placeholder={t(
+                                'e.g. Shop was closed, customer refused',
+                            )}
+                        />
+                    </Field>
+                )}
+            </FormDialog>
+
+            {/* Cancel */}
+            <FormDialog
+                open={cancelling !== null}
+                onOpenChange={(open) => !open && setCancelling(null)}
+                title={t('Cancel this order?')}
+                description={
+                    cancelling
+                        ? t(":name's order :number will be cancelled.", {
+                              name: cancelling.customer?.name,
+                              number: cancelling.number,
+                          })
+                        : ''
+                }
+                action={
+                    cancelling
+                        ? OrderController.cancel.form(cancelling.id)
+                        : null
+                }
+                submitLabel={t('Cancel order')}
+                destructive
+            />
+
+            {/* Correct the rate and discount on a delivered order */}
+            <FormDialog
+                open={fixingRates !== null}
+                onOpenChange={(open) => !open && setFixingRates(null)}
+                title={t('Change the rate')}
+                description={
+                    fixingRates
+                        ? t(
+                              ':name · order :number. The amount owed is worked out again.',
+                              {
+                                  name: fixingRates.customer?.name,
+                                  number: fixingRates.number,
+                              },
+                          )
+                        : ''
+                }
+                action={
+                    fixingRates
+                        ? OrderController.rates.form(fixingRates.id)
+                        : null
+                }
+                submitLabel={t('Save rate')}
+                formKey={fixingRates?.id}
+            >
+                {(errors) =>
+                    fixingRates?.items.map((item, i) => (
+                        <div
+                            key={item.id}
+                            className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2"
+                        >
+                            <input
+                                type="hidden"
+                                name={`items[${i}][id]`}
+                                value={item.id}
+                            />
+                            <TypeBadge
+                                type={item.poultry_type}
+                                className="justify-self-start sm:col-span-2"
+                            />
+                            <Field
+                                label={t('Rate (:value)', {
+                                    value: rateSuffix(item.poultry_type).slice(
+                                        1,
+                                    ),
+                                })}
+                                error={errors[`items.${i}.rate`]}
+                            >
+                                <div className="relative">
+                                    <RupeePrefix />
+                                    <Input
+                                        name={`items[${i}][rate]`}
+                                        type="number"
+                                        inputMode="decimal"
+                                        step="0.01"
+                                        min="0"
+                                        required
+                                        defaultValue={item.rate ?? ''}
+                                        className={moneyInputClass}
+                                    />
+                                </div>
+                            </Field>
+                            <Field
+                                label={t('Discount (Rs per :value)', {
+                                    value: rateSuffix(item.poultry_type).slice(
+                                        1,
+                                    ),
+                                })}
+                                error={errors[`items.${i}.discount`]}
+                            >
+                                <div className="relative">
+                                    <RupeePrefix />
+                                    <Input
+                                        name={`items[${i}][discount]`}
+                                        type="number"
+                                        inputMode="decimal"
+                                        step="0.01"
+                                        min="0"
+                                        defaultValue={item.discount || ''}
+                                        placeholder="0"
+                                        className={moneyInputClass}
+                                    />
+                                </div>
+                            </Field>
+                        </div>
+                    ))
+                }
+            </FormDialog>
+
+            {/* Set the day's selling rate for one type */}
+            <FormDialog
+                open={rateType !== null}
+                onOpenChange={(open) => !open && setRateType(null)}
+                title={
+                    rateType
+                        ? t(':label selling rate', {
+                              label: POULTRY[rateType].label,
+                          })
+                        : t('Selling rate')
+                }
+                description={t(
+                    'The price customers pay on this day. Orders on the standard rate move to it by themselves.',
+                )}
+                action={OrderController.sellingRate.form()}
+                submitLabel={t('Save rate')}
+                formKey={rateType ?? 'rate'}
+            >
+                {(errors) =>
+                    rateType && (
+                        <>
+                            <input
+                                type="hidden"
+                                name="rate_date"
+                                value={nav.date}
+                            />
+                            <input
+                                type="hidden"
+                                name="poultry_type"
+                                value={rateType}
+                            />
+                            <Field
+                                label={t('Rate (:value)', {
+                                    value: rateSuffix(rateType).slice(1),
+                                })}
+                                htmlFor="selling-rate"
+                                error={errors.rate}
+                            >
+                                <div className="relative">
+                                    <RupeePrefix />
+                                    <Input
+                                        id="selling-rate"
+                                        name="rate"
+                                        type="number"
+                                        inputMode="decimal"
+                                        step="0.01"
+                                        min="1"
+                                        required
+                                        autoFocus
+                                        defaultValue={
+                                            sellingRates[rateType].rate ?? ''
+                                        }
+                                        className={moneyInputClass}
+                                    />
+                                </div>
+                            </Field>
+                        </>
+                    )
+                }
+            </FormDialog>
+        </Page>
+    );
+}
+
+/** One type's selling rate for the day; red while the day's own rate is missing. */
+function RateChip({
+    type,
+    rate,
+    onClick,
+}: {
+    type: PoultryType;
+    rate: DayRate;
+    onClick: () => void;
+}) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={cn(
+                'group flex h-9 items-center gap-2 rounded-full border px-3 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                rate.is_set
+                    ? 'bg-card hover:bg-muted'
+                    : 'border-status-critical/40 bg-status-critical/[0.07] hover:bg-status-critical/[0.12]',
+            )}
+            title={
+                rate.is_set
+                    ? t('Change the rate')
+                    : t("The day's rate is not set")
+            }
+        >
+            <span
+                className={cn('size-2 rounded-full', POULTRY[type].dot)}
+                aria-hidden="true"
+            />
+            <span className="font-semibold">{POULTRY[type].label}</span>
+            {rate.is_set && rate.rate !== null ? (
+                <span className="font-bold tabular-nums">
+                    {formatRate(rate.rate)}
+                    <span className="text-xs font-medium text-muted-foreground">
+                        {rateSuffix(type)}
+                    </span>
+                </span>
+            ) : (
+                <span className="font-bold text-status-critical-text">
+                    {t('Set rate')}
+                </span>
+            )}
+            <Pencil className="size-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+        </button>
+    );
+}
+
+function Stat({
+    icon: Icon,
+    label,
+    value,
+    note,
+    tone,
+}: {
+    icon: LucideIcon;
+    label: string;
+    value: string;
+    note: string;
+    tone?: 'critical';
+}) {
+    return (
+        <div className="min-w-0 bg-card px-4 py-4 sm:px-5">
+            <dt className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                <Icon className="size-4" aria-hidden="true" />
+                {label}
+            </dt>
+            <dd
+                className={cn(
+                    'mt-1 truncate text-2xl leading-tight font-bold tabular-nums',
+                    tone === 'critical' && 'text-status-critical-text',
+                )}
+            >
+                {value}
+            </dd>
+            <dd className="mt-0.5 truncate text-xs text-muted-foreground">
+                {note}
+            </dd>
+        </div>
+    );
+}
+
+function OrderRow({
+    order,
+    checked,
+    onToggle,
+    onDeliver,
+    onFail,
+    onCancel,
+    onFixRates,
+    onAssign,
+}: {
+    order: Order;
+    checked: boolean;
+    onToggle: () => void;
+    onDeliver: () => void;
+    onFail: () => void;
+    onCancel: () => void;
+    onFixRates: () => void;
+    /** Give this one order to a driver (or another driver). */
+    onAssign: () => void;
+}) {
+    const open = isOpen(order);
+    const delivered = isDelivered(order);
+    const needsCheck = order.status === 'needs_confirmation';
+    const waiting = order.rate_pending;
+    const amount = delivered ? order.total_amount : order.estimated_amount;
+    // Orders on an earlier day's rate may not go to a driver yet.
+    const assignable = open && !waiting;
+
+    return (
+        <li
+            className={cn(
+                'relative grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-3 px-4 py-4 transition-colors sm:px-5',
+                COLUMNS,
+                waiting
+                    ? 'bg-status-critical/[0.05] hover:bg-status-critical/[0.08]'
+                    : needsCheck
+                      ? 'bg-status-warning/[0.07]'
+                      : 'hover:bg-muted/40',
+                order.status === 'cancelled' && 'opacity-55',
+                // A coloured edge so the row stands out in a long list.
+                (waiting || needsCheck) &&
+                    "before:absolute before:inset-y-0 before:start-0 before:w-[3px] before:content-['']",
+                waiting
+                    ? 'before:bg-status-critical'
+                    : needsCheck && 'before:bg-status-warning',
+            )}
+        >
+            {/* Tick */}
+            <div className="pt-0.5 lg:pt-0">
+                {open && !waiting ? (
+                    <Checkbox
+                        checked={checked}
+                        onCheckedChange={onToggle}
+                        className="size-[18px]"
+                        aria-label={t('Select order :number', {
+                            number: order.number,
+                        })}
+                    />
+                ) : (
+                    open && (
+                        <Clock
+                            className="size-[18px] text-status-critical-text/70"
+                            aria-label={t("Waiting for the day's rate")}
+                        />
+                    )
+                )}
+            </div>
+
+            {/* Who */}
+            <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="truncate font-bold">
+                        {order.customer?.name}
+                    </span>
+                    <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                        {order.number}
+                    </span>
+                    {order.source === 'whatsapp' && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#25d366]/12 px-2 py-0.5 text-[11px] font-semibold text-[#128c4b] dark:text-[#3ddc84]">
+                            <MessageCircle className="size-3" />
+                            {t('WhatsApp')}
+                        </span>
+                    )}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    <bdi dir="ltr">{order.customer?.phone_display}</bdi>
+                    {order.customer?.area && ` · ${order.customer.area}`}
+                </p>
+                {(order.note || order.failure_reason) && (
+                    <p className="mt-1 truncate text-xs text-muted-foreground italic">
+                        {order.failure_reason ?? order.note}
+                    </p>
+                )}
+                {needsCheck && order.customer?.needs_review && (
+                    <p className="mt-1 text-xs font-semibold text-status-warning-text">
+                        {t(
+                            'New customer from WhatsApp: check the name and address.',
+                        )}
+                    </p>
+                )}
+            </div>
+
+            {/* What */}
+            <div className="col-start-2 flex min-w-0 flex-col gap-1.5 lg:col-start-auto">
+                {order.items.map((item) => (
+                    <span
+                        key={item.id}
+                        className="flex flex-wrap items-center gap-2 text-sm font-semibold"
+                    >
+                        <TypeBadge type={item.poultry_type} />
+                        <span className="tabular-nums">
+                            {delivered && item.delivered_quantity !== null
+                                ? t(':delivered_quantity of :quantity', {
+                                      delivered_quantity: formatQty(
+                                          item.poultry_type,
+                                          item.delivered_quantity,
+                                      ),
+                                      quantity: formatQty(
+                                          item.poultry_type,
+                                          item.quantity,
+                                      ),
+                                  })
+                                : formatQtyLong(
+                                      item.poultry_type,
+                                      item.quantity,
+                                  )}
+                        </span>
+                        {item.discount > 0 && (
+                            <span
+                                className="inline-flex items-center gap-0.5 rounded-full bg-status-good/12 px-1.5 py-0.5 text-[11px] font-bold text-status-good-text tabular-nums"
+                                title={t('Discount')}
+                            >
+                                <BadgePercent className="size-3" />−
+                                {formatRate(item.discount)}
+                                {rateSuffix(item.poultry_type)}
+                            </span>
+                        )}
+                    </span>
+                ))}
+            </div>
+
+            {/* Driver */}
+            <div className="col-start-2 min-w-0 text-sm lg:col-start-auto">
+                {order.trip ? (
+                    <div className="min-w-0">
+                        {assignable ? (
+                            <button
+                                type="button"
+                                onClick={onAssign}
+                                title={t('Change driver')}
+                                className="flex max-w-full items-center gap-1.5 rounded-md font-semibold underline-offset-2 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                            >
+                                <Truck className="size-4 shrink-0 text-muted-foreground" />
+                                <span className="truncate">
+                                    {tripLabel(order.trip)}
+                                </span>
+                            </button>
+                        ) : (
+                            <p className="flex items-center gap-1.5 font-semibold">
+                                <Truck className="size-4 shrink-0 text-muted-foreground" />
+                                <span className="truncate">
+                                    {tripLabel(order.trip)}
+                                </span>
+                            </p>
+                        )}
+                        {open && (
+                            <p
+                                className={cn(
+                                    'mt-0.5 flex items-center gap-1 text-xs font-semibold',
+                                    order.sent_at
+                                        ? 'text-status-good-text'
+                                        : 'text-status-warning-text',
+                                )}
+                            >
+                                <Send className="size-3" />
+                                {order.sent_at
+                                    ? t('Sent to driver')
+                                    : t('Not sent yet')}
+                            </p>
+                        )}
+                    </div>
+                ) : assignable ? (
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={onAssign}
+                        className="h-8 rounded-lg text-xs font-semibold"
+                    >
+                        <UserRound className="size-3.5" />
+                        {t('Give to driver')}
+                    </Button>
+                ) : open ? (
+                    <p className="text-xs font-semibold text-status-critical-text">
+                        {t('Not until the rate is set')}
+                    </p>
+                ) : (
+                    <span className="text-xs text-muted-foreground">—</span>
+                )}
+            </div>
+
+            {/* How much */}
+            <div className="col-start-2 flex items-baseline gap-2 lg:col-start-auto lg:block lg:text-end">
+                <p className="text-base leading-tight font-bold tabular-nums">
+                    {formatRupees(Math.round(amount))}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                    {delivered
+                        ? order.outstanding > 0 && (
+                              <span className="font-semibold text-status-critical-text tabular-nums">
+                                  {t(':outstanding to pay', {
+                                      outstanding: formatRupees(
+                                          order.outstanding,
+                                      ),
+                                  })}
+                              </span>
+                          )
+                        : amount > 0
+                          ? waiting
+                              ? t('on last rate')
+                              : t('expected')
+                          : t('no rate yet')}
+                </p>
+                {order.discount_amount > 0 && (
+                    <p className="text-[11px] font-semibold text-status-good-text tabular-nums">
+                        {t(':amount off', {
+                            amount: formatRupees(
+                                Math.round(order.discount_amount),
+                            ),
+                        })}
+                    </p>
+                )}
+            </div>
+
+            {/* Where it stands */}
+            <div className="col-start-2 flex flex-wrap items-center gap-1.5 lg:col-start-auto lg:flex-col lg:items-start">
+                <OrderStatusPill status={order.status} />
+                {waiting && (
+                    <Pill tone="critical" icon={Clock}>
+                        {t('Last day’s rate')}
+                    </Pill>
+                )}
+                {delivered && <PaymentPill status={order.payment_status} />}
+            </div>
+
+            {/* Do */}
+            <div className="col-span-2 flex items-center justify-end gap-2 lg:col-span-1">
+                {needsCheck && (
+                    <PostButton
+                        action={OrderController.confirm.form(order.id)}
+                        size="sm"
+                        className="h-9 rounded-lg font-semibold"
+                    >
+                        <CheckCircle2 />
+                        {t('Confirm')}
+                    </PostButton>
+                )}
+                {open && !needsCheck && order.trip && (
+                    <Button
+                        size="sm"
+                        onClick={onDeliver}
+                        className="h-9 rounded-lg bg-status-good font-semibold text-white hover:bg-status-good/90"
+                    >
+                        <CheckCircle2 />
+                        <span className="lg:sr-only">{t('Delivered')}</span>
+                    </Button>
+                )}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-9 rounded-lg"
+                            aria-label={t('More actions for order :number', {
+                                number: order.number,
+                            })}
+                        >
+                            <MoreHorizontal />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-48">
+                        {open && (
+                            <>
+                                <DropdownMenuItem asChild>
+                                    <Link href={edit(order.id)}>
+                                        <Pencil />
+                                        {t('Edit order')}
+                                    </Link>
+                                </DropdownMenuItem>
+                                {assignable && (
+                                    <DropdownMenuItem onSelect={onAssign}>
+                                        <UserRound />
+                                        {order.trip
+                                            ? t('Change driver')
+                                            : t('Give to a driver')}
+                                    </DropdownMenuItem>
+                                )}
+                                {order.trip && (
+                                    <PostMenuItem
+                                        action={OrderController.assign.form()}
+                                        data={{ order_ids: [order.id] }}
+                                    >
+                                        <Undo2 />
+                                        {t('Take back from driver')}
+                                    </PostMenuItem>
+                                )}
+                                {!needsCheck && (
+                                    <DropdownMenuItem onSelect={onDeliver}>
+                                        <CheckCircle2 />
+                                        {t('Delivered')}
+                                    </DropdownMenuItem>
+                                )}
+                                {!needsCheck &&
+                                    order.status !== 'in_transit' && (
+                                        <PostMenuItem
+                                            action={OrderController.start.form(
+                                                order.id,
+                                            )}
+                                        >
+                                            <Truck />
+                                            {t('Mark on the way')}
+                                        </PostMenuItem>
+                                    )}
+                                {!needsCheck && (
+                                    <DropdownMenuItem onSelect={onFail}>
+                                        <XCircle />
+                                        {t('Delivery failed')}
+                                    </DropdownMenuItem>
+                                )}
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                    onSelect={onCancel}
+                                    className="text-destructive focus:text-destructive"
+                                >
+                                    <Ban />
+                                    {t('Cancel order')}
+                                </DropdownMenuItem>
+                            </>
+                        )}
+                        {delivered && (
+                            <DropdownMenuItem onSelect={onFixRates}>
+                                <Pencil />
+                                {t('Change the rate')}
+                            </DropdownMenuItem>
+                        )}
+                        {!open && (
+                            <PostMenuItem
+                                action={OrderController.reopen.form(order.id)}
+                            >
+                                <RotateCcw />
+                                {t('Put back to pending')}
+                            </PostMenuItem>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
+        </li>
+    );
+}
+
+/** A menu entry that posts straight away (no pop-up). */
+function PostMenuItem({
+    action,
+    data = {},
+    children,
+}: {
+    action: { action: string };
+    data?: Record<string, number[] | string | number>;
+    children: ReactNode;
+}) {
+    return (
+        <DropdownMenuItem
+            onSelect={() =>
+                router.post(action.action, data, { preserveScroll: true })
+            }
+        >
+            {children}
+        </DropdownMenuItem>
+    );
+}
+
+Orders.layout = {
+    breadcrumbs: [{ title: t('All orders'), href: ordersIndex() }],
+};

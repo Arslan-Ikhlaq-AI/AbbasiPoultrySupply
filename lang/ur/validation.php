@@ -1,0 +1,71 @@
+<?php
+
+/*
+ * Urdu validation messages. Rules not listed here fall back to English.
+ */
+return [
+    'accepted' => ':attribute کو قبول کرنا ضروری ہے۔',
+    'between' => [
+        'numeric' => ':attribute :min اور :max کے درمیان ہونا چاہیے۔',
+        'string' => ':attribute :min سے :max حروف کے درمیان ہونا چاہیے۔',
+    ],
+    'boolean' => ':attribute ہاں یا نہیں ہونا چاہیے۔',
+    'confirmed' => ':attribute کی تصدیق میل نہیں کھاتی۔',
+    'current_password' => 'پاس ورڈ غلط ہے۔',
+    'date' => ':attribute درست تاریخ نہیں۔',
+    'date_format' => ':attribute درست تاریخ نہیں۔',
+    'email' => ':attribute درست ای میل ہونا چاہیے۔',
+    'exists' => 'منتخب :attribute درست نہیں۔',
+    'in' => 'منتخب :attribute درست نہیں۔',
+    'integer' => ':attribute پورا عدد ہونا چاہیے۔',
+    'lowercase' => ':attribute چھوٹے حروف میں ہونا چاہیے۔',
+    'max' => [
+        'numeric' => ':attribute :max سے زیادہ نہیں ہو سکتا۔',
+        'string' => ':attribute :max حروف سے زیادہ نہیں ہو سکتا۔',
+    ],
+    'min' => [
+        'numeric' => ':attribute کم از کم :min ہونا چاہیے۔',
+        'string' => ':attribute کم از کم :min حروف کا ہونا چاہیے۔',
+    ],
+    'numeric' => ':attribute عدد ہونا چاہیے۔',
+    'password' => [
+        'letters' => ':attribute میں کم از کم ایک حرف ہونا چاہیے۔',
+        'mixed' => ':attribute میں کم از کم ایک بڑا اور ایک چھوٹا حرف ہونا چاہیے۔',
+        'numbers' => ':attribute میں کم از کم ایک ہندسہ ہونا چاہیے۔',
+        'symbols' => ':attribute میں کم از کم ایک علامت ہونا چاہیے۔',
+        'uncompromised' => 'یہ :attribute کسی ڈیٹا لیک میں سامنے آ چکا ہے۔ کوئی اور :attribute چنیں۔',
+    ],
+    'regex' => ':attribute کا انداز درست نہیں۔',
+    'required' => ':attribute لازمی ہے۔',
+    'string' => ':attribute متن ہونا چاہیے۔',
+    'unique' => 'یہ :attribute پہلے سے استعمال میں ہے۔',
+
+    'attributes' => [
+        'name' => 'نام',
+        'email' => 'ای میل',
+        'password' => 'پاس ورڈ',
+        'password_confirmation' => 'پاس ورڈ کی تصدیق',
+        'current_password' => 'موجودہ پاس ورڈ',
+        'phone' => 'فون نمبر',
+        'contact_person' => 'رابطہ شخص',
+        'location' => 'جگہ',
+        'notes' => 'نوٹس',
+        'note' => 'نوٹ',
+        'rate' => 'ریٹ',
+        'quantity' => 'مقدار',
+        'amount' => 'رقم',
+        'area' => 'علاقہ',
+        'address' => 'پتہ',
+        'plate_number' => 'نمبر پلیٹ',
+        'poultry_type' => 'قسم',
+        'reason' => 'وجہ',
+        'counted' => 'گنتی',
+        'url' => 'ایڈریس',
+        'role' => 'عہدہ',
+        'credit_limit' => 'ادھار کی حد',
+        'opening_balance' => 'ابتدائی بقایا',
+        'message' => 'پیغام',
+        'code' => 'کوڈ',
+        'recovery_code' => 'ریکوری کوڈ',
+    ],
+];

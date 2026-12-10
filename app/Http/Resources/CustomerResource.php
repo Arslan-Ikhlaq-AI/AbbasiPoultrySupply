@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Models\Customer;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * @mixin Customer
+ */
+class CustomerResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        $balance = $this->balance();
+
+        return [
+            'id' => $this->id,
+            'name' => $this->name,
+            'phone' => $this->phone,
+            'phone_display' => $this->phoneDisplay(),
+            'contact_person' => $this->contact_person,
+            'address' => $this->address,
+            'area' => $this->area,
+            'notes' => $this->notes,
+            'opening_balance' => (float) $this->opening_balance,
+            'credit_limit' => $this->credit_limit === null ? null : (float) $this->credit_limit,
+            // Usual discount per type: as typed (amount + unit) and per kg / piece.
+            'discounts' => $this->discounts(),
+            'is_active' => $this->is_active,
+            'needs_review' => $this->needs_review,
+            'source' => $this->source,
+            // What the customer owes us (negative = paid in advance).
+            'balance' => $balance,
+            'over_limit' => $this->credit_limit !== null && $balance > (float) $this->credit_limit,
+            'orders_count' => $this->whenCounted('orders'),
+            'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+}
