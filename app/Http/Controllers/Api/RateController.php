@@ -18,13 +18,13 @@ class RateController extends Controller
 {
     use WorksWithDates;
 
-    /** GET /rates?date=&type=&vendor_id=  (cheapest first) */
+    /** GET /rates?date=&type=&vendor_id=&by=settlement  (cheapest first; by=settlement: rates that settle on the date) */
     public function index(Request $request): AnonymousResourceCollection
     {
         return RateResource::collection(
             DailyRate::query()
                 ->with('vendor')
-                ->where('rate_date', $this->dateFrom($request))
+                ->where($this->dateColumn($request), $this->dateFrom($request))
                 ->when(PoultryType::tryFrom((string) $request->query('type')), fn ($q, $type) => $q->where('poultry_type', $type))
                 ->when($request->integer('vendor_id'), fn ($q, $id) => $q->where('vendor_id', $id))
                 ->orderBy('poultry_type')
@@ -33,11 +33,11 @@ class RateController extends Controller
         );
     }
 
-    /** GET /rates/compare?date=  Rates side by side for each poultry type, with the cheapest marked. */
+    /** GET /rates/compare?date=&by=settlement  Rates side by side for each poultry type, with the cheapest marked. */
     public function compare(Request $request): JsonResponse
     {
         $date = $this->dateFrom($request);
-        $rates = DailyRate::query()->with('vendor')->where('rate_date', $date)->orderBy('rate')->get();
+        $rates = DailyRate::query()->with('vendor')->where($this->dateColumn($request), $date)->orderBy('rate')->get();
 
         return response()->json(['data' => [
             'date' => $date,
@@ -88,6 +88,7 @@ class RateController extends Controller
             $data['note'] ?? null,
             by: $request->user(),
             farm: $request->farm(),
+            settlementDate: $request->settlementDate(),
         );
 
         return (new RateResource($rate))->response()->setStatusCode(201);
@@ -104,5 +105,11 @@ class RateController extends Controller
         $rate->delete();
 
         return response()->json(null, 204);
+    }
+
+    /** rate_date by default; settlement_date with ?by=settlement. */
+    private function dateColumn(Request $request): string
+    {
+        return $request->query('by') === 'settlement' ? 'settlement_date' : 'rate_date';
     }
 }

@@ -45,9 +45,9 @@ class PurchasePlanController extends Controller
         return Inertia::render('purchase-plan/index', [
             ...$this->dateNav($date),
             'plan' => (new PurchasePlanResource($plan))->resolve($request),
-            // Today's vendor rates, cheapest first, to pick from.
+            // Vendor rates that settle on this day (given the day before), cheapest first, to pick from.
             'rates' => RateResource::collection(
-                DailyRate::query()->with('vendor')->where('rate_date', $date)->orderBy('rate')->get(),
+                DailyRate::query()->with('vendor')->settlingOn($date)->orderBy('rate')->get(),
             )->resolve($request),
             'vendors' => Vendor::query()->active()->orderBy('name')->get(['id', 'name', 'kind']),
             'trips' => TripResource::collection(

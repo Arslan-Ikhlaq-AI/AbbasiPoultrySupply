@@ -82,8 +82,10 @@ class FarmDetailsTest extends TestCase
     {
         $vendor = Vendor::factory()->create();
         $today = today()->toDateString();
+        $yesterday = today()->subDay()->toDateString();
         $rates = app(RateService::class);
-        $rates->record($vendor, PoultryType::Broiler, $today, 520, farm: Farm::from('Old Farm', 'Muridke', '03001112223'));
+        // Given yesterday, so it settles (we buy at it) today.
+        $rates->record($vendor, PoultryType::Broiler, $yesterday, 520, farm: Farm::from('Old Farm', 'Muridke', '03001112223'));
 
         $user = User::factory()->role(UserRole::Driver)->create();
         $trip = Trip::factory()->create(['driver_id' => Driver::factory()->create(['user_id' => $user->id])->id]);
@@ -96,7 +98,7 @@ class FarmDetailsTest extends TestCase
         $this->assertSame('Old Farm', $item->farm_name);
 
         // The broker calls back: collect from another farm.
-        $rates->record($vendor, PoultryType::Broiler, $today, 520, farm: Farm::from('New Farm', 'Sheikhupura Road', '0300 4445556'));
+        $rates->record($vendor, PoultryType::Broiler, $yesterday, 520, farm: Farm::from('New Farm', 'Sheikhupura Road', '0300 4445556'));
 
         Sanctum::actingAs($user);
         $this->getJson('/api/v1/driver/tasks')

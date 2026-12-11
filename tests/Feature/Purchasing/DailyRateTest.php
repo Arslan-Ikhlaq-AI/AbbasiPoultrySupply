@@ -72,6 +72,8 @@ class DailyRateTest extends TestCase
 
         $rate = DailyRate::sole();
         $this->assertSame('518.50', $rate->rate);
+        // Given on the 29th, so it settles (we buy at it) on the 30th.
+        $this->assertSame('2026-11-30', $rate->settlement_date);
         $this->assertSame(1200, $rate->quantity);
         $this->assertSame(RateSource::Manual, $rate->source);
         $this->assertSame($user->id, $rate->recorded_by);
@@ -81,7 +83,7 @@ class DailyRateTest extends TestCase
     {
         $vendor = Vendor::factory()->create();
         DailyRate::factory()->for($vendor)->create([
-            'rate_date' => '2026-11-29', 'rate' => 530, 'source' => RateSource::WhatsApp,
+            'rate_date' => '2026-11-29', 'settlement_date' => '2026-11-30', 'rate' => 530, 'source' => RateSource::WhatsApp,
         ]);
 
         $this->actingAs(User::factory()->create())
@@ -106,9 +108,78 @@ class DailyRateTest extends TestCase
         $rate = DailyRate::factory()->create(['rate_date' => '2026-11-29']);
 
         $this->actingAs(User::factory()->create())
+            ->from(route('rates.index', ['date' => '2026-11-29']))
             ->delete(route('rates.destroy', $rate))
             ->assertRedirect(route('rates.index', ['date' => '2026-11-29']));
 
         $this->assertModelMissing($rate);
+    }
+
+    public function test_a_settlement_date_can_be_chosen_but_not_before_the_rate_date(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->post(route('rates.store'), [
+                'vendor_id' => $vendor->id, 'rate_date' => '2026-11-29', 'settlement_date' => '2026-11-28', 'rate' => 520,
+            ])
+            ->assertSessionHasErrors('settlement_date');
+
+        $this->actingAs($user)
+            ->post(route('rates.store'), [
+                'vendor_id' => $vendor->id, 'rate_date' => '2026-11-29', 'settlement_date' => '2026-12-01', 'rate' => 520, 'by' => 'settlement',
+            ])
+            ->assertRedirect(route('rates.index', ['date' => '2026-12-01', 'by' => 'settlement']));
+
+        $this->assertSame('2026-12-01', DailyRate::sole()->settlement_date);
+    }
+
+    public function test_changing_the_settlement_date_of_a_rate_moves_it(): void
+    {
+        $vendor = Vendor::factory()->create();
+        $rate = DailyRate::factory()->for($vendor)->create([
+            'rate_date' => '2026-11-29', 'settlement_date' => '2026-11-30', 'rate' => 520, 'is_selected' => true,
+        ]);
+
+        $this->actingAs(User::factory()->create())
+            ->post(route('rates.store'), [
+                'vendor_id' => $vendor->id, 'rate_date' => '2026-11-29', 'settlement_date' => '2026-12-01',
+                'rate' => 522, 'replacing_id' => $rate->id,
+            ]);
+
+        $moved = DailyRate::sole();
+        $this->assertSame('2026-12-01', $moved->settlement_date);
+        $this->assertSame('522.00', $moved->rate);
+        $this->assertTrue($moved->is_selected);
+    }
+
+    public function test_rates_can_be_listed_by_settlement_date(): void
+    {
+        $vendor = Vendor::factory()->create();
+        DailyRate::factory()->for($vendor)->create(['rate_date' => '2026-11-29', 'settlement_date' => '2026-11-30', 'rate' => 520]);
+        DailyRate::factory()->for($vendor)->create(['rate_date' => '2026-11-30', 'settlement_date' => '2026-12-01', 'rate' => 530]);
+
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->get(route('rates.index', ['date' => '2026-11-30', 'by' => 'settlement']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('by', 'settlement')
+                ->where('planDate', '2026-11-30')
+                ->has('rates', 1)
+                ->where('rates.0.rate', 520)
+                ->where('rates.0.settlement_date', '2026-11-30')
+            );
+
+        // By the day given, the 30th shows the rate that settles on the 1st.
+        $this->actingAs($user)
+            ->get(route('rates.index', ['date' => '2026-11-30']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('by', 'given')
+                ->where('planDate', '2026-12-01')
+                ->has('rates', 1)
+                ->where('rates.0.rate', 530)
+            );
     }
 }

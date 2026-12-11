@@ -5,18 +5,25 @@ import type { PoultryType, Tasks, Unit, User } from './types';
 const SERVER_PORT = 8001;
 const TIMEOUT_MS = 20_000;
 
+/** The live server. Release builds (the APK) always talk to this one. */
+export const LIVE_SERVER_URL = 'https://app.abbasipoultryservices.com';
+
 /**
  * Where the Laravel server is.
  *
- * While developing it is the computer running `npm start`, whose address Expo
- * already knows, on port 8001. Set EXPO_PUBLIC_API_URL (https://your-domain)
- * to use a real server instead.
+ * Set EXPO_PUBLIC_API_URL (https://your-domain) to choose a server. Otherwise
+ * a release build uses the live server, and while developing it is the
+ * computer running `npm start`, whose address Expo already knows, on port 8001.
  */
 function serverUrl(): string {
     const configured = process.env.EXPO_PUBLIC_API_URL;
 
     if (configured) {
         return configured.replace(/\/+$/, '');
+    }
+
+    if (!__DEV__) {
+        return LIVE_SERVER_URL;
     }
 
     const host =

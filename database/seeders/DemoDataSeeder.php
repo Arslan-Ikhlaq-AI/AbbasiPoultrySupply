@@ -80,6 +80,7 @@ class DemoDataSeeder extends Seeder
             'name' => 'Haji Rafiq (Broker)', 'kind' => 'broker', 'contact_person' => 'Haji Rafiq', 'location' => 'Tollinton Market',
         ]);
 
+        // Rates given on a day settle the next day (set by the model).
         foreach ([$yesterday, $today] as $date) {
             DailyRate::updateOrCreate(
                 ['vendor_id' => $broker->id, 'rate_date' => $date, 'poultry_type' => PoultryType::Breeder],
@@ -92,7 +93,7 @@ class DemoDataSeeder extends Seeder
         }
 
         $cheapest = fn (string $date) => DailyRate::query()
-            ->where('rate_date', $date)->where('poultry_type', PoultryType::Broiler)->orderBy('rate')->with('vendor')->first();
+            ->settlingOn($date)->where('poultry_type', PoultryType::Broiler)->orderBy('rate')->with('vendor')->first();
 
         // --- Customers ---------------------------------------------------
         $customers = collect([
@@ -159,7 +160,8 @@ class DemoDataSeeder extends Seeder
         $tripB = $trips->create($today, $hamza, $mazda, by: $manager);
 
         // 500 kg of broiler split between the two cheapest vendors.
-        $todayRates = DailyRate::query()->where('rate_date', $today)->where('poultry_type', PoultryType::Broiler)
+        // Today's buying uses the rates that settle today (given yesterday).
+        $todayRates = DailyRate::query()->settlingOn($today)->where('poultry_type', PoultryType::Broiler)
             ->orderBy('rate')->with('vendor')->limit(2)->get();
         $plan = $plans->forDate($today);
         $pickups = [];

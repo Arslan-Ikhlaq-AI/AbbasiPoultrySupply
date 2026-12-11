@@ -172,7 +172,8 @@ class DashboardService
     {
         $date = today()->toDateString();
 
-        $rates = DailyRate::query()->with('vendor:id,name')->where('rate_date', $date)->orderBy('rate')->get();
+        // The rates we buy at today: those that settle today.
+        $rates = DailyRate::query()->with('vendor:id,name')->settlingOn($date)->orderBy('rate')->get();
         $plan = PurchasePlan::query()->with('items')->where('plan_date', $date)->first();
         $pickups = $plan ? $plan->items->where('status', '!=', PickupStatus::Cancelled) : collect();
         $orders = Order::query()->with('customer', 'items', 'trip.driver', 'trip.vehicle')->where('delivery_date', $date)->get();

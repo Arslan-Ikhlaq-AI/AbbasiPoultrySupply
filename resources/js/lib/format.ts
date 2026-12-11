@@ -1,8 +1,8 @@
-import { dateLocale, timeLocale } from '@/lib/i18n';
+import { dateLocale, timeLocale } from "@/lib/i18n";
 
-const full = new Intl.NumberFormat('en-US');
-const compact = new Intl.NumberFormat('en-US', {
-    notation: 'compact',
+const full = new Intl.NumberFormat("en-US");
+const compact = new Intl.NumberFormat("en-US", {
+    notation: "compact",
     maximumFractionDigits: 2,
 });
 
@@ -28,12 +28,24 @@ export function formatRupeesCompact(value: number): string {
 
 /** Parse "YYYY-MM-DD" as a local date (avoids the UTC shift of new Date(str)). */
 export function parseLocalDate(value: string): Date {
-    const [y, m, d] = value.split('-').map(Number);
+    const [y, m, d] = value.split("-").map(Number);
 
     return new Date(y, m - 1, d);
 }
 
-const twoDecimals = new Intl.NumberFormat('en-US', {
+/** "2026-12-17", 1 -> "2026-12-18" */
+export function addDays(value: string, days: number): string {
+    const date = parseLocalDate(value);
+    date.setDate(date.getDate() + days);
+
+    return [
+        date.getFullYear(),
+        String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0"),
+    ].join("-");
+}
+
+const twoDecimals = new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
 });
@@ -44,24 +56,24 @@ export function formatRate(value: number): string {
 }
 
 const dayLong = new Intl.DateTimeFormat(dateLocale, {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
 });
 const dayShort = new Intl.DateTimeFormat(dateLocale, {
-    day: 'numeric',
-    month: 'short',
+    day: "numeric",
+    month: "short",
 });
 const dayMedium = new Intl.DateTimeFormat(dateLocale, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
 });
 const time = new Intl.DateTimeFormat(timeLocale, {
-    hour: 'numeric',
-    minute: '2-digit',
+    hour: "numeric",
+    minute: "2-digit",
 });
 
 /** "2026-11-29" -> "Sunday 29 November 2026" */

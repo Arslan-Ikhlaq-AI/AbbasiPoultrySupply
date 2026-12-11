@@ -32,6 +32,22 @@ The app looks for the API on port 8001 of the computer running `npm start`. To u
 EXPO_PUBLIC_API_URL=https://your-domain npm start
 ```
 
+## Build the Android APK (live server)
+
+A release build talks to the live server, `https://app.abbasipoultryservices.com` (see `LIVE_SERVER_URL` in
+`src/api.ts`). It needs JDK 17 and the Android SDK (platform 37, build-tools 37.0.0, NDK 27.1.12297006).
+
+```bash
+cd mobile
+npx expo prebuild --platform android --no-install   # makes ./android (not committed)
+cd android
+JAVA_HOME=~/.local/jdk ANDROID_HOME=~/Android/Sdk NODE_ENV=production \
+  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+```
+
+The APK is `android/app/build/outputs/apk/release/app-release.apk`. It is signed with the debug key, which is
+fine for installing on your own phones; the Play Store needs a proper release key.
+
 ## Where things are
 
 | File | What |

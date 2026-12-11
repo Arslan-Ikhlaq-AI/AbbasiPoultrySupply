@@ -365,7 +365,7 @@ class PurchasePlanService
         return round(max(0, min($wanted, $available, $ordered)), 2);
     }
 
-    /** The vendor's rate for a day and type, when they sent one. */
+    /** The vendor's rate that settles on a day, for a type, when they sent one. */
     public function vendorRate(Vendor $vendor, PoultryType $type, string $date): ?float
     {
         $rate = $this->dayRate($vendor, $type, $date)?->rate;
@@ -378,7 +378,7 @@ class PurchasePlanService
         return DailyRate::query()
             ->where('vendor_id', $vendor->id)
             ->where('poultry_type', $type)
-            ->where('rate_date', $date)
+            ->settlingOn($date)
             ->first();
     }
 

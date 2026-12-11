@@ -21,7 +21,10 @@ class RateResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            // The day the vendor gave the rate.
             'date' => $this->rate_date,
+            // The day we buy at it: the purchase plan and reports go by this.
+            'settlement_date' => $this->settlement_date,
             'poultry_type' => $this->poultry_type->value,
             'unit' => $this->poultry_type->baseUnit()->value,
             'rate' => (float) $this->rate,

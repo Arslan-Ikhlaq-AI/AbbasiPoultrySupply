@@ -1,4 +1,4 @@
-import type { PoultryType, Unit } from '@/lib/poultry';
+import type { PoultryType, Unit } from "@/lib/poultry";
 
 /*
 | Shapes of the data the Laravel controllers send to the pages.
@@ -15,7 +15,7 @@ export type DateNavProps = {
 export type VendorMini = {
     id: number;
     name: string;
-    kind: 'vendor' | 'broker';
+    kind: "vendor" | "broker";
     contact_person: string | null;
     phone: string;
     phone_display: string;
@@ -41,7 +41,10 @@ export type VendorOption = {
 
 export type Rate = {
     id: number;
+    /** The day the vendor gave the rate. */
     date: string;
+    /** The day we buy at it (normally the next day): the purchase plan and reports use this. */
+    settlement_date: string;
     poultry_type: PoultryType;
     unit: Unit;
     /** Rs per kg, or per piece for layer. */
@@ -51,7 +54,7 @@ export type Rate = {
     note: string | null;
     /** Where to collect the birds, when the vendor said. */
     farm: Farm | null;
-    source: 'manual' | 'whatsapp';
+    source: "manual" | "whatsapp";
     is_selected: boolean;
     updated_at: string | null;
     vendor: VendorMini;
@@ -79,7 +82,7 @@ export type Vehicle = {
     is_active: boolean;
 };
 
-export type TripStatus = 'planned' | 'dispatched' | 'completed';
+export type TripStatus = "planned" | "dispatched" | "completed";
 
 /** A driver + a vehicle for one day. */
 export type Trip = {
@@ -108,7 +111,7 @@ export type Trip = {
     pickups_count?: number;
 };
 
-export type PickupStatus = 'pending' | 'collected' | 'cancelled';
+export type PickupStatus = "pending" | "collected" | "cancelled";
 
 /** One line of a purchase plan: collect this from this vendor. */
 export type Pickup = {
@@ -135,7 +138,7 @@ export type Pickup = {
 export type PurchasePlan = {
     id: number;
     date: string;
-    status: 'draft' | 'confirmed';
+    status: "draft" | "confirmed";
     note: string | null;
     confirmed_at: string | null;
     sent_at: string | null;
@@ -145,13 +148,13 @@ export type PurchasePlan = {
 /** A customer's usual discount on one type: as typed, and per kg / piece. */
 export type CustomerDiscount = {
     amount: number;
-    unit: 'kg' | 'maund' | 'piece';
+    unit: "kg" | "maund" | "piece";
     /** Rs off per kg (broiler, breeder) or per piece (layer). */
     per_base: number;
 };
 
 export type CustomerDiscounts = Record<
-    'broiler' | 'breeder' | 'layer',
+    "broiler" | "breeder" | "layer",
     CustomerDiscount
 >;
 
@@ -170,7 +173,7 @@ export type Customer = {
     is_active: boolean;
     /** Created automatically from WhatsApp; details still to be checked. */
     needs_review: boolean;
-    source: 'manual' | 'whatsapp';
+    source: "manual" | "whatsapp";
     /** What the customer owes us (negative = paid in advance). */
     balance: number;
     over_limit: boolean;
@@ -187,16 +190,16 @@ export type CustomerOption = {
 };
 
 export type OrderStatus =
-    | 'needs_confirmation'
-    | 'pending'
-    | 'collected'
-    | 'in_transit'
-    | 'delivered'
-    | 'partially_delivered'
-    | 'failed'
-    | 'cancelled';
+    | "needs_confirmation"
+    | "pending"
+    | "collected"
+    | "in_transit"
+    | "delivered"
+    | "partially_delivered"
+    | "failed"
+    | "cancelled";
 
-export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
+export type PaymentStatus = "unpaid" | "partial" | "paid";
 
 export type OrderItem = {
     id: number;
@@ -229,7 +232,7 @@ export type Order = {
     delivery_date: string;
     status: OrderStatus;
     status_label: string;
-    source: 'manual' | 'whatsapp';
+    source: "manual" | "whatsapp";
     note: string | null;
     failure_reason: string | null;
     /** When it was pushed to the driver's mobile app. */
@@ -260,10 +263,10 @@ export type Order = {
     created_at: string | null;
 };
 
-export type PaymentMethod = 'cash' | 'bank' | 'online' | 'cheque';
+export type PaymentMethod = "cash" | "bank" | "online" | "cheque";
 
 /** Where a payment stands: received, waiting to clear, or bounced. */
-export type ClearanceStatus = 'cleared' | 'pending' | 'bounced';
+export type ClearanceStatus = "cleared" | "pending" | "bounced";
 
 /** One page of a long list, as the server sends it. */
 export type Paginated<T> = {
@@ -287,7 +290,7 @@ export type Payment = {
     method: PaymentMethod;
     method_label: string;
     /** delivery = taken by the driver; collection = collected later by the cashier */
-    source: 'delivery' | 'collection';
+    source: "delivery" | "collection";
     /** Received, waiting to clear (cheque / transfer) or bounced (no longer counted). */
     status: ClearanceStatus;
     status_label: string;
@@ -298,7 +301,7 @@ export type Payment = {
     /** Why it bounced. */
     status_note: string | null;
     /** What the money paid off. */
-    kind: 'delivery' | 'opening_balance' | 'advance';
+    kind: "delivery" | "opening_balance" | "advance";
     balance_before: number;
     balance_after: number;
     note: string | null;
@@ -311,7 +314,7 @@ export type Payment = {
 export type Purchase = {
     id: number;
     date: string;
-    kind: 'daily' | 'stocking';
+    kind: "daily" | "stocking";
     poultry_type: PoultryType;
     unit: Unit;
     /** What the vendor is paid for. */
@@ -329,14 +332,14 @@ export type Purchase = {
 };
 
 export type StockMovementType =
-    | 'collected'
-    | 'stocked'
-    | 'delivered'
-    | 'loaded'
-    | 'returned'
-    | 'loss'
-    | 'adjustment'
-    | 'handover';
+    | "collected"
+    | "stocked"
+    | "delivered"
+    | "loaded"
+    | "returned"
+    | "loss"
+    | "adjustment"
+    | "handover";
 
 export type StockMovement = {
     id: number;
@@ -359,7 +362,7 @@ export type StaffUser = {
     name: string;
     email: string;
     phone: string | null;
-    role: 'admin' | 'manager' | 'accountant' | 'driver';
+    role: "admin" | "manager" | "accountant" | "driver";
     role_label: string;
     is_active: boolean;
     driver_id?: number | null;
@@ -368,7 +371,7 @@ export type StaffUser = {
 export type Option = { value: string; label: string };
 
 /** How much of an expense is paid: fully, half (some of it) or not at all. */
-export type ExpenseStatus = 'paid' | 'partial' | 'unpaid';
+export type ExpenseStatus = "paid" | "partial" | "unpaid";
 
 /** Money the business spent, or still has to pay, on one day. */
 export type Expense = {

@@ -1,6 +1,6 @@
-import { Link, usePage } from '@inertiajs/react';
-import { useState } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { Link, usePage } from "@inertiajs/react";
+import { useState } from "react";
+import type { LucideIcon } from "lucide-react";
 import {
     AlertTriangle,
     ArrowRight,
@@ -15,34 +15,34 @@ import {
     Truck,
     Wallet,
     Warehouse,
-} from 'lucide-react';
+} from "lucide-react";
 import {
     EmptyState,
     OrderStatusPill,
     Page,
     Pill,
     TypeBadge,
-} from '@/components/app';
-import { Panel, PanelHeader } from '@/components/dashboard/panel';
-import { RateHistoryDialog } from '@/components/dashboard/rate-history-dialog';
-import type { RateHistory } from '@/components/dashboard/rate-history-dialog';
-import { StatCard } from '@/components/dashboard/stat-card';
-import { TodaySetup } from '@/components/dashboard/today-setup';
-import type { Setup } from '@/components/dashboard/today-setup';
-import { Button } from '@/components/ui/button';
-import { formatDayLong, formatRate, formatRupees } from '@/lib/format';
-import { t } from '@/lib/i18n';
-import { formatQty, POULTRY, rateSuffix } from '@/lib/poultry';
-import type { PoultryType } from '@/lib/poultry';
-import { cn } from '@/lib/utils';
-import { dashboard } from '@/routes';
-import { index as assignmentsIndex } from '@/routes/assignments';
-import { create as orderCreate, index as ordersIndex } from '@/routes/orders';
-import { index as paymentsIndex } from '@/routes/payments';
-import { index as purchasePlanIndex } from '@/routes/purchase-plan';
-import { index as ratesIndex } from '@/routes/rates';
-import { index as warehouseIndex } from '@/routes/warehouse';
-import type { Order, Trip } from '@/types/app';
+} from "@/components/app";
+import { Panel, PanelHeader } from "@/components/dashboard/panel";
+import { RateHistoryDialog } from "@/components/dashboard/rate-history-dialog";
+import type { RateHistory } from "@/components/dashboard/rate-history-dialog";
+import { StatCard } from "@/components/dashboard/stat-card";
+import { TodaySetup } from "@/components/dashboard/today-setup";
+import type { Setup } from "@/components/dashboard/today-setup";
+import { Button } from "@/components/ui/button";
+import { formatDayLong, formatRate, formatRupees } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { formatQty, POULTRY, rateSuffix } from "@/lib/poultry";
+import type { PoultryType } from "@/lib/poultry";
+import { cn } from "@/lib/utils";
+import { dashboard } from "@/routes";
+import { index as assignmentsIndex } from "@/routes/assignments";
+import { create as orderCreate, index as ordersIndex } from "@/routes/orders";
+import { index as paymentsIndex } from "@/routes/payments";
+import { index as purchasePlanIndex } from "@/routes/purchase-plan";
+import { index as ratesIndex } from "@/routes/rates";
+import { index as warehouseIndex } from "@/routes/warehouse";
+import type { Order, Trip } from "@/types/app";
 
 type Step = {
     key: string;
@@ -61,7 +61,7 @@ type Props = {
         selling_rate: number | null;
     }[];
     plan: {
-        status: 'draft' | 'confirmed' | null;
+        status: "draft" | "confirmed" | null;
         sent: boolean;
         pickups: number;
         collected: number;
@@ -101,7 +101,7 @@ type Props = {
     };
     stock: { poultry_type: PoultryType; warehouse: number; vehicle: number }[];
     steps: Step[];
-    alerts: { level: 'warning' | 'critical'; message: string; href: string }[];
+    alerts: { level: "warning" | "critical"; message: string; href: string }[];
     setup: Setup;
     /** Only sent when "Rate history" is opened. */
     rate_history?: RateHistory;
@@ -121,10 +121,10 @@ function greeting(): string {
     const hour = new Date().getHours();
 
     if (hour < 12) {
-        return t('Good morning');
+        return t("Good morning");
     }
 
-    return hour < 17 ? t('Good afternoon') : t('Good evening');
+    return hour < 17 ? t("Good afternoon") : t("Good evening");
 }
 
 /** A thin bar: how much of `total` is done. */
@@ -141,8 +141,8 @@ function Progress({ done, total }: { done: number; total: number }) {
         >
             <div
                 className={cn(
-                    'h-full rounded-full',
-                    percent >= 100 ? 'bg-status-good' : 'bg-brand-orange',
+                    "h-full rounded-full",
+                    percent >= 100 ? "bg-status-good" : "bg-brand-orange",
                 )}
                 style={{ width: `${percent}%` }}
             />
@@ -165,7 +165,7 @@ export default function Dashboard({
     rate_history: rateHistory,
 }: Props) {
     const { auth } = usePage().props;
-    const firstName = auth.user.name.split(' ')[0];
+    const firstName = auth.user.name.split(" ")[0];
     const next = steps.find((step) => !step.done);
     const canWork = auth.can.operations;
     const [showHistory, setShowHistory] = useState(false);
@@ -173,11 +173,11 @@ export default function Dashboard({
     return (
         <Page
             eyebrow={formatDayLong(date)}
-            title={t(':greeting, :name', {
+            title={t(":greeting, :name", {
                 greeting: greeting(),
                 name: firstName,
             })}
-            description={t('What is happening today, and what to do next.')}
+            description={t("What is happening today, and what to do next.")}
             actions={
                 canWork && (
                     <Button
@@ -186,7 +186,7 @@ export default function Dashboard({
                     >
                         <Link href={orderCreate()}>
                             <Plus />
-                            {t('New order')}
+                            {t("New order")}
                         </Link>
                     </Button>
                 )
@@ -215,10 +215,10 @@ export default function Dashboard({
                             <Link
                                 href={alert.href}
                                 className={cn(
-                                    'flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors',
-                                    alert.level === 'critical'
-                                        ? 'border-status-critical/30 bg-status-critical/10 text-status-critical-text hover:bg-status-critical/15'
-                                        : 'border-status-warning/40 bg-status-warning/15 text-status-warning-text hover:bg-status-warning/25',
+                                    "flex items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold transition-colors",
+                                    alert.level === "critical"
+                                        ? "border-status-critical/30 bg-status-critical/10 text-status-critical-text hover:bg-status-critical/15"
+                                        : "border-status-warning/40 bg-status-warning/15 text-status-warning-text hover:bg-status-warning/25",
                                 )}
                             >
                                 <AlertTriangle className="size-5 shrink-0" />
@@ -237,10 +237,10 @@ export default function Dashboard({
                         title={t("Today's steps")}
                         description={
                             next
-                                ? t('Next: :title.', {
+                                ? t("Next: :title.", {
                                       title: next.title.toLowerCase(),
                                   })
-                                : t('Everything for today is done.')
+                                : t("Everything for today is done.")
                         }
                     />
                     <ol className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 sm:p-6 lg:grid-cols-4 xl:grid-cols-7">
@@ -253,25 +253,25 @@ export default function Dashboard({
                                     <Link
                                         href={step.href}
                                         className={cn(
-                                            'flex h-full flex-col gap-2 rounded-xl border-2 p-3 transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
+                                            "flex h-full flex-col gap-2 rounded-xl border-2 p-3 transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
                                             step.done &&
-                                                'border-status-good/30 bg-status-good/[0.06] hover:bg-status-good/10',
+                                                "border-status-good/30 bg-status-good/[0.06] hover:bg-status-good/10",
                                             isNext &&
-                                                'border-brand-orange bg-brand-orange/[0.07] hover:bg-brand-orange/10',
+                                                "border-brand-orange bg-brand-orange/[0.07] hover:bg-brand-orange/10",
                                             !step.done &&
                                                 !isNext &&
-                                                'border-border bg-card hover:bg-muted',
+                                                "border-border bg-card hover:bg-muted",
                                         )}
                                     >
                                         <span className="flex items-center justify-between">
                                             <span
                                                 className={cn(
-                                                    'flex size-9 items-center justify-center rounded-full text-sm font-bold',
+                                                    "flex size-9 items-center justify-center rounded-full text-sm font-bold",
                                                     step.done
-                                                        ? 'bg-status-good text-white'
+                                                        ? "bg-status-good text-white"
                                                         : isNext
-                                                          ? 'bg-brand-orange text-white'
-                                                          : 'bg-muted text-muted-foreground',
+                                                          ? "bg-brand-orange text-white"
+                                                          : "bg-muted text-muted-foreground",
                                                 )}
                                             >
                                                 {step.done ? (
@@ -293,7 +293,7 @@ export default function Dashboard({
                                         </span>
                                         {isNext && (
                                             <span className="mt-auto inline-flex items-center gap-1 text-xs font-bold text-brand-orange">
-                                                {t('Do this now')}
+                                                {t("Do this now")}
                                                 <ArrowRight className="size-3.5" />
                                             </span>
                                         )}
@@ -309,19 +309,19 @@ export default function Dashboard({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
                     featured
-                    label={t('Sold today')}
+                    label={t("Sold today")}
                     value={formatRupees(money.sales_today)}
                     icon={ShoppingCart}
-                    footnote={t('Bought today: :purchases_today', {
+                    footnote={t("Bought today: :purchases_today", {
                         purchases_today: formatRupees(money.purchases_today),
                     })}
                 />
                 <StatCard
-                    label={t('Money received today')}
+                    label={t("Money received today")}
                     value={formatRupees(money.collected_today)}
                     icon={HandCoins}
                     footnote={t(
-                        ':collected_at_delivery by drivers at delivery',
+                        ":collected_at_delivery by drivers at delivery",
                         {
                             collected_at_delivery: formatRupees(
                                 money.collected_at_delivery,
@@ -330,13 +330,13 @@ export default function Dashboard({
                     )}
                 />
                 <StatCard
-                    label={t('Customers owe us')}
+                    label={t("Customers owe us")}
                     value={formatRupees(money.outstanding)}
                     icon={Wallet}
                     footnote={
                         money.customers_owing === 1
                             ? t(
-                                  ':customers_owing customer · we owe vendors :vendor_payable',
+                                  ":customers_owing customer · we owe vendors :vendor_payable",
                                   {
                                       customers_owing: money.customers_owing,
                                       vendor_payable: formatRupees(
@@ -345,7 +345,7 @@ export default function Dashboard({
                                   },
                               )
                             : t(
-                                  ':customers_owing customers · we owe vendors :vendor_payable',
+                                  ":customers_owing customers · we owe vendors :vendor_payable",
                                   {
                                       customers_owing: money.customers_owing,
                                       vendor_payable: formatRupees(
@@ -356,10 +356,10 @@ export default function Dashboard({
                     }
                 />
                 <StatCard
-                    label={t('Stock value')}
+                    label={t("Stock value")}
                     value={formatRupees(money.stock_value)}
                     icon={Warehouse}
-                    footnote={t('At the last buying rate')}
+                    footnote={t("At the last buying rate")}
                 />
             </div>
 
@@ -367,9 +367,9 @@ export default function Dashboard({
                 {/* Today's vendor rates */}
                 <Panel>
                     <PanelHeader
-                        title={t('Vendor rates today')}
+                        title={t("Vendor rates today")}
                         description={t(
-                            'Cheapest vendor rate and our selling rate.',
+                            "Cheapest vendor rate settling today and our selling rate.",
                         )}
                         action={
                             canWork && (
@@ -379,7 +379,13 @@ export default function Dashboard({
                                     size="sm"
                                     className="rounded-lg"
                                 >
-                                    <Link href={ratesIndex()}>{t('Open')}</Link>
+                                    <Link
+                                        href={ratesIndex.url({
+                                            query: { by: "settlement" },
+                                        })}
+                                    >
+                                        {t("Open")}
+                                    </Link>
                                 </Button>
                             )
                         }
@@ -405,7 +411,7 @@ export default function Dashboard({
                                             <p className="truncate text-xs text-muted-foreground">
                                                 {rate.count === 1
                                                     ? t(
-                                                          ':vendor · :count rate',
+                                                          ":vendor · :count rate",
                                                           {
                                                               vendor: rate.best
                                                                   .vendor,
@@ -413,7 +419,7 @@ export default function Dashboard({
                                                           },
                                                       )
                                                     : t(
-                                                          ':vendor · :count rates',
+                                                          ":vendor · :count rates",
                                                           {
                                                               vendor: rate.best
                                                                   .vendor,
@@ -424,17 +430,17 @@ export default function Dashboard({
                                         </>
                                     ) : (
                                         <p className="text-sm text-muted-foreground">
-                                            {t('No rate yet')}
+                                            {t("No rate yet")}
                                         </p>
                                     )}
                                 </div>
                                 <div className="text-end">
                                     <p className="text-[11px] font-semibold text-muted-foreground uppercase">
-                                        {t('We sell at')}
+                                        {t("We sell at")}
                                     </p>
                                     <p className="text-sm font-bold tabular-nums">
                                         {rate.selling_rate === null
-                                            ? t('Not set')
+                                            ? t("Not set")
                                             : formatRate(rate.selling_rate)}
                                     </p>
                                 </div>
@@ -446,12 +452,12 @@ export default function Dashboard({
                 {/* Purchase plan */}
                 <Panel>
                     <PanelHeader
-                        title={t('Purchase plan')}
+                        title={t("Purchase plan")}
                         description={
                             plan.pickups === 0
-                                ? t('Nothing planned yet.')
+                                ? t("Nothing planned yet.")
                                 : t(
-                                      ':collected of :pickups pickups collected · about :estimated_cost',
+                                      ":collected of :pickups pickups collected · about :estimated_cost",
                                       {
                                           collected: plan.collected,
                                           pickups: plan.pickups,
@@ -466,17 +472,17 @@ export default function Dashboard({
                                 <Pill
                                     tone={
                                         plan.sent
-                                            ? 'good'
-                                            : plan.status === 'confirmed'
-                                              ? 'info'
-                                              : 'warning'
+                                            ? "good"
+                                            : plan.status === "confirmed"
+                                              ? "info"
+                                              : "warning"
                                     }
                                 >
                                     {plan.sent
-                                        ? t('Sent to drivers')
-                                        : plan.status === 'confirmed'
-                                          ? t('Confirmed')
-                                          : t('Not confirmed')}
+                                        ? t("Sent to drivers")
+                                        : plan.status === "confirmed"
+                                          ? t("Confirmed")
+                                          : t("Not confirmed")}
                                 </Pill>
                             )
                         }
@@ -491,7 +497,7 @@ export default function Dashboard({
                                     <TypeBadge type={type.poultry_type} />
                                     <span className="text-xs font-semibold text-muted-foreground tabular-nums">
                                         {t(
-                                            'Ordered :ordered · Planned :planned',
+                                            "Ordered :ordered · Planned :planned",
                                             {
                                                 ordered: formatQty(
                                                     type.poultry_type,
@@ -510,7 +516,7 @@ export default function Dashboard({
                                     total={type.planned}
                                 />
                                 <p className="text-xs text-muted-foreground tabular-nums">
-                                    {t('Collected :collected', {
+                                    {t("Collected :collected", {
                                         collected: formatQty(
                                             type.poultry_type,
                                             type.collected,
@@ -529,7 +535,7 @@ export default function Dashboard({
                             >
                                 <Link href={purchasePlanIndex()}>
                                     <ClipboardCheck />
-                                    {t('Open purchase plan')}
+                                    {t("Open purchase plan")}
                                 </Link>
                             </Button>
                         </div>
@@ -539,9 +545,9 @@ export default function Dashboard({
                 {/* Warehouse */}
                 <Panel>
                     <PanelHeader
-                        title={t('Stock')}
+                        title={t("Stock")}
                         description={t(
-                            'In the warehouse and out with drivers.',
+                            "In the warehouse and out with drivers.",
                         )}
                         action={
                             canWork && (
@@ -552,7 +558,7 @@ export default function Dashboard({
                                     className="rounded-lg"
                                 >
                                     <Link href={warehouseIndex()}>
-                                        {t('Open')}
+                                        {t("Open")}
                                     </Link>
                                 </Button>
                             )
@@ -568,9 +574,9 @@ export default function Dashboard({
                                 <div className="min-w-24 flex-1">
                                     <p
                                         className={cn(
-                                            'text-base leading-tight font-bold tabular-nums',
+                                            "text-base leading-tight font-bold tabular-nums",
                                             row.warehouse < 0 &&
-                                                'text-status-critical-text',
+                                                "text-status-critical-text",
                                         )}
                                     >
                                         {formatQty(
@@ -579,12 +585,12 @@ export default function Dashboard({
                                         )}
                                     </p>
                                     <p className="text-xs text-muted-foreground">
-                                        {t('in warehouse')}
+                                        {t("in warehouse")}
                                     </p>
                                 </div>
                                 {row.vehicle !== 0 && (
                                     <Pill tone="info" icon={Truck}>
-                                        {t(':vehicle with drivers', {
+                                        {t(":vehicle with drivers", {
                                             vehicle: formatQty(
                                                 row.poultry_type,
                                                 row.vehicle,
@@ -602,37 +608,37 @@ export default function Dashboard({
                 {/* Deliveries still to make */}
                 <Panel className="xl:col-span-2">
                     <PanelHeader
-                        title={t('Still to deliver')}
+                        title={t("Still to deliver")}
                         description={
                             orders.total === 1
                                 ? t(
-                                      ':total order today · :delivered delivered · :open to go:value',
+                                      ":total order today · :delivered delivered · :open to go:value",
                                       {
                                           total: orders.total,
                                           delivered: orders.delivered,
                                           open: orders.open,
                                           value:
                                               orders.failed > 0
-                                                  ? ' · ' +
-                                                    t(':failed failed', {
+                                                  ? " · " +
+                                                    t(":failed failed", {
                                                         failed: orders.failed,
                                                     })
-                                                  : '',
+                                                  : "",
                                       },
                                   )
                                 : t(
-                                      ':total orders today · :delivered delivered · :open to go:value',
+                                      ":total orders today · :delivered delivered · :open to go:value",
                                       {
                                           total: orders.total,
                                           delivered: orders.delivered,
                                           open: orders.open,
                                           value:
                                               orders.failed > 0
-                                                  ? ' · ' +
-                                                    t(':failed failed', {
+                                                  ? " · " +
+                                                    t(":failed failed", {
                                                         failed: orders.failed,
                                                     })
-                                                  : '',
+                                                  : "",
                                       },
                                   )
                         }
@@ -645,7 +651,7 @@ export default function Dashboard({
                                     className="rounded-lg"
                                 >
                                     <Link href={ordersIndex()}>
-                                        {t('All orders')}
+                                        {t("All orders")}
                                     </Link>
                                 </Button>
                             )
@@ -657,7 +663,7 @@ export default function Dashboard({
                         <div className="flex flex-wrap gap-2 px-4 pt-3 sm:px-6">
                             {orders.needs_confirmation > 0 && (
                                 <Pill tone="warning" icon={AlertTriangle}>
-                                    {t(':needs_confirmation need checking', {
+                                    {t(":needs_confirmation need checking", {
                                         needs_confirmation:
                                             orders.needs_confirmation,
                                     })}
@@ -665,14 +671,14 @@ export default function Dashboard({
                             )}
                             {orders.unassigned > 0 && (
                                 <Pill tone="warning" icon={Truck}>
-                                    {t(':unassigned without a driver', {
+                                    {t(":unassigned without a driver", {
                                         unassigned: orders.unassigned,
                                     })}
                                 </Pill>
                             )}
                             {orders.not_sent > 0 && (
                                 <Pill tone="warning" icon={Send}>
-                                    {t(':not_sent not sent to the driver', {
+                                    {t(":not_sent not sent to the driver", {
                                         not_sent: orders.not_sent,
                                     })}
                                 </Pill>
@@ -684,8 +690,8 @@ export default function Dashboard({
                             icon={Check}
                             title={
                                 orders.total === 0
-                                    ? t('No orders yet today')
-                                    : t('Nothing left to deliver')
+                                    ? t("No orders yet today")
+                                    : t("Nothing left to deliver")
                             }
                             className="m-4 sm:m-6"
                         />
@@ -706,13 +712,13 @@ export default function Dashboard({
                                                     (item) =>
                                                         `${POULTRY[item.poultry_type].label} ${formatQty(item.poultry_type, item.quantity)}`,
                                                 )
-                                                .join(' · ')}
+                                                .join(" · ")}
                                         </p>
                                     </div>
                                     <span className="text-xs font-semibold text-muted-foreground">
                                         {order.trip
                                             ? order.trip.driver.name
-                                            : t('No driver yet')}
+                                            : t("No driver yet")}
                                     </span>
                                     <OrderStatusPill status={order.status} />
                                 </li>
@@ -724,15 +730,15 @@ export default function Dashboard({
                 {/* Drivers out today */}
                 <Panel>
                     <PanelHeader
-                        title={t('Drivers on the road')}
+                        title={t("Drivers on the road")}
                         description={
                             trips.length === 0
-                                ? t('No driver chosen for today.')
+                                ? t("No driver chosen for today.")
                                 : trips.length === 1
-                                  ? t(':count driver working today.', {
+                                  ? t(":count driver working today.", {
                                         count: trips.length,
                                     })
-                                  : t(':count drivers working today.', {
+                                  : t(":count drivers working today.", {
                                         count: trips.length,
                                     })
                         }
@@ -745,7 +751,7 @@ export default function Dashboard({
                                     className="rounded-lg"
                                 >
                                     <Link href={assignmentsIndex()}>
-                                        {t('Open')}
+                                        {t("Open")}
                                     </Link>
                                 </Button>
                             )
@@ -754,9 +760,9 @@ export default function Dashboard({
                     {trips.length === 0 ? (
                         <EmptyState
                             icon={Truck}
-                            title={t('No drivers yet')}
+                            title={t("No drivers yet")}
                             description={t(
-                                'Choose who drives which vehicle today.',
+                                "Choose who drives which vehicle today.",
                             )}
                             className="m-4 sm:m-6"
                         />
@@ -781,7 +787,7 @@ export default function Dashboard({
                                     />
                                     <p className="text-xs text-muted-foreground tabular-nums">
                                         {t(
-                                            ':delivered of :orders delivered · :collected of :pickups collected',
+                                            ":delivered of :orders delivered · :collected of :pickups collected",
                                             {
                                                 delivered: trip.delivered,
                                                 orders: trip.orders,
@@ -803,7 +809,7 @@ export default function Dashboard({
                             >
                                 <Link href={paymentsIndex()}>
                                     <HandCoins />
-                                    {t('Collect payments')}
+                                    {t("Collect payments")}
                                 </Link>
                             </Button>
                         </div>
@@ -815,5 +821,5 @@ export default function Dashboard({
 }
 
 Dashboard.layout = {
-    breadcrumbs: [{ title: t('Dashboard'), href: dashboard() }],
+    breadcrumbs: [{ title: t("Dashboard"), href: dashboard() }],
 };

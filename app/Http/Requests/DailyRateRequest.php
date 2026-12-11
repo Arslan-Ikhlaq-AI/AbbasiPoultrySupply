@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\PoultryType;
 use App\Enums\Unit;
 use App\Http\Requests\Concerns\ReadsQuantities;
+use App\Models\DailyRate;
 use App\Services\WhatsApp\RateMessageParser;
 use App\Support\Farm;
 use App\Support\PhoneNumber;
@@ -38,7 +39,11 @@ class DailyRateRequest extends FormRequest
         return [
             'vendor_id' => ['required', 'integer', 'exists:vendors,id'],
             'rate_date' => ['required', 'date_format:Y-m-d'],
+            // The day we buy at this rate; left out, it is the day after the rate date.
+            'settlement_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:rate_date'],
             'poultry_type' => ['required', Rule::enum(PoultryType::class)],
+            // The rate being changed, removed if it moves to another settlement day.
+            'replacing_id' => ['nullable', 'integer', 'exists:daily_rates,id'],
             'rate' => ['required', 'numeric', 'min:'.RateMessageParser::MIN_RATE, 'max:'.(RateMessageParser::MAX_RATE * Unit::KG_PER_MAUND)],
             // Broiler may be typed per maund (40 kg); it is stored per kg.
             'rate_unit' => ['nullable', Rule::enum(Unit::class), $this->unitFits()],
@@ -76,6 +81,12 @@ class DailyRateRequest extends FormRequest
         ];
     }
 
+    /** The settlement day asked for, or the day after the rate date. */
+    public function settlementDate(): string
+    {
+        return $this->validated('settlement_date') ?: DailyRate::defaultSettlementDate((string) $this->validated('rate_date'));
+    }
+
     public function poultryType(): PoultryType
     {
         return PoultryType::from((string) $this->validated('poultry_type'));
@@ -94,7 +105,8 @@ class DailyRateRequest extends FormRequest
     {
         return [
             'vendor_id' => __('vendor'),
-            'rate_date' => __('date'),
+            'rate_date' => __('rate date'),
+            'settlement_date' => __('settlement date'),
             'farm_name' => __('farm name'),
             'farm_address' => __('farm address'),
             'farm_phone' => __('farm contact number'),

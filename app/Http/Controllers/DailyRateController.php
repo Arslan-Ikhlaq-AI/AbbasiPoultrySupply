@@ -20,18 +20,24 @@ class DailyRateController extends Controller
 {
     use WorksWithDates;
 
+    /**
+     * One day's vendor rates. ?by=settlement lists the rates that settle on the
+     * day (what the purchase plan and reports use); otherwise the rates given on it.
+     */
     public function index(Request $request): Response
     {
         $date = $this->dateFrom($request);
         $day = Carbon::parse($date);
         $type = PoultryType::tryFrom((string) $request->query('type')) ?? PoultryType::Broiler;
+        $by = $this->view($request);
+        $column = $by === 'settlement' ? 'settlement_date' : 'rate_date';
 
-        $allToday = DailyRate::query()->where('rate_date', $date)->get(['vendor_id', 'poultry_type']);
+        $allToday = DailyRate::query()->where($column, $date)->get(['vendor_id', 'poultry_type', 'is_selected', 'settlement_date']);
 
         // Lowest rate first: that's the vendor to buy from.
         $rates = DailyRate::query()
             ->with('vendor')
-            ->where('rate_date', $date)
+            ->where($column, $date)
             ->where('poultry_type', $type)
             ->orderBy('rate')
             ->orderBy('updated_at')
@@ -41,9 +47,9 @@ class DailyRateController extends Controller
         $previous = DailyRate::query()
             ->whereIn('vendor_id', $rates->pluck('vendor_id'))
             ->where('poultry_type', $type)
-            ->where('rate_date', '<', $date)
-            ->where('rate_date', '>=', $day->copy()->subDays(30)->toDateString())
-            ->orderByDesc('rate_date')
+            ->where($column, '<', $date)
+            ->where($column, '>=', $day->copy()->subDays(30)->toDateString())
+            ->orderByDesc($column)
             ->get()
             ->unique('vendor_id')
             ->keyBy('vendor_id');
@@ -64,8 +70,17 @@ class DailyRateController extends Controller
             ->unique('vendor_id')
             ->keyBy('vendor_id');
 
+        // The day to plan the purchase for: this day when looking by settlement, else
+        // the day the chosen rates settle (normally tomorrow).
+        $planDate = $by === 'settlement'
+            ? $date
+            : ($allToday->where('poultry_type', $type)->firstWhere('is_selected', true)?->settlement_date
+                ?? DailyRate::defaultSettlementDate($date));
+
         return Inertia::render('rates/index', [
             ...$this->dateNav($date),
+            'by' => $by,
+            'planDate' => $planDate,
             'type' => $type->value,
             'typeCounts' => collect(PoultryType::cases())->mapWithKeys(fn (PoultryType $t) => [
                 $t->value => $allToday->where('poultry_type', $t)->count(),
@@ -108,11 +123,16 @@ class DailyRateController extends Controller
             $data['note'] ?? null,
             by: $request->user(),
             farm: $request->farm(),
+            settlementDate: $request->settlementDate(),
+            replacing: $request->filled('replacing_id') ? DailyRate::find($request->integer('replacing_id')) : null,
         );
 
-        $this->toast(__('Rate saved for :name.', ['name' => $rate->vendor->name]));
+        $this->toast(__('Rate saved for :name (settles :date).', [
+            'name' => $rate->vendor->name,
+            'date' => Carbon::parse($rate->settlement_date)->format('D j M'),
+        ]));
 
-        return to_route('rates.index', $this->query($rate));
+        return to_route('rates.index', $this->query($rate, $this->view($request)));
     }
 
     /** Tick or untick "buy from this vendor today". */
@@ -122,27 +142,36 @@ class DailyRateController extends Controller
 
         $this->toast($rate->is_selected ? __(':name chosen for today.', ['name' => $rate->vendor->name]) : __(':name removed from today\'s choice.', ['name' => $rate->vendor->name]));
 
-        return to_route('rates.index', $this->query($rate));
+        return back();
     }
 
     public function destroy(DailyRate $rate): RedirectResponse
     {
-        $query = $this->query($rate);
         $rate->delete();
 
         $this->toast(__('Rate removed.'));
 
-        return to_route('rates.index', $query);
+        return back();
+    }
+
+    /** "given" (by the day the vendor gave the rate) or "settlement" (by the day we buy at it). */
+    private function view(Request $request): string
+    {
+        return in_array($request->input('by'), ['settlement'], true) ? 'settlement' : 'given';
     }
 
     /**
+     * The rates page that shows $rate, in the view the person was using.
+     *
      * @return array<string, string>
      */
-    private function query(DailyRate $rate): array
+    private function query(DailyRate $rate, string $by = 'given'): array
     {
-        return $rate->poultry_type === PoultryType::Broiler
-            ? ['date' => $rate->rate_date]
-            : ['date' => $rate->rate_date, 'type' => $rate->poultry_type->value];
+        return array_filter([
+            'date' => $by === 'settlement' ? $rate->settlement_date : $rate->rate_date,
+            'type' => $rate->poultry_type === PoultryType::Broiler ? null : $rate->poultry_type->value,
+            'by' => $by === 'settlement' ? 'settlement' : null,
+        ]);
     }
 
     /**

@@ -1,10 +1,11 @@
-import { Link, router } from '@inertiajs/react';
-import type { LucideIcon } from 'lucide-react';
+import { Link, router } from "@inertiajs/react";
+import type { LucideIcon } from "lucide-react";
 import {
     ArrowDown,
     ArrowRight,
     ArrowUp,
     BadgeCheck,
+    CalendarCheck,
     CheckCircle2,
     Check,
     ClipboardList,
@@ -23,35 +24,36 @@ import {
     Trash2,
     TrendingDown,
     TrendingUp,
-} from 'lucide-react';
-import type { ReactNode } from 'react';
-import { useState } from 'react';
-import DailyRateController from '@/actions/App/Http/Controllers/DailyRateController';
+} from "lucide-react";
+import type { ReactNode } from "react";
+import { useState } from "react";
+import DailyRateController from "@/actions/App/Http/Controllers/DailyRateController";
 import {
     DateStepper,
     FormDialog,
     Page,
     Pill,
     PostButton,
-} from '@/components/app';
+} from "@/components/app";
 import {
     ContactButtons,
     RATE_MESSAGE,
     RATE_MESSAGE_LINES,
     RATE_TEMPLATES,
-} from '@/components/purchasing/contact-buttons';
-import type { RateFormValues } from '@/components/purchasing/rate-form-dialog';
-import { RateFormDialog } from '@/components/purchasing/rate-form-dialog';
-import { VendorKindPill } from '@/components/purchasing/vendor-kind';
-import { Button } from '@/components/ui/button';
-import { useClipboard } from '@/hooks/use-clipboard';
+} from "@/components/purchasing/contact-buttons";
+import type { RateFormValues } from "@/components/purchasing/rate-form-dialog";
+import { RateFormDialog } from "@/components/purchasing/rate-form-dialog";
+import { VendorKindPill } from "@/components/purchasing/vendor-kind";
+import { Button } from "@/components/ui/button";
+import { useClipboard } from "@/hooks/use-clipboard";
 import {
+    addDays,
     formatDayShort,
     formatNumber,
     formatRate,
     formatTime,
-} from '@/lib/format';
-import { t } from '@/lib/i18n';
+} from "@/lib/format";
+import { t } from "@/lib/i18n";
 import {
     PER_UNIT_LABEL,
     POULTRY,
@@ -59,18 +61,24 @@ import {
     quoteSuffix,
     rateSuffix,
     toQuote,
-} from '@/lib/poultry';
-import type { PoultryType } from '@/lib/poultry';
-import { cn } from '@/lib/utils';
-import { index as purchasePlanIndex } from '@/routes/purchase-plan';
-import { index as ratesIndex } from '@/routes/rates';
-import { index as vendorsIndex } from '@/routes/vendors';
-import type { DateNavProps, Farm, Rate, VendorMini } from '@/types/app';
-import type { RatesSummary, VendorOption } from '@/types/purchasing';
+} from "@/lib/poultry";
+import type { PoultryType } from "@/lib/poultry";
+import { cn } from "@/lib/utils";
+import { index as purchasePlanIndex } from "@/routes/purchase-plan";
+import { index as ratesIndex } from "@/routes/rates";
+import { index as vendorsIndex } from "@/routes/vendors";
+import type { DateNavProps, Farm, Rate, VendorMini } from "@/types/app";
+import type { RatesSummary, VendorOption } from "@/types/purchasing";
 
 type RateRow = Rate & { previous_rate: number | null };
 
+/** List rates by the day they were given, or by the day they settle (we buy at them). */
+type View = "given" | "settlement";
+
 type Props = DateNavProps & {
+    by: View;
+    /** The day to plan the purchase for: when the chosen rates settle. */
+    planDate: string;
     type: PoultryType;
     /** Rates received today, per poultry type. */
     typeCounts: Record<PoultryType, number>;
@@ -83,11 +91,82 @@ type Props = DateNavProps & {
 /** What each type's rate is quoted per, under its name in the tabs. */
 const PER = PER_UNIT_LABEL;
 
-/** Broiler is the default type, so its URL stays short. */
-function ratesUrl(date: string, type: PoultryType): string {
+/** Broiler and "given on" are the defaults, so the URL stays short. */
+function ratesUrl(date: string, type: PoultryType, by: View): string {
     return ratesIndex.url({
-        query: type === 'broiler' ? { date } : { date, type },
+        query: {
+            date,
+            ...(type === "broiler" ? {} : { type }),
+            ...(by === "settlement" ? { by } : {}),
+        },
     });
+}
+
+/** "Given on" / "Settles on": which date the page lists rates by. */
+function ViewSwitch({
+    value,
+    onChange,
+}: {
+    value: View;
+    onChange: (view: View) => void;
+}) {
+    const options: { value: View; label: string }[] = [
+        { value: "given", label: t("Given on") },
+        { value: "settlement", label: t("Settles on") },
+    ];
+
+    return (
+        <div
+            role="radiogroup"
+            aria-label={t("List rates by")}
+            className="inline-grid grid-cols-2 gap-1 rounded-xl border bg-muted/60 p-1"
+        >
+            {options.map((option) => (
+                <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={option.value === value}
+                    onClick={() => onChange(option.value)}
+                    className={cn(
+                        "h-9 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-all focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+                        option.value === value
+                            ? "bg-card text-foreground shadow-sm ring-1 ring-border"
+                            : "text-muted-foreground hover:text-foreground",
+                    )}
+                >
+                    {option.label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+/** The other date of a rate: when it settles (or, looking by settlement, when it was given). */
+function DatePill({ rate, by }: { rate: Rate; by: View }) {
+    const sameDay = rate.date === rate.settlement_date;
+
+    return (
+        <span
+            className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap",
+                sameDay
+                    ? "bg-status-warning/12 text-status-warning-text"
+                    : "bg-brand-blue/10 text-brand-blue dark:text-blue-300",
+            )}
+            title={t("Given on :given · settles on :settles", {
+                given: formatDayShort(rate.date),
+                settles: formatDayShort(rate.settlement_date),
+            })}
+        >
+            <CalendarCheck className="size-3" aria-hidden="true" />
+            {by === "settlement"
+                ? t("Given :date", { date: formatDayShort(rate.date) })
+                : t("Settles :date", {
+                      date: formatDayShort(rate.settlement_date),
+                  })}
+        </span>
+    );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -107,10 +186,10 @@ function Count({
     return (
         <span
             className={cn(
-                'min-w-5 shrink-0 rounded-full px-1.5 py-0.5 text-center text-[11px] leading-none font-bold tabular-nums',
+                "min-w-5 shrink-0 rounded-full px-1.5 py-0.5 text-center text-[11px] leading-none font-bold tabular-nums",
                 selected
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-card text-muted-foreground',
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-card text-muted-foreground",
                 className,
             )}
         >
@@ -132,7 +211,7 @@ function TypeTabs({
     return (
         <div
             role="radiogroup"
-            aria-label={t('Poultry type')}
+            aria-label={t("Poultry type")}
             className="grid grid-cols-3 gap-1 rounded-2xl border bg-muted/60 p-1 xl:inline-grid xl:min-w-[34rem]"
         >
             {POULTRY_TYPES.map((info) => {
@@ -147,16 +226,16 @@ function TypeTabs({
                         aria-checked={selected}
                         onClick={() => onChange(info.value)}
                         className={cn(
-                            'flex min-h-14 min-w-0 items-center gap-2.5 rounded-xl px-2 py-2 text-start transition-all focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:px-3.5',
+                            "flex min-h-14 min-w-0 items-center gap-2.5 rounded-xl px-2 py-2 text-start transition-all focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none sm:px-3.5",
                             selected
-                                ? 'bg-card text-foreground shadow-sm ring-1 ring-border'
-                                : 'text-muted-foreground hover:bg-card/60 hover:text-foreground',
+                                ? "bg-card text-foreground shadow-sm ring-1 ring-border"
+                                : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
                         )}
                     >
                         <span
                             className={cn(
-                                'hidden size-9 shrink-0 items-center justify-center rounded-lg transition-colors sm:flex',
-                                selected ? info.chip : 'bg-card/70',
+                                "hidden size-9 shrink-0 items-center justify-center rounded-lg transition-colors sm:flex",
+                                selected ? info.chip : "bg-card/70",
                             )}
                         >
                             <Icon className="size-[18px]" aria-hidden="true" />
@@ -207,12 +286,12 @@ function Stat({
     value: string;
     suffix?: string;
     footnote: string;
-    tone?: 'good';
+    tone?: "good";
     children?: ReactNode;
 }) {
     return (
         <div className="relative flex min-w-0 flex-col bg-card px-4 py-4 sm:px-5 sm:py-5">
-            {tone === 'good' && (
+            {tone === "good" && (
                 <span
                     aria-hidden="true"
                     className="absolute inset-x-0 top-0 h-0.5 bg-status-good"
@@ -221,8 +300,8 @@ function Stat({
             <p className="flex items-start gap-2 text-xs leading-snug font-semibold text-muted-foreground">
                 <Icon
                     className={cn(
-                        'size-4 shrink-0',
-                        tone === 'good' && 'text-status-good-text',
+                        "size-4 shrink-0",
+                        tone === "good" && "text-status-good-text",
                     )}
                     aria-hidden="true"
                 />
@@ -230,12 +309,12 @@ function Stat({
             </p>
             <p
                 className={cn(
-                    'mt-2 flex flex-wrap items-baseline gap-x-1 text-xl font-bold tracking-tight tabular-nums sm:text-2xl',
-                    tone === 'good' && value !== '—' && 'text-status-good-text',
+                    "mt-2 flex flex-wrap items-baseline gap-x-1 text-xl font-bold tracking-tight tabular-nums sm:text-2xl",
+                    tone === "good" && value !== "—" && "text-status-good-text",
                 )}
             >
                 {value}
-                {suffix && value !== '—' && (
+                {suffix && value !== "—" && (
                     <span className="text-xs font-semibold tracking-normal text-muted-foreground sm:text-sm">
                         {suffix}
                     </span>
@@ -267,17 +346,17 @@ function Change({
     suffix: string;
 }) {
     const base =
-        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap tabular-nums';
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap tabular-nums";
 
     if (previous === null) {
         return (
             <span
                 className={cn(
                     base,
-                    'bg-brand-blue/10 text-brand-blue dark:text-blue-300',
+                    "bg-brand-blue/10 text-brand-blue dark:text-blue-300",
                 )}
             >
-                {t('New')}
+                {t("New")}
             </span>
         );
     }
@@ -286,9 +365,9 @@ function Change({
 
     if (diff === 0) {
         return (
-            <span className={cn(base, 'bg-muted text-muted-foreground')}>
+            <span className={cn(base, "bg-muted text-muted-foreground")}>
                 <Minus className="size-3" aria-hidden="true" />
-                {t('Same as before')}
+                {t("Same as before")}
             </span>
         );
     }
@@ -301,32 +380,32 @@ function Change({
             className={cn(
                 base,
                 cheaper
-                    ? 'bg-status-good/12 text-status-good-text'
-                    : 'bg-status-critical/10 text-status-critical-text',
+                    ? "bg-status-good/12 text-status-good-text"
+                    : "bg-status-critical/10 text-status-critical-text",
             )}
-            title={t('Before: :previous:suffix', {
+            title={t("Before: :previous:suffix", {
                 previous: formatRate(previous),
                 suffix,
             })}
         >
             <Icon className="size-3" aria-hidden="true" />
             {cheaper
-                ? t(':rate less', { rate: formatRate(Math.abs(diff)) })
-                : t(':rate more', { rate: formatRate(Math.abs(diff)) })}
+                ? t(":rate less", { rate: formatRate(Math.abs(diff)) })
+                : t(":rate more", { rate: formatRate(Math.abs(diff)) })}
         </span>
     );
 }
 
-function SourceBadge({ source }: { source: Rate['source'] }) {
-    return source === 'whatsapp' ? (
+function SourceBadge({ source }: { source: Rate["source"] }) {
+    return source === "whatsapp" ? (
         <span className="inline-flex items-center gap-1 font-semibold text-[#128c4b] dark:text-[#3ddc84]">
             <MessageCircle className="size-3.5" aria-hidden="true" />
-            {t('WhatsApp')}
+            {t("WhatsApp")}
         </span>
     ) : (
         <span className="inline-flex items-center gap-1">
             <PhoneCall className="size-3.5" aria-hidden="true" />
-            {t('Typed in')}
+            {t("Typed in")}
         </span>
     );
 }
@@ -339,7 +418,7 @@ function FarmLine({ farm }: { farm: Farm }) {
                 className="size-3.5 shrink-0 text-brand-orange"
                 aria-hidden="true"
             />
-            <span className="sr-only">{t('Farm to collect from')}:</span>
+            <span className="sr-only">{t("Farm to collect from")}:</span>
             {farm.name && (
                 <span className="font-semibold text-foreground">
                     {farm.name}
@@ -357,7 +436,7 @@ function FarmLine({ farm }: { farm: Farm }) {
                 <>
                     {(farm.name || farm.address) && <Dot />}
                     <a
-                        href={`tel:${/^\d+$/.test(farm.phone) ? '+' : ''}${farm.phone}`}
+                        href={`tel:${/^\d+$/.test(farm.phone) ? "+" : ""}${farm.phone}`}
                         className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                     >
                         <Phone className="size-3" aria-hidden="true" />
@@ -382,16 +461,18 @@ function Dot() {
 
 /** The rows switch from stacked to one line when the card is wide enough. */
 const ROW_GRID =
-    'grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 @3xl:grid-cols-[2rem_minmax(0,1fr)_10rem_14rem] @3xl:gap-x-5';
+    "grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 @3xl:grid-cols-[2rem_minmax(0,1fr)_10rem_14rem] @3xl:gap-x-5";
 
 function RateItem({
     rate,
+    by,
     rank,
     isLowest,
     onEdit,
     onDelete,
 }: {
     rate: RateRow;
+    by: View;
     rank: number;
     isLowest: boolean;
     onEdit: () => void;
@@ -407,10 +488,10 @@ function RateItem({
         <li
             className={cn(
                 ROW_GRID,
-                'relative items-start gap-y-3 px-4 py-4 transition-colors sm:px-6 @3xl:items-center',
+                "relative items-start gap-y-3 px-4 py-4 transition-colors sm:px-6 @3xl:items-center",
                 rate.is_selected
-                    ? 'bg-status-good/[0.05]'
-                    : 'hover:bg-muted/30',
+                    ? "bg-status-good/[0.05]"
+                    : "hover:bg-muted/30",
             )}
         >
             {rate.is_selected && (
@@ -422,12 +503,12 @@ function RateItem({
 
             <span
                 className={cn(
-                    'flex size-8 items-center justify-center rounded-full text-xs font-bold tabular-nums',
+                    "flex size-8 items-center justify-center rounded-full text-xs font-bold tabular-nums",
                     isLowest
-                        ? 'bg-status-good text-white'
-                        : 'bg-muted text-muted-foreground',
+                        ? "bg-status-good text-white"
+                        : "bg-muted text-muted-foreground",
                 )}
-                aria-label={t('Number :i', { i: rank })}
+                aria-label={t("Number :i", { i: rank })}
             >
                 {rank}
             </span>
@@ -443,10 +524,11 @@ function RateItem({
                     </span>
                     {isLowest && (
                         <Pill tone="good" icon={BadgeCheck}>
-                            {t('Lowest')}
+                            {t("Lowest")}
                         </Pill>
                     )}
                     <VendorKindPill kind={rate.vendor.kind} brokerOnly />
+                    <DatePill rate={rate} by={by} />
                 </div>
                 <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     <bdi dir="ltr" className="tabular-nums">
@@ -456,7 +538,7 @@ function RateItem({
                         <>
                             <Dot />
                             <span className="tabular-nums">
-                                {t(':quantity birds', {
+                                {t(":quantity birds", {
                                     quantity: formatNumber(rate.quantity),
                                 })}
                             </span>
@@ -508,11 +590,11 @@ function RateItem({
                     data={{ selected: !rate.is_selected }}
                     variant="outline"
                     aria-pressed={rate.is_selected}
-                    title={t('Buy from this vendor')}
+                    title={t("Buy from this vendor")}
                     className={cn(
-                        'h-10 flex-1 rounded-xl px-3.5 font-semibold @3xl:w-32 @3xl:flex-none',
+                        "h-10 flex-1 rounded-xl px-3.5 font-semibold @3xl:w-32 @3xl:flex-none",
                         rate.is_selected &&
-                            'border-status-good/40 bg-status-good/10 text-status-good-text hover:bg-status-good/15 hover:text-status-good-text',
+                            "border-status-good/40 bg-status-good/10 text-status-good-text hover:bg-status-good/15 hover:text-status-good-text",
                     )}
                 >
                     {/* The long words while the row is stacked, short ones on one line. */}
@@ -520,20 +602,20 @@ function RateItem({
                         <>
                             <CheckCircle2 />
                             <span className="@3xl:hidden">
-                                {t('Chosen for today')}
+                                {t("Chosen for today")}
                             </span>
                             <span className="hidden @3xl:inline">
-                                {t('Chosen')}
+                                {t("Chosen")}
                             </span>
                         </>
                     ) : (
                         <>
                             <ShoppingCart />
                             <span className="@3xl:hidden">
-                                {t('Buy from this vendor')}
+                                {t("Buy from this vendor")}
                             </span>
                             <span className="hidden @3xl:inline">
-                                {t('Choose')}
+                                {t("Choose")}
                             </span>
                         </>
                     )}
@@ -543,10 +625,10 @@ function RateItem({
                     size="icon"
                     className="size-10 rounded-xl text-muted-foreground hover:text-foreground"
                     onClick={onEdit}
-                    aria-label={t('Change rate for :name', {
+                    aria-label={t("Change rate for :name", {
                         name: rate.vendor.name,
                     })}
-                    title={t('Change rate for :name', {
+                    title={t("Change rate for :name", {
                         name: rate.vendor.name,
                     })}
                 >
@@ -557,10 +639,10 @@ function RateItem({
                     size="icon"
                     className="size-10 rounded-xl text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     onClick={onDelete}
-                    aria-label={t('Remove rate for :name', {
+                    aria-label={t("Remove rate for :name", {
                         name: rate.vendor.name,
                     })}
-                    title={t('Remove rate for :name', {
+                    title={t("Remove rate for :name", {
                         name: rate.vendor.name,
                     })}
                 >
@@ -588,11 +670,11 @@ function WhatsAppCard() {
                 </span>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-sm font-bold">
-                        {t('Vendors can send the rate on WhatsApp')}
+                        {t("Vendors can send the rate on WhatsApp")}
                     </h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                         {t(
-                            'Messages like these are saved as rates by themselves.',
+                            "Messages like these are saved as rates by themselves.",
                         )}
                     </p>
                 </div>
@@ -601,14 +683,14 @@ function WhatsAppCard() {
                     size="sm"
                     onClick={() => copy(RATE_MESSAGE)}
                     className={cn(
-                        'h-8 shrink-0 rounded-lg px-2 text-xs font-semibold',
+                        "h-8 shrink-0 rounded-lg px-2 text-xs font-semibold",
                         isCopied
-                            ? 'text-status-good-text'
-                            : 'text-muted-foreground',
+                            ? "text-status-good-text"
+                            : "text-muted-foreground",
                     )}
                 >
                     {isCopied ? <Check /> : <Copy />}
-                    {isCopied ? t('Copied') : t('Copy')}
+                    {isCopied ? t("Copied") : t("Copy")}
                 </Button>
             </div>
 
@@ -635,7 +717,7 @@ function WhatsAppCard() {
             </ol>
 
             <p className="mt-3 text-xs text-muted-foreground">
-                {t('First line for the other types:')}
+                {t("First line for the other types:")}
             </p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {RATE_TEMPLATES.slice(1).map((template) => (
@@ -665,20 +747,20 @@ function StillToCall({
             <header className="flex items-start justify-between gap-3 px-5 py-4">
                 <div className="min-w-0">
                     <h2 className="text-base font-bold">
-                        {t('Still to call')}
+                        {t("Still to call")}
                     </h2>
                     <p className="mt-0.5 text-xs text-muted-foreground">
                         {pending.length
                             ? pending.length === 1
                                 ? t(
-                                      ':count vendor has not sent any rate for this day.',
+                                      ":count vendor has not sent any rate for this day.",
                                       { count: pending.length },
                                   )
                                 : t(
-                                      ':count vendors have not sent any rate for this day.',
+                                      ":count vendors have not sent any rate for this day.",
                                       { count: pending.length },
                                   )
-                            : t('Nobody left to call for this day.')}
+                            : t("Nobody left to call for this day.")}
                     </p>
                 </div>
                 {pending.length > 0 && (
@@ -694,10 +776,10 @@ function StillToCall({
                         <Store className="size-5" aria-hidden="true" />
                     </span>
                     <p className="mt-3 text-sm font-bold">
-                        {t('No vendors yet')}
+                        {t("No vendors yet")}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
-                        {t('Add the farms and brokers you buy from.')}
+                        {t("Add the farms and brokers you buy from.")}
                     </p>
                     <Button
                         asChild
@@ -705,7 +787,7 @@ function StillToCall({
                     >
                         <Link href={vendorsIndex()}>
                             <Plus />
-                            {t('Add vendors')}
+                            {t("Add vendors")}
                         </Link>
                     </Button>
                 </div>
@@ -715,7 +797,7 @@ function StillToCall({
                         className="size-5 shrink-0"
                         aria-hidden="true"
                     />
-                    {t('Every vendor has sent a rate for this day.')}
+                    {t("Every vendor has sent a rate for this day.")}
                 </div>
             ) : (
                 <ul className="divide-y border-t">
@@ -754,10 +836,10 @@ function StillToCall({
                                 size="icon"
                                 className="size-10 shrink-0 rounded-xl bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
                                 onClick={() => onEnterRate(vendor)}
-                                aria-label={t('Enter rate for :name', {
+                                aria-label={t("Enter rate for :name", {
                                     name: vendor.name,
                                 })}
-                                title={t('Enter rate for :name', {
+                                title={t("Enter rate for :name", {
                                     name: vendor.name,
                                 })}
                             >
@@ -782,9 +864,12 @@ export default function Rates({
     pending,
     vendors,
     summary,
+    by,
+    planDate,
     ...nav
 }: Props) {
     const { date, today } = nav;
+    const bySettlement = by === "settlement";
     const [dialog, setDialog] = useState<{
         open: boolean;
         initial: RateFormValues;
@@ -794,7 +879,6 @@ export default function Rates({
     const info = POULTRY[type];
     const TypeIcon = info.icon;
     const suffix = quoteSuffix(type);
-    const isToday = date === today;
     const lowestVendors = rates
         .filter((r) => r.rate === summary.lowest)
         .map((r) => r.vendor.name);
@@ -802,7 +886,7 @@ export default function Rates({
 
     /** A summary rate (per kg / per piece) the way vendors quote it. */
     const quoted = (value: number | null) =>
-        value === null ? '—' : formatRate(toQuote(type, value));
+        value === null ? "—" : formatRate(toQuote(type, value));
 
     const openNew = (initial: RateFormValues = {}) =>
         setDialog({ open: true, initial });
@@ -811,6 +895,9 @@ export default function Rates({
         setDialog({
             open: true,
             initial: {
+                id: rate.id,
+                rate_date: rate.date,
+                settlement_date: rate.settlement_date,
                 vendor_id: rate.vendor.id,
                 vendor_name: rate.vendor.name,
                 poultry_type: rate.poultry_type,
@@ -826,10 +913,10 @@ export default function Rates({
 
     return (
         <Page
-            eyebrow={t('Buy')}
-            title={t('Vendor rates')}
+            eyebrow={t("Buy")}
+            title={t("Vendor rates")}
             description={t(
-                "Today's rates from your vendors. The lowest rate is on top. Tick the vendors you will buy from.",
+                "Today's rates from your vendors. The lowest rate is on top. Tick the vendors you will buy from. A rate given today settles tomorrow: that day's purchase plan and reports use it.",
             )}
             actions={
                 <Button
@@ -837,7 +924,7 @@ export default function Rates({
                     className="h-11 rounded-xl px-5 font-semibold shadow-sm"
                 >
                     <Plus />
-                    {t('Enter rate')}
+                    {t("Enter rate")}
                 </Button>
             }
         >
@@ -848,80 +935,102 @@ export default function Rates({
                     counts={typeCounts}
                     onChange={(next) =>
                         router.get(
-                            ratesUrl(date, next),
+                            ratesUrl(date, next, by),
                             {},
                             { preserveScroll: true },
                         )
                     }
                 />
-                <DateStepper
-                    {...nav}
-                    href={(d) => ratesUrl(d, type)}
-                    allowFuture={false}
-                    className="sm:self-start xl:self-auto"
-                />
+                <div className="flex flex-wrap items-center gap-2 sm:self-start xl:self-auto">
+                    <ViewSwitch
+                        value={by}
+                        onChange={(next) =>
+                            router.get(
+                                // Same rates either way: given today = settles tomorrow.
+                                ratesUrl(
+                                    next === by
+                                        ? date
+                                        : addDays(
+                                              date,
+                                              next === "settlement" ? 1 : -1,
+                                          ),
+                                    type,
+                                    next,
+                                ),
+                                {},
+                                { preserveScroll: true },
+                            )
+                        }
+                    />
+                    <DateStepper
+                        {...nav}
+                        href={(d) => ratesUrl(d, type, by)}
+                        // Rates for tomorrow's settlement come in today.
+                        allowFuture={bySettlement}
+                    />
+                </div>
             </div>
 
             {/* Summary */}
             <section
-                aria-label={t('Summary')}
+                aria-label={t("Summary")}
                 className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-border shadow-card xl:grid-cols-4"
             >
                 <Stat
                     tone="good"
                     icon={TrendingDown}
-                    label={t('Lowest :label rate', {
+                    label={t("Lowest :label rate", {
                         label: info.label.toLowerCase(),
                     })}
                     value={quoted(summary.lowest)}
                     suffix={suffix}
                     footnote={
                         lowestVendors.length
-                            ? lowestVendors.join(', ')
-                            : t('No rates yet')
+                            ? lowestVendors.join(", ")
+                            : t("No rates yet")
                     }
                 />
                 <Stat
                     icon={Scale}
-                    label={t('Average rate')}
+                    label={t("Average rate")}
                     value={quoted(summary.average)}
                     suffix={suffix}
                     footnote={
                         summary.reported === 1
-                            ? t('From :reported vendor', {
+                            ? t("From :reported vendor", {
                                   reported: summary.reported,
                               })
-                            : t('From :reported vendors', {
+                            : t("From :reported vendors", {
                                   reported: summary.reported,
                               })
                     }
                 />
                 <Stat
                     icon={TrendingUp}
-                    label={t('Highest rate')}
+                    label={t("Highest rate")}
                     value={quoted(summary.highest)}
                     suffix={suffix}
-                    footnote={highest?.vendor.name ?? t('No rates yet')}
+                    footnote={highest?.vendor.name ?? t("No rates yet")}
                 />
                 <Stat
                     icon={ShoppingCart}
-                    label={t('Chosen to buy from')}
-                    value={t(':selected of :total', {
+                    label={t("Chosen to buy from")}
+                    value={t(":selected of :total", {
                         selected: summary.selected,
                         total: summary.reported,
                     })}
                     footnote={
                         pending.length
                             ? pending.length === 1
-                                ? t(':count vendor still to call', {
+                                ? t(":count vendor still to call", {
                                       count: pending.length,
                                   })
-                                : t(':count vendors still to call', {
+                                : t(":count vendors still to call", {
                                       count: pending.length,
                                   })
                             : summary.active_vendors
-                              ? t('Every vendor has sent a rate')
-                              : t('Add vendors to get started')
+                              ? t("Every vendor has sent a rate")
+                              : t("Add vendors to get started")
                     }
                 >
                     <div
@@ -945,28 +1054,34 @@ export default function Rates({
                     <div className="min-w-0 flex-1 basis-48">
                         <p className="text-sm font-bold">
                             {summary.selected === 1
-                                ? t(':selected :label vendor chosen', {
+                                ? t(":selected :label vendor chosen", {
                                       selected: summary.selected,
                                       label: info.label.toLowerCase(),
                                   })
-                                : t(':selected :label vendors chosen', {
+                                : t(":selected :label vendors chosen", {
                                       selected: summary.selected,
                                       label: info.label.toLowerCase(),
                                   })}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                            {t('Next: say how much to buy from each one.')}
+                            {t("Next: say how much to buy from each one.")}
                         </p>
                     </div>
                     <Button
                         asChild
                         className="h-10 w-full rounded-xl px-4 font-semibold sm:w-auto"
                     >
-                        <Link href={purchasePlanIndex.url({ query: { date } })}>
+                        <Link
+                            href={purchasePlanIndex.url({
+                                query: { date: planDate },
+                            })}
+                        >
                             <ClipboardList />
-                            {isToday
+                            {planDate === today
                                 ? t("Plan today's purchase")
-                                : t("Plan this day's purchase")}
+                                : t("Plan purchase for :date", {
+                                      date: formatDayShort(planDate),
+                                  })}
                             <ArrowRight />
                         </Link>
                     </Button>
@@ -980,7 +1095,7 @@ export default function Rates({
                         <div className="flex min-w-0 items-center gap-3">
                             <span
                                 className={cn(
-                                    'flex size-10 shrink-0 items-center justify-center rounded-xl',
+                                    "flex size-10 shrink-0 items-center justify-center rounded-xl",
                                     info.chip,
                                 )}
                             >
@@ -991,20 +1106,29 @@ export default function Rates({
                             </span>
                             <div className="min-w-0">
                                 <h2 className="truncate text-base font-bold">
-                                    {t(':label rates for :date', {
-                                        label: info.label,
-                                        date: formatDayShort(date),
-                                    })}
+                                    {bySettlement
+                                        ? t(":label rates settling :date", {
+                                              label: info.label,
+                                              date: formatDayShort(date),
+                                          })
+                                        : t(":label rates given :date", {
+                                              label: info.label,
+                                              date: formatDayShort(date),
+                                          })}
                                 </h2>
                                 <p className="mt-0.5 text-xs text-muted-foreground">
-                                    {t(
-                                        'Lowest first, so the best vendor to buy from is on top.',
-                                    )}
+                                    {bySettlement
+                                        ? t(
+                                              "Lowest first. These rates are used in the purchase plan and reports of this day.",
+                                          )
+                                        : t(
+                                              "Lowest first, so the best vendor to buy from is on top.",
+                                          )}
                                 </p>
                             </div>
                         </div>
                         <span className="rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                            {t('Rates in Rs :per', {
+                            {t("Rates in Rs :per", {
                                 per: PER[info.rateUnit],
                             })}
                         </span>
@@ -1019,13 +1143,13 @@ export default function Rates({
                                 />
                             </span>
                             <p className="mt-4 text-base font-bold">
-                                {t('No :label rates for this day yet', {
+                                {t("No :label rates for this day yet", {
                                     label: info.label.toLowerCase(),
                                 })}
                             </p>
                             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
                                 {t(
-                                    'Call your vendors and press “Enter rate”, or let them send it on WhatsApp.',
+                                    "Call your vendors and press “Enter rate”, or let them send it on WhatsApp.",
                                 )}
                             </p>
                             <Button
@@ -1033,7 +1157,7 @@ export default function Rates({
                                 className="mt-5 h-11 rounded-xl px-5 font-semibold"
                             >
                                 <Plus />
-                                {t('Enter rate')}
+                                {t("Enter rate")}
                             </Button>
                         </div>
                     ) : (
@@ -1042,19 +1166,20 @@ export default function Rates({
                                 aria-hidden="true"
                                 className={cn(
                                     ROW_GRID,
-                                    'hidden border-y bg-muted/40 px-6 py-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase @3xl:grid',
+                                    "hidden border-y bg-muted/40 px-6 py-2.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase @3xl:grid",
                                 )}
                             >
                                 <span>#</span>
-                                <span>{t('Vendor')}</span>
-                                <span className="text-end">{t('Rate')}</span>
-                                <span className="text-end">{t('Action')}</span>
+                                <span>{t("Vendor")}</span>
+                                <span className="text-end">{t("Rate")}</span>
+                                <span className="text-end">{t("Action")}</span>
                             </div>
                             <ol className="divide-y border-t @3xl:border-t-0">
                                 {rates.map((rate, i) => (
                                     <RateItem
                                         key={rate.id}
                                         rate={rate}
+                                        by={by}
                                         rank={i + 1}
                                         isLowest={rate.rate === summary.lowest}
                                         onEdit={() => openEdit(rate)}
@@ -1085,7 +1210,11 @@ export default function Rates({
                 open={dialog.open}
                 onOpenChange={(open) => setDialog((d) => ({ ...d, open }))}
                 vendors={vendors}
-                date={date}
+                // A new rate is given today and settles tomorrow; looking by
+                // settlement, it settles on this day and was given the day before.
+                date={bySettlement ? addDays(date, -1) : date}
+                settlementDate={bySettlement ? date : addDays(date, 1)}
+                view={by}
                 type={type}
                 initial={dialog.initial}
             />
@@ -1093,11 +1222,11 @@ export default function Rates({
             <FormDialog
                 open={deleting !== null}
                 onOpenChange={(open) => !open && setDeleting(null)}
-                title={t('Remove this rate?')}
+                title={t("Remove this rate?")}
                 description={
                     deleting
                         ? t(
-                              ":name's :label rate of :rate:suffix for :date will be removed.",
+                              ":name's :label rate of :rate:suffix settling :date will be removed.",
                               {
                                   name: deleting.vendor.name,
                                   label: info.label.toLowerCase(),
@@ -1105,17 +1234,19 @@ export default function Rates({
                                       toQuote(type, deleting.rate),
                                   ),
                                   suffix,
-                                  date: formatDayShort(date),
+                                  date: formatDayShort(
+                                      deleting.settlement_date,
+                                  ),
                               },
                           )
-                        : ''
+                        : ""
                 }
                 action={
                     deleting
                         ? DailyRateController.destroy.form(deleting.id)
                         : null
                 }
-                submitLabel={t('Remove')}
+                submitLabel={t("Remove")}
                 destructive
             />
         </Page>
@@ -1123,5 +1254,5 @@ export default function Rates({
 }
 
 Rates.layout = {
-    breadcrumbs: [{ title: t('Vendor rates'), href: ratesIndex() }],
+    breadcrumbs: [{ title: t("Vendor rates"), href: ratesIndex() }],
 };

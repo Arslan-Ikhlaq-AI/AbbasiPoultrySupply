@@ -18,6 +18,8 @@ class DailyRateFactory extends Factory
         return [
             'vendor_id' => Vendor::factory(),
             'rate_date' => today()->toDateString(),
+            // Tests buy on the day they set the rate; the app itself defaults to the next day.
+            'settlement_date' => fn (array $attributes) => $attributes['rate_date'],
             'poultry_type' => PoultryType::Broiler,
             'rate' => fake()->numberBetween(480, 560),
             'quantity' => fake()->optional()->numberBetween(300, 3000),
