@@ -2264,5 +2264,10 @@
     "Munshi app": "منشی ایپ",
     "They can log in to the app with it too.": "وہ اس سے ایپ میں بھی لاگ اِن کر سکتے ہیں۔",
     "Can use the mobile app": "موبائل ایپ استعمال کر سکتا ہے",
-    "They log in to the Abbasi app with their email or phone and this password, and see the Collection screen: yesterday's deliveries, unpaid orders and everyone who owes. Untick to stop it; they are signed out of the app.": "وہ اپنی ای میل یا فون اور اس پاس ورڈ سے عباسی ایپ میں لاگ اِن کرتے ہیں اور وصولی کی اسکرین دیکھتے ہیں: کل کی ڈیلیوریاں، بقایا آرڈر اور ہر وہ گاہک جس پر رقم واجب ہے۔ روکنے کے لیے نشان ہٹا دیں؛ وہ ایپ سے سائن آؤٹ ہو جائیں گے۔"
+    "They log in to the Abbasi app with their email or phone and this password, and see the Collection screen: yesterday's deliveries, unpaid orders and everyone who owes. Untick to stop it; they are signed out of the app.": "وہ اپنی ای میل یا فون اور اس پاس ورڈ سے عباسی ایپ میں لاگ اِن کرتے ہیں اور وصولی کی اسکرین دیکھتے ہیں: کل کی ڈیلیوریاں، بقایا آرڈر اور ہر وہ گاہک جس پر رقم واجب ہے۔ روکنے کے لیے نشان ہٹا دیں؛ وہ ایپ سے سائن آؤٹ ہو جائیں گے۔",
+    "Delete order": "آرڈر ڈیلیٹ کریں",
+    "Delete this order?": "یہ آرڈر ڈیلیٹ کر دیں؟",
+    "Order :number deleted.": "آرڈر :number ڈیلیٹ ہو گیا۔",
+    ":name's order :number will be deleted for good. This cannot be undone.": ":name کا آرڈر :number ہمیشہ کے لیے ڈیلیٹ ہو جائے گا۔ یہ واپس نہیں ہو سکے گا۔",
+    ":name's order :number will be deleted for good. The :paid already paid on it moves to their other unpaid orders (or stays as an advance).": ":name کا آرڈر :number ہمیشہ کے لیے ڈیلیٹ ہو جائے گا۔ اس پر ادا شدہ :paid ان کے دوسرے بقایا آرڈرز میں چلا جائے گا (یا ایڈوانس کے طور پر رہے گا)۔"
 }

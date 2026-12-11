@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ClearanceStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
@@ -14,6 +15,7 @@ use App\Http\Resources\OrderResource;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Payment;
 use App\Models\SellingRate;
 use App\Models\Trip;
 use App\Models\User;
@@ -385,6 +387,112 @@ class OrderService
         $this->webhooks->dispatch(WebhookEvent::DeliveryFailed, ['order' => $this->payload($order)]);
 
         return $order;
+    }
+
+    /**
+     * Delete an order for good, whatever its status (an order entered by mistake).
+     *
+     * Its items and their stock movements go with it, so delivered stock is counted
+     * back. Money already received on it is not lost: each payment moves on to the
+     * customer's other unpaid deliveries (oldest first), and whatever is left stays
+     * on the customer's account as an advance.
+     */
+    public function delete(Order $order, ?User $by = null): void
+    {
+        $number = $order->number();
+        $customer = $order->customer;
+        $moved = 0.0;
+
+        DB::transaction(function () use ($order, &$moved) {
+            $payments = Payment::query()->withBounced()->where('order_id', $order->id)->orderBy('id')->get();
+
+            // Bounced payments no longer count: just unhook them from the order.
+            $payments->where('status', ClearanceStatus::Bounced)->each(fn (Payment $p) => $p->update(['order_id' => null]));
+
+            $counted = $payments->where('status', '!=', ClearanceStatus::Bounced);
+            $moved = round((float) $counted->sum('amount'), 2);
+
+            if ($counted->isNotEmpty()) {
+                // Unhook first so the order no longer looks paid while the money moves.
+                Payment::query()->whereKey($counted->modelKeys())->update(['order_id' => null]);
+
+                $others = Order::query()
+                    ->where('customer_id', $order->customer_id)
+                    ->whereKeyNot($order->id)
+                    ->whereIn('status', OrderStatus::delivered())
+                    ->whereColumn('paid_amount', '<', 'total_amount')
+                    ->orderBy('delivery_date')
+                    ->orderBy('id')
+                    ->get();
+
+                $counted->each(fn (Payment $payment) => $this->movePayment($payment, $others, $order));
+            }
+
+            // Items cascade, and their stock movements cascade with them.
+            $order->delete();
+        });
+
+        Activity::log(
+            'order.deleted',
+            "Deleted order {$number} for {$customer->name}".($moved > 0 ? ' (Rs '.number_format($moved).' paid on it moved to other deliveries)' : ''),
+            $customer,
+            ['order' => $number, 'moved' => $moved],
+            $by,
+        );
+    }
+
+    /**
+     * Give one payment of a deleted order to the customer's other unpaid deliveries,
+     * splitting it (same receipt) when it covers more than one; the rest is an advance.
+     *
+     * @param  Collection<int, Order>  $others
+     */
+    private function movePayment(Payment $payment, Collection $others, Order $deleted): void
+    {
+        $remaining = round((float) $payment->amount, 2);
+        $first = true;
+
+        $put = function (?Order $target, float $amount, float $before) use ($payment, &$first): void {
+            $values = [
+                'order_id' => $target?->id,
+                'amount' => $amount,
+                'balance_before' => $before,
+                'balance_after' => round(max(0, $before - $amount), 2),
+            ];
+
+            if ($first) {
+                $payment->update($values);
+                $first = false;
+            } else {
+                $payment->replicate()->fill($values)->save();
+            }
+        };
+
+        foreach ($others as $target) {
+            $owed = $target->outstanding();
+
+            if ($remaining <= 0) {
+                return;
+            }
+
+            if ($owed <= 0) {
+                continue;
+            }
+
+            $pay = min($remaining, $owed);
+            $put($target, $pay, $owed);
+            $target->update(['paid_amount' => round((float) $target->paid_amount + $pay, 2)]);
+            $remaining = round($remaining - $pay, 2);
+        }
+
+        if ($remaining > 0) {
+            $put(null, $remaining, 0.0);
+            $payment->refresh();
+
+            if ($payment->order_id === null) {
+                $payment->update(['note' => trim("Advance (order {$deleted->number()} deleted). ".$payment->note)]);
+            }
+        }
     }
 
     /** Put a delivered, failed or cancelled order back to "pending" (a correction). */

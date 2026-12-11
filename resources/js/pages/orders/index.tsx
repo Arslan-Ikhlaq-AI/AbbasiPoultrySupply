@@ -14,6 +14,7 @@ import {
     RotateCcw,
     Search,
     Send,
+    Trash2,
     Truck,
     Undo2,
     UserRound,
@@ -117,6 +118,7 @@ export default function Orders({
     const [delivering, setDelivering] = useState<Order | null>(null);
     const [failing, setFailing] = useState<Order | null>(null);
     const [cancelling, setCancelling] = useState<Order | null>(null);
+    const [deleting, setDeleting] = useState<Order | null>(null);
     const [fixingRates, setFixingRates] = useState<Order | null>(null);
     // The orders being given to a driver: the ticked ones, or one from its row.
     const [assigning, setAssigning] = useState<Order[] | null>(null);
@@ -433,6 +435,7 @@ export default function Orders({
                                     onDeliver={() => setDelivering(order)}
                                     onFail={() => setFailing(order)}
                                     onCancel={() => setCancelling(order)}
+                                    onDelete={() => setDeleting(order)}
                                     onFixRates={() => setFixingRates(order)}
                                     onAssign={() => setAssigning([order])}
                                 />
@@ -632,6 +635,38 @@ export default function Orders({
                         : null
                 }
                 submitLabel={t('Cancel order')}
+                destructive
+            />
+
+            {/* Delete for good */}
+            <FormDialog
+                open={deleting !== null}
+                onOpenChange={(open) => !open && setDeleting(null)}
+                title={t('Delete this order?')}
+                description={
+                    deleting
+                        ? deleting.paid_amount > 0
+                            ? t(
+                                  ":name's order :number will be deleted for good. The :paid already paid on it moves to their other unpaid orders (or stays as an advance).",
+                                  {
+                                      name: deleting.customer?.name,
+                                      number: deleting.number,
+                                      paid: formatRupees(deleting.paid_amount),
+                                  },
+                              )
+                            : t(
+                                  ":name's order :number will be deleted for good. This cannot be undone.",
+                                  {
+                                      name: deleting.customer?.name,
+                                      number: deleting.number,
+                                  },
+                              )
+                        : ''
+                }
+                action={
+                    deleting ? OrderController.destroy.form(deleting.id) : null
+                }
+                submitLabel={t('Delete order')}
                 destructive
             />
 
@@ -876,6 +911,7 @@ function OrderRow({
     onDeliver,
     onFail,
     onCancel,
+    onDelete,
     onFixRates,
     onAssign,
 }: {
@@ -885,6 +921,7 @@ function OrderRow({
     onDeliver: () => void;
     onFail: () => void;
     onCancel: () => void;
+    onDelete: () => void;
     onFixRates: () => void;
     /** Give this one order to a driver (or another driver). */
     onAssign: () => void;
@@ -1221,6 +1258,14 @@ function OrderRow({
                                 {t('Put back to pending')}
                             </PostMenuItem>
                         )}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                            onSelect={onDelete}
+                            className="text-destructive focus:text-destructive"
+                        >
+                            <Trash2 />
+                            {t('Delete order')}
+                        </DropdownMenuItem>
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>

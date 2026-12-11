@@ -82,7 +82,7 @@ Route::prefix('v1')->name('api.')->group(function () {
             // Customer orders and delivery status
             Route::post('orders/assign', [OrderController::class, 'assign'])->name('orders.assign');
             Route::post('orders/send', [OrderController::class, 'send'])->name('orders.send');
-            Route::apiResource('orders', OrderController::class)->except('destroy');
+            Route::apiResource('orders', OrderController::class);
             Route::post('orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
             Route::post('orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
             Route::post('orders/{order}/start', [OrderController::class, 'start'])->name('orders.start');

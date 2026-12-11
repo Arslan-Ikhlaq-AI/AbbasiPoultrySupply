@@ -99,6 +99,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('orders/{order}', [OrderController::class, 'update'])->name('orders.update');
         Route::post('orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
         Route::post('orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
+        Route::delete('orders/{order}', [OrderController::class, 'destroy'])->name('orders.destroy');
         Route::post('orders/{order}/start', [OrderController::class, 'start'])->name('orders.start');
         Route::post('orders/{order}/deliver', [OrderController::class, 'deliver'])->name('orders.deliver');
         Route::post('orders/{order}/fail', [OrderController::class, 'fail'])->name('orders.fail');

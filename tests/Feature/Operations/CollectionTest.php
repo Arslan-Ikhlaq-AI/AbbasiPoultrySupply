@@ -8,6 +8,8 @@ use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Order;
+use App\Models\Payment;
+use App\Models\StockMovement;
 use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vendor;
@@ -231,6 +233,41 @@ class CollectionTest extends TestCase
         $this->getJson('/api/v1/collections?date=2026-12-05')
             ->assertOk()
             ->assertJsonPath('totals.orders', 2);
+    }
+
+    public function test_deleting_a_paid_order_moves_its_money_to_the_older_delivery(): void
+    {
+        $manager = User::factory()->role(UserRole::Manager)->create();
+        $itemIds = $this->shopYesterday->items()->pluck('id');
+        $this->assertTrue(StockMovement::query()->whereIn('order_item_id', $itemIds)->exists());
+
+        // Yesterday's Rs 56,000 delivery had Rs 20,000 paid to the driver.
+        $this->actingAs($manager)
+            ->delete(route('orders.destroy', $this->shopYesterday))
+            ->assertRedirect();
+
+        $this->assertModelMissing($this->shopYesterday);
+        // Its stock comes back.
+        $this->assertFalse(StockMovement::query()->whereIn('order_item_id', $itemIds)->exists());
+        // Rs 14,000 of it pays off the half-paid 5 Dec delivery; Rs 6,000 is left as an advance.
+        $this->assertSame('paid', $this->shopOld->fresh()->paymentStatus());
+        $this->assertSame(20000.0, (float) Payment::query()->where('customer_id', $this->shop->id)->where('paid_on', '2026-12-09')->sum('amount'));
+        $this->assertSame(6000.0, (float) Payment::query()->where('customer_id', $this->shop->id)->whereNull('order_id')->sum('amount'));
+        $this->assertSame(-6000.0, $this->shop->fresh()->balance());
+    }
+
+    public function test_an_order_can_be_deleted_through_the_api_but_not_by_the_accountant(): void
+    {
+        $cafeOrder = Order::query()->where('customer_id', $this->cafe->id)->firstOrFail();
+
+        Sanctum::actingAs($this->accountant);
+        $this->deleteJson("/api/v1/orders/{$cafeOrder->id}")->assertForbidden();
+
+        Sanctum::actingAs(User::factory()->role(UserRole::Manager)->create());
+        $this->deleteJson("/api/v1/orders/{$cafeOrder->id}")->assertNoContent();
+
+        $this->assertModelMissing($cafeOrder);
+        $this->assertSame(0.0, $this->cafe->fresh()->balance());
     }
 
     public function test_drivers_cannot_open_the_collection_list(): void

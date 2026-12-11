@@ -3,7 +3,11 @@ import { StyleSheet, Text, View } from 'react-native';
 import { api } from '../api';
 import { METHOD_LABEL, parseNumber, rupees } from '../format';
 import { colors } from '../theme';
-import type { CollectionCustomer, PaymentMethod } from '../types';
+import type {
+    CollectionCustomer,
+    CollectionOrder,
+    PaymentMethod,
+} from '../types';
 import {
     Button,
     Choices,
@@ -15,21 +19,28 @@ import {
 } from '../ui';
 
 /*
-| The Munshi records money a customer paid. It pays the given delivery first
-| (the oldest unpaid one of the day), then the customer's oldest deliveries,
-| the same as the web app's Daily collection page.
+| The Munshi records money a customer paid. With an order (the "Pay this
+| order" button) it pays that order first; without one it pays the day's
+| delivery still owed, else the oldest. Anything more than that order owes
+| goes to the old balance and the customer's oldest deliveries, the same as
+| the web app's Daily collection page. A part paid order stays on the list
+| with what is left until it is paid in full.
 */
 export function PaymentForm({
     row,
+    order: chosen,
     onClose,
     onSaved,
 }: {
     row: CollectionCustomer;
+    /** Pay this one order (else towards the total). */
+    order?: CollectionOrder;
     onClose: () => void;
     onSaved: (message: string) => void;
 }) {
     const { busy, error, fail, save } = useSave();
-    const owed = Math.max(0, row.balance);
+    const total = Math.max(0, row.balance);
+    const owed = chosen ? chosen.outstanding : total;
     const [money, setMoney] = useState(owed > 0 ? String(Math.round(owed)) : '');
     const [method, setMethod] = useState<PaymentMethod>('cash');
     const [reference, setReference] = useState('');
@@ -37,6 +48,7 @@ export function PaymentForm({
 
     // The day's delivery still owed, else the oldest older one.
     const order =
+        chosen ??
         row.orders?.find((o) => o.outstanding > 0) ??
         row.earlier.find((o) => o.outstanding > 0);
 
@@ -70,14 +82,22 @@ export function PaymentForm({
 
     return (
         <Sheet
-            title="Collect payment"
+            title={chosen ? `Pay order ${chosen.number}` : 'Collect payment'}
             subtitle={row.customer.name}
             onClose={onClose}
         >
             <View style={[styles.between, styles.owed]}>
-                <Text style={styles.owedLabel}>Owes now</Text>
+                <Text style={styles.owedLabel}>
+                    {chosen ? 'This order owes' : 'Owes in total'}
+                </Text>
                 <Text style={styles.owedValue}>{rupees(owed)}</Text>
             </View>
+            {chosen && total > owed && (
+                <Text style={styles.hint}>
+                    Owes {rupees(total)} in total. Pay less to leave the rest on
+                    this order; anything more goes to their older orders.
+                </Text>
+            )}
 
             <Label>Money received</Label>
             <Input
@@ -148,4 +168,5 @@ const styles = StyleSheet.create({
     },
     owedLabel: { fontSize: 17, fontWeight: '600', color: colors.muted },
     owedValue: { fontSize: 24, fontWeight: '800', color: colors.text },
+    hint: { fontSize: 15, color: colors.muted },
 });

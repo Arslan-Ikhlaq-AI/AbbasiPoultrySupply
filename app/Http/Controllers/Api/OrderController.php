@@ -85,6 +85,14 @@ class OrderController extends Controller
         return $this->resource($this->orders->cancel($order, $request->user()));
     }
 
+    /** DELETE /orders/{order}  Money paid on it moves to the customer's other deliveries. */
+    public function destroy(Request $request, Order $order): JsonResponse
+    {
+        $this->orders->delete($order, $request->user());
+
+        return response()->json(null, 204);
+    }
+
     public function start(Request $request, Order $order): OrderResource
     {
         return $this->resource($this->orders->start($order, $request->user()));

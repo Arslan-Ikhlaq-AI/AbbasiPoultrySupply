@@ -153,6 +153,17 @@ class OrderController extends Controller
         return back();
     }
 
+    /** Delete an order for good; money paid on it moves to the customer's other deliveries. */
+    public function destroy(Request $request, Order $order, OrderService $service): RedirectResponse
+    {
+        $number = $order->number();
+        $service->delete($order, $request->user());
+
+        $this->toast(__('Order :number deleted.', ['number' => $number]));
+
+        return back();
+    }
+
     public function start(Request $request, Order $order, OrderService $service): RedirectResponse
     {
         $service->start($order, $request->user());

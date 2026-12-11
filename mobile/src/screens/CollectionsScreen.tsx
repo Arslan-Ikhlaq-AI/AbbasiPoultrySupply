@@ -32,7 +32,11 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
     const [error, setError] = useState<string | null>(null);
     const [done, setDone] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
-    const [paying, setPaying] = useState<CollectionCustomer | null>(null);
+    // Who is paying, and the one order they pay (none: towards the total).
+    const [paying, setPaying] = useState<{
+        row: CollectionCustomer;
+        order?: CollectionOrder;
+    } | null>(null);
 
     const load = useCallback(async () => {
         setRefreshing(true);
@@ -104,6 +108,11 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
                             onPress={() => setDate(addDays(date, -1))}
                         />
                         <DayButton
+                            label="Today"
+                            disabled={date === today}
+                            onPress={() => setDate(today)}
+                        />
+                        <DayButton
                             icon="chevron-right"
                             label="Next day"
                             disabled={date >= today}
@@ -154,9 +163,9 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
                             <CustomerCard
                                 key={row.customer.id}
                                 row={row}
-                                onPay={() => {
+                                onPay={(order) => {
                                     setDone(null);
-                                    setPaying(row);
+                                    setPaying({ row, order });
                                 }}
                             />
                         ))}
@@ -170,9 +179,9 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
                             <CustomerCard
                                 key={row.customer.id}
                                 row={row}
-                                onPay={() => {
+                                onPay={(order) => {
                                     setDone(null);
-                                    setPaying(row);
+                                    setPaying({ row, order });
                                 }}
                             />
                         ))}
@@ -190,7 +199,8 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
 
             {paying && (
                 <PaymentForm
-                    row={paying}
+                    row={paying.row}
+                    order={paying.order}
                     onClose={() => setPaying(null)}
                     onSaved={saved}
                 />
@@ -205,7 +215,7 @@ function DayButton({
     disabled = false,
     onPress,
 }: {
-    icon: 'chevron-left' | 'chevron-right';
+    icon?: 'chevron-left' | 'chevron-right';
     label: string;
     disabled?: boolean;
     onPress: () => void;
@@ -253,7 +263,8 @@ function CustomerCard({
     onPay,
 }: {
     row: CollectionCustomer;
-    onPay: () => void;
+    /** With an order: pay that order; without: towards the total. */
+    onPay: (order?: CollectionOrder) => void;
 }) {
     const { customer } = row;
     const status = row.day ? STATUS[row.day.status] : null;
@@ -300,6 +311,9 @@ function CustomerCard({
                     {order.outstanding > 0 && (
                         <Line label="Still owed" value={order.outstanding} bad />
                     )}
+                    {order.outstanding > 0 && (
+                        <PayChip order={order} onPress={() => onPay(order)} />
+                    )}
                 </View>
             ))}
 
@@ -332,6 +346,7 @@ function CustomerCard({
                         <Line label="Bill" value={order.total} />
                         {half && <Line label="Paid" value={order.paid} />}
                         <Line label="Still owed" value={order.outstanding} bad />
+                        <PayChip order={order} onPress={() => onPay(order)} />
                     </View>
                 );
             })}
@@ -378,13 +393,34 @@ function CustomerCard({
             </View>
             {owes && (
                 <Button
-                    label="Collect payment"
+                    label="Collect towards total"
                     icon="cash-plus"
                     tone="good"
-                    onPress={onPay}
+                    onPress={() => onPay()}
                 />
             )}
         </View>
+    );
+}
+
+/** Take money for this one order. */
+function PayChip({
+    order,
+    onPress,
+}: {
+    order: CollectionOrder;
+    onPress: () => void;
+}) {
+    return (
+        <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Pay order ${order.number}`}
+            onPress={onPress}
+            style={({ pressed }) => [styles.payChip, pressed && { opacity: 0.6 }]}
+        >
+            <Icon name="cash-plus" size={20} color={colors.good} />
+            <Text style={styles.payChipText}>Pay this order</Text>
+        </Pressable>
     );
 }
 
@@ -526,6 +562,20 @@ const styles = StyleSheet.create({
     totalLabel: { fontSize: 16, fontWeight: '600', color: colors.muted },
     totalValue: { fontSize: 21, fontWeight: '800', color: colors.text },
     buttons: { flexDirection: 'row', gap: 10 },
+    payChip: {
+        alignSelf: 'flex-start',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginTop: 4,
+        minHeight: 40,
+        paddingHorizontal: 12,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: colors.good,
+        backgroundColor: colors.goodSoft,
+    },
+    payChipText: { fontSize: 15, fontWeight: '700', color: colors.good },
     done: {
         flexDirection: 'row',
         alignItems: 'center',
