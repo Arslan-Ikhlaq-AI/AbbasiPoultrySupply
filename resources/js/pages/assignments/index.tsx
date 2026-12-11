@@ -7,17 +7,22 @@ import { HandoverDialog } from "@/components/fleet/handover-dialog";
 import { TripCard } from "@/components/fleet/trip-card";
 import type { TripWithTasks } from "@/components/fleet/trip-card";
 import { TripFormDialog } from "@/components/fleet/trip-form-dialog";
+import { TripGroup } from "@/components/fleet/trip-group";
+import type { TripDriver, WarehouseStock } from "@/components/fleet/trip-group";
 import { UnassignedPanel } from "@/components/fleet/unassigned-panel";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { neighbours } from "@/lib/trips";
 import { index as assignmentsIndex } from "@/routes/assignments";
+import { trips as tripsIndex } from "@/routes/settlements";
 import { index as driversIndex } from "@/routes/drivers";
 import { index as vehiclesIndex } from "@/routes/vehicles";
 import type { DateNavProps, Driver, Order, Pickup, Vehicle } from "@/types/app";
 
 type Props = DateNavProps & {
-    trips: TripWithTasks[];
+    trips: TripDriver[];
+    /** What the warehouse has now, per poultry type. */
+    warehouse: WarehouseStock;
     unassignedOrders: Order[];
     unassignedPickups: Pickup[];
     /** Active drivers and vehicles only. */
@@ -27,6 +32,7 @@ type Props = DateNavProps & {
 
 export default function Assignments({
     trips,
+    warehouse,
     unassignedOrders,
     unassignedPickups,
     drivers,
@@ -36,7 +42,21 @@ export default function Assignments({
     const [form, setForm] = useState<{
         open: boolean;
         trip: TripWithTasks | null;
+        /** Adding a driver to this trip (its first driver). */
+        joining?: TripDriver | null;
     }>({ open: false, trip: null });
+    // One trip = one vehicle for the day with all its drivers, in shift order.
+    const groups = Object.values(
+        trips.reduce<Record<number, TripDriver[]>>((all, trip) => {
+            (all[trip.trip_number] ??= []).push(trip);
+
+            return all;
+        }, {}),
+    )
+        .map((group) =>
+            [...group].sort((a, b) => a.shift - b.shift || a.id - b.id),
+        )
+        .sort((a, b) => a[0].trip_number - b[0].trip_number);
     const [removing, setRemoving] = useState<TripWithTasks | null>(null);
     const [handingOver, setHandingOver] = useState<TripWithTasks | null>(null);
 
@@ -49,26 +69,41 @@ export default function Assignments({
     return (
         <Page
             eyebrow={t("Deliver")}
-            title={t("Today's drivers")}
+            title={t("Trips")}
             description={t(
-                "Choose who drives which vehicle on this day, then give each driver their pickups and deliveries. One vehicle can go out with two drivers in turn: add both on it, then hand it over when the first is done.",
+                "Each trip is one vehicle. Add the drivers who take it out (one, two or three), load birds from the warehouse if needed, and give each driver their pickups and deliveries. The driver app works as before: every driver sees only their own work.",
             )}
             actions={
-                canAdd && (
+                <div className="flex flex-wrap gap-2">
                     <Button
-                        onClick={addTrip}
-                        className="h-12 rounded-xl px-5 text-base font-bold shadow-md shadow-primary/20"
+                        asChild
+                        variant="outline"
+                        className="h-12 rounded-xl px-4 font-semibold"
                     >
-                        <Plus />
-                        {t("Add driver for this day")}
+                        <Link
+                            href={tripsIndex.url({
+                                query: { from: nav.date, to: nav.date },
+                            })}
+                        >
+                            {t("Trip report")}
+                        </Link>
                     </Button>
-                )
+                    {canAdd && (
+                        <Button
+                            onClick={addTrip}
+                            className="h-12 rounded-xl px-5 text-base font-bold shadow-md shadow-primary/20"
+                        >
+                            <Plus />
+                            {t("New trip")}
+                        </Button>
+                    )}
+                </div>
             }
         >
             <DateNav
                 {...nav}
                 href={(date) => assignmentsIndex.url({ query: { date } })}
-                todayLabel={t("Today's drivers")}
+                todayLabel={t("Today's trips")}
             />
 
             {hasUnassigned && (
@@ -116,31 +151,51 @@ export default function Assignments({
                 />
             )}
 
-            {trips.length > 0 ? (
-                <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-                    {trips.map((trip) => {
-                        const { previous, next } = neighbours(trip, trips);
+            {groups.length > 0 ? (
+                <div className="grid gap-5">
+                    {groups.map((group) => (
+                        <TripGroup
+                            key={group[0].trip_number}
+                            drivers={group}
+                            warehouse={warehouse}
+                            onAddDriver={() =>
+                                setForm({
+                                    open: true,
+                                    trip: null,
+                                    joining: group[0],
+                                })
+                            }
+                        >
+                            {group.map((trip) => {
+                                const { previous, next } = neighbours(
+                                    trip,
+                                    trips,
+                                );
 
-                        return (
-                            <TripCard
-                                key={trip.id}
-                                trip={trip}
-                                previous={previous}
-                                next={next}
-                                onEdit={() => setForm({ open: true, trip })}
-                                onRemove={() => setRemoving(trip)}
-                                onHandOver={() => setHandingOver(trip)}
-                            />
-                        );
-                    })}
+                                return (
+                                    <TripCard
+                                        key={trip.id}
+                                        trip={trip}
+                                        previous={previous}
+                                        next={next}
+                                        onEdit={() =>
+                                            setForm({ open: true, trip })
+                                        }
+                                        onRemove={() => setRemoving(trip)}
+                                        onHandOver={() => setHandingOver(trip)}
+                                    />
+                                );
+                            })}
+                        </TripGroup>
+                    ))}
                 </div>
             ) : (
                 canAdd && (
                     <EmptyState
                         icon={Truck}
-                        title={t("No driver chosen for this day")}
+                        title={t("No trips for this day yet")}
                         description={t(
-                            "Pick a driver and the vehicle they will take. Then you can give them work.",
+                            "Start a trip: pick a vehicle and its first driver. Then you can add more drivers and give them work.",
                         )}
                         action={
                             <Button
@@ -148,7 +203,7 @@ export default function Assignments({
                                 className="h-12 rounded-xl px-5 text-base font-bold"
                             >
                                 <Plus />
-                                {t("Add driver for this day")}
+                                {t("New trip")}
                             </Button>
                         }
                         className="bg-card"
@@ -164,6 +219,14 @@ export default function Assignments({
                 drivers={drivers}
                 vehicles={vehicles}
                 trips={trips}
+                vehicleFor={
+                    form.joining
+                        ? {
+                              vehicle: form.joining.vehicle,
+                              number: form.joining.trip_number,
+                          }
+                        : null
+                }
             />
 
             <HandoverDialog
@@ -197,5 +260,5 @@ export default function Assignments({
 }
 
 Assignments.layout = {
-    breadcrumbs: [{ title: t("Today's drivers"), href: assignmentsIndex() }],
+    breadcrumbs: [{ title: t("Trips & drivers"), href: assignmentsIndex() }],
 };

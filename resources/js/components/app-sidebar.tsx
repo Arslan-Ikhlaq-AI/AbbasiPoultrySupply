@@ -49,6 +49,7 @@ import {
 import {
     accounts as accountSettlement,
     drivers as driverSettlement,
+    trips as tripsIndex,
 } from "@/routes/settlements";
 import { index as usersIndex } from "@/routes/users";
 import { index as vendorPaymentsIndex } from "@/routes/vendor-payments";
@@ -115,7 +116,7 @@ export function AppSidebar() {
                     /^\/orders\/\d+\/edit/.test(url),
             },
             // Who drives what today, and sending the orders out.
-            { title: t("Driver assignments"), href: assignmentsIndex() },
+            { title: t("Trips & drivers"), href: assignmentsIndex() },
             customers,
         ],
     };
@@ -195,6 +196,7 @@ export function AppSidebar() {
                 href: reportsIndex(),
                 isActive: isCurrentUrl(reportsIndex()),
             },
+            { title: t("All trips"), href: tripsIndex() },
             { title: t("Driver settlement"), href: driverSettlement() },
             { title: t("Account settlement"), href: accountSettlement() },
         ],

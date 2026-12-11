@@ -1,9 +1,10 @@
 /*
 | What the Laravel API sends (see ../docs/API.md and app/Http/Resources).
-| Quantities are always kg (broiler, layer) or pieces; rates are per kg or per piece.
+| Quantities are always kg (broiler, breeder) or pieces (layer); rates are per kg or per piece.
+| Keep PoultryType in step with app/Enums/PoultryType.php.
 */
 
-export type PoultryType = 'broiler' | 'layer' | 'piece';
+export type PoultryType = 'broiler' | 'breeder' | 'layer';
 export type Unit = 'kg' | 'maund' | 'piece';
 
 export type User = {

@@ -32,6 +32,7 @@ export function TripFormDialog({
     drivers,
     vehicles,
     trips,
+    vehicleFor = null,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
@@ -42,6 +43,8 @@ export function TripFormDialog({
     vehicles: Vehicle[];
     /** Every pair already made for this day. */
     trips: Trip[];
+    /** Adding a driver to an existing trip: its vehicle is fixed. */
+    vehicleFor?: { vehicle: Trip["vehicle"]; number: number } | null;
 }) {
     const others = trips.filter((t) => t.id !== trip?.id);
     const busyDrivers = others.map((t) => t.driver.id);
@@ -102,6 +105,7 @@ export function TripFormDialog({
         (freeDrivers.length === 1 ? freeDrivers[0].id : undefined);
     const defaultVehicle =
         trip?.vehicle.id ??
+        vehicleFor?.vehicle.id ??
         (freeVehicles.length === 1 ? freeVehicles[0].id : undefined);
 
     // Picking a vehicle someone already has: say this driver takes it over after them.
@@ -112,7 +116,7 @@ export function TripFormDialog({
         }
         // Reset each time the dialog opens; defaultVehicle is derived from props.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, trip?.id]);
+    }, [open, trip?.id, vehicleFor?.vehicle.id]);
     const sharedWith = vehicleId === undefined ? [] : holders(vehicleId);
     const sharingNow =
         sharedWith.length > 0 && !(trip && trip.vehicle.id === vehicleId);
@@ -124,7 +128,11 @@ export function TripFormDialog({
             title={
                 trip
                     ? t("Change driver or vehicle")
-                    : t("Add driver for this day")
+                    : vehicleFor
+                      ? t("Add driver to Trip :number", {
+                            number: vehicleFor.number,
+                        })
+                      : t("New trip")
             }
             description={formatDayLong(date)}
             action={
@@ -132,9 +140,15 @@ export function TripFormDialog({
                     ? AssignmentController.update.form(trip.id)
                     : AssignmentController.store.form()
             }
-            submitLabel={trip ? t("Save") : t("Add driver")}
+            submitLabel={
+                trip
+                    ? t("Save")
+                    : vehicleFor
+                      ? t("Add driver")
+                      : t("Start trip")
+            }
             canSubmit={blocked === null}
-            formKey={trip?.id ?? "new"}
+            formKey={trip?.id ?? `new-${vehicleFor?.vehicle.id ?? 0}`}
         >
             {(errors) => (
                 <>
@@ -173,16 +187,24 @@ export function TripFormDialog({
                         />
                     </Field>
 
-                    <Field label={t("Vehicle")} error={errors.vehicle_id}>
-                        <ChoiceSelect
+                    {vehicleFor ? (
+                        <input
+                            type="hidden"
                             name="vehicle_id"
-                            placeholder={t("Choose a vehicle")}
-                            choices={vehicleChoices}
-                            defaultValue={defaultVehicle}
-                            busyLabel={t("already out")}
-                            onChange={(id) => setVehicleId(id)}
+                            value={vehicleFor.vehicle.id}
                         />
-                    </Field>
+                    ) : (
+                        <Field label={t("Vehicle")} error={errors.vehicle_id}>
+                            <ChoiceSelect
+                                name="vehicle_id"
+                                placeholder={t("Choose a vehicle")}
+                                choices={vehicleChoices}
+                                defaultValue={defaultVehicle}
+                                busyLabel={t("already out")}
+                                onChange={(id) => setVehicleId(id)}
+                            />
+                        </Field>
+                    )}
 
                     {sharingNow && (
                         <div className="flex items-start gap-3 rounded-xl bg-brand-orange/10 p-3 text-sm">

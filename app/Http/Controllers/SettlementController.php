@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Services\SettlementService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -27,6 +28,28 @@ class SettlementController extends Controller
     public function accounts(Request $request, SettlementService $settlements): Response
     {
         return $this->page('settlements/accounts', SettlementKind::Account, $request, $settlements);
+    }
+
+    /**
+     * Every trip (one vehicle with its drivers) over a few days: what went on
+     * the vehicle, what each customer got, what is left and the money taken.
+     * Today by default; tomorrow's planned trips can be looked at too.
+     */
+    public function trips(Request $request, SettlementService $settlements): Response
+    {
+        $from = $this->dateFrom($request, 'from');
+        $to = max($from, $this->dateFrom($request, 'to', $from));
+
+        // Keep a stray link from loading years of trips at once.
+        if (Carbon::parse($from)->diffInDays(Carbon::parse($to)) > 62) {
+            $to = Carbon::parse($from)->addDays(62)->toDateString();
+        }
+
+        return Inertia::render('settlements/trips', [
+            'filters' => ['from' => $from, 'to' => $to],
+            'today' => today()->toDateString(),
+            ...$settlements->tripsBetween($from, $to),
+        ]);
     }
 
     public function settle(Request $request, string $kind, SettlementService $settlements): RedirectResponse

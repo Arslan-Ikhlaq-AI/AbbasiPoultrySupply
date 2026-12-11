@@ -48,20 +48,56 @@ class SettlementService
     /* ------------------------------------------------------------------ */
 
     /**
-     * Every driver who worked on the day, worked out from the live data.
+     * Every driver who worked on the day, worked out from the live data, and
+     * the same work put together per trip (one vehicle with all its drivers).
      *
-     * @return array{date: string, drivers: array<int, array<string, mixed>>, totals: array<string, float>}
+     * @return array{date: string, drivers: array<int, array<string, mixed>>, trips: list<array<string, mixed>>, totals: array<string, float>}
      */
     public function driverReport(string $date): array
     {
-        $trips = Trip::query()
+        $drivers = $this->driverRows(Trip::query()->where('trip_date', $date));
+
+        return [
+            'date' => $date,
+            'drivers' => $drivers,
+            'trips' => $this->tripsFrom($drivers, $date),
+            'totals' => $this->driverTotals($drivers),
+        ];
+    }
+
+    /**
+     * Every trip between two days (both included), newest day first, for the
+     * trips page.
+     *
+     * @return array{trips: list<array<string, mixed>>, totals: array<string, float>}
+     */
+    public function tripsBetween(string $from, string $to): array
+    {
+        $drivers = $this->driverRows(Trip::query()->whereBetween('trip_date', [$from, $to]));
+        $trips = $this->tripsFrom($drivers);
+
+        usort($trips, fn (array $a, array $b) => [$b['date'], $a['number']] <=> [$a['date'], $b['number']]);
+
+        return ['trips' => $trips, 'totals' => $this->driverTotals($drivers)];
+    }
+
+    /**
+     * One row per driver (per Trip model) with their pickups, deliveries,
+     * money and stock.
+     *
+     * @param  Builder<Trip>  $query
+     * @return array<int, array<string, mixed>>
+     */
+    private function driverRows(Builder $query): array
+    {
+        $trips = $query
             ->with([
                 'driver:id,name,phone',
                 'vehicle:id,name,plate_number',
                 'pickups' => fn ($q) => $q->where('status', '!=', PickupStatus::Cancelled)->with('vendor:id,name', 'purchase')->orderBy('id'),
                 'orders' => fn ($q) => $q->where('status', '!=', OrderStatus::Cancelled)->with('customer:id,name,area', 'items')->orderBy('id'),
             ])
-            ->where('trip_date', $date)
+            ->orderBy('trip_date')
             ->orderBy('vehicle_id')
             ->orderBy('shift')
             ->get();
@@ -69,16 +105,131 @@ class SettlementService
         $received = $this->receivedAtDelivery($trips->flatMap(fn (Trip $trip) => $trip->orders->modelKeys())->all());
         $stock = $this->tripStock($trips->modelKeys());
 
-        $drivers = $trips->map(fn (Trip $trip): array => $this->driverRow($trip, $received, $stock[$trip->id] ?? []))->values()->all();
+        return $trips->map(fn (Trip $trip): array => $this->driverRow($trip, $received, $stock[$trip->id] ?? []))->values()->all();
+    }
 
+    /**
+     * @param  array<int, array<string, mixed>>  $rows  driver rows or trip rows
+     * @return array<string, float>
+     */
+    private function driverTotals(array $rows): array
+    {
         $keys = ['pickups', 'pickups_done', 'vendor_amount', 'deliveries', 'deliveries_done', 'sales', 'received', 'received_cash', 'received_other', 'outstanding'];
         $totals = [];
 
         foreach ($keys as $key) {
-            $totals[$key] = round(array_sum(array_map(fn (array $d) => $d['totals'][$key], $drivers)), 2);
+            $totals[$key] = round(array_sum(array_map(fn (array $d) => $d['totals'][$key], $rows)), 2);
         }
 
-        return ['date' => $date, 'drivers' => $drivers, 'totals' => $totals];
+        return $totals;
+    }
+
+    /**
+     * Put the drivers' rows together per trip: one vehicle on one day, with
+     * every driver who took it out. What was put on the vehicle, what each
+     * customer got and what is left are counted for the whole trip, so a
+     * vehicle handed from one driver to the next reads as one.
+     *
+     * Works on live rows and on the rows saved when a day was settled.
+     *
+     * @param  array<int, array<string, mixed>>  $drivers
+     * @param  string|null  $date  for rows saved before they carried their date
+     * @return list<array<string, mixed>>
+     */
+    public function tripsFrom(array $drivers, ?string $date = null): array
+    {
+        $groups = [];
+
+        foreach ($drivers as $row) {
+            $day = (string) ($row['date'] ?? $date);
+            $groups[$day.'|'.$row['vehicle']['plate_number']][] = $row;
+        }
+
+        $trips = [];
+
+        foreach ($groups as $key => $rows) {
+            usort($rows, fn (array $a, array $b) => [$a['shift'], $a['trip_id']] <=> [$b['shift'], $b['trip_id']]);
+            [$day] = explode('|', $key, 2);
+
+            $tag = fn (array $row, string $list) => array_map(
+                fn (array $item) => [...$item, 'driver' => $row['driver']['name']],
+                $row[$list],
+            );
+
+            $statuses = array_unique(array_column($rows, 'status'));
+
+            $trips[] = [
+                'key' => $key,
+                'date' => $day,
+                // The first driver record on the vehicle: keeps the trip number steady.
+                'first_id' => array_reduce($rows, fn (int $lowest, array $row) => min($lowest, (int) $row['trip_id']), PHP_INT_MAX),
+                'vehicle' => $rows[0]['vehicle'],
+                'status' => count($statuses) === 1 ? $statuses[0] : 'dispatched',
+                'drivers' => array_map(fn (array $row) => [
+                    'trip_id' => $row['trip_id'],
+                    'id' => $row['driver']['id'],
+                    'name' => $row['driver']['name'],
+                    'phone' => $row['driver']['phone'],
+                    'shift' => $row['shift'],
+                    'status' => $row['status'],
+                    'deliveries' => $row['totals']['deliveries'],
+                    'deliveries_done' => $row['totals']['deliveries_done'],
+                    'received' => $row['totals']['received'],
+                    'received_cash' => $row['totals']['received_cash'],
+                ], $rows),
+                'pickups' => array_merge(...array_map(fn (array $row) => $tag($row, 'pickups'), $rows)),
+                'deliveries' => array_merge(...array_map(fn (array $row) => $tag($row, 'deliveries'), $rows)),
+                'stock' => $this->tripStockRows($rows),
+                'totals' => $this->driverTotals($rows),
+            ];
+        }
+
+        // Number the trips of each day in the order they were made.
+        usort($trips, fn (array $a, array $b) => [$a['date'], $a['first_id']] <=> [$b['date'], $b['first_id']]);
+        $counts = [];
+
+        foreach ($trips as $i => $trip) {
+            $counts[$trip['date']] = ($counts[$trip['date']] ?? 0) + 1;
+            $trips[$i]['number'] = $counts[$trip['date']];
+            unset($trips[$i]['first_id']);
+        }
+
+        return $trips;
+    }
+
+    /**
+     * The birds on one vehicle for the whole trip. Hand-overs between its
+     * drivers cancel out, so they are left out.
+     *
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function tripStockRows(array $rows): array
+    {
+        $types = [];
+
+        foreach ($rows as $row) {
+            foreach ($row['stock'] as $line) {
+                $type = $line['poultry_type'];
+                $types[$type] ??= ['poultry_type' => $type, 'collected' => 0.0, 'loaded' => 0.0, 'total' => 0.0, 'delivered' => 0.0, 'returned' => 0.0, 'lost' => 0.0, 'left' => 0.0];
+
+                foreach (['collected', 'loaded', 'delivered', 'returned', 'lost'] as $key) {
+                    $types[$type][$key] += (float) $line[$key];
+                }
+            }
+        }
+
+        return array_values(array_map(function (array $line): array {
+            foreach (['collected', 'loaded', 'delivered', 'returned', 'lost'] as $key) {
+                $line[$key] = round($line[$key], 2);
+            }
+
+            // Everything put on the vehicle, and what is still on it after the trip.
+            $line['total'] = round($line['collected'] + $line['loaded'], 2);
+            $line['left'] = round($line['total'] - $line['delivered'] - $line['returned'] - $line['lost'], 2);
+
+            return $line;
+        }, $types));
     }
 
     /**
@@ -155,8 +306,9 @@ class SettlementService
 
         return [
             'trip_id' => $trip->id,
+            'date' => $trip->trip_date,
             'driver' => ['id' => $trip->driver->id, 'name' => $trip->driver->name, 'phone' => $trip->driver->phoneDisplay()],
-            'vehicle' => ['name' => $trip->vehicle->name, 'plate_number' => $trip->vehicle->plate_number],
+            'vehicle' => ['id' => $trip->vehicle->id, 'name' => $trip->vehicle->name, 'plate_number' => $trip->vehicle->plate_number],
             'shift' => $trip->shift,
             'status' => $trip->status->value,
             'pickups' => $pickups,
@@ -556,8 +708,15 @@ class SettlementService
             return ['report' => $live, 'settlement' => $settlement ? $this->settlementPage($settlement) : null, 'changed' => false];
         }
 
+        $snapshot = $settlement->snapshot;
+
+        // Days settled before trips existed: put their drivers together per trip.
+        if ($kind === SettlementKind::Driver && ! isset($snapshot['trips'])) {
+            $snapshot['trips'] = $this->tripsFrom($snapshot['drivers'] ?? [], $date);
+        }
+
         return [
-            'report' => $settlement->snapshot,
+            'report' => $snapshot,
             'settlement' => $this->settlementPage($settlement),
             'changed' => $this->fingerprint($kind, $live) !== $this->fingerprint($kind, $settlement->snapshot),
         ];

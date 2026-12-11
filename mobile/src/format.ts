@@ -4,8 +4,8 @@ export const KG_PER_MAUND = 40;
 
 export const TYPE_LABEL: Record<PoultryType, string> = {
     broiler: 'Broiler',
+    breeder: 'Breeder',
     layer: 'Layer',
-    piece: 'Piece',
 };
 
 export const UNIT_LABEL: Record<Unit, string> = {
@@ -17,9 +17,22 @@ export const UNIT_LABEL: Record<Unit, string> = {
 /** Units a person may type for each type; the first is what the server stores. */
 export const UNITS: Record<PoultryType, Unit[]> = {
     broiler: ['kg', 'maund'],
-    layer: ['kg'],
-    piece: ['piece'],
+    breeder: ['kg'],
+    layer: ['piece'],
 };
+
+/**
+ * Units for a type. A type this build does not know (the server gained one
+ * before the app was updated) falls back to kg instead of crashing the screen.
+ */
+export function unitsFor(type: string): Unit[] {
+    return UNITS[type as PoultryType] ?? ['kg'];
+}
+
+/** Label for a type, or the raw value for a type this build does not know. */
+export function typeLabel(type: string): string {
+    return TYPE_LABEL[type as PoultryType] ?? type;
+}
 
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 
@@ -30,7 +43,7 @@ export function rupees(amount: number): string {
 /** "400 kg (10 maund)", "40 pcs" */
 export function quantity(type: PoultryType, value: number | null): string {
     const amount = value ?? 0;
-    const base = `${number.format(amount)} ${UNIT_LABEL[UNITS[type][0]]}`;
+    const base = `${number.format(amount)} ${UNIT_LABEL[unitsFor(type)[0]]}`;
 
     return type === 'broiler' && amount > 0
         ? `${base} (${number.format(amount / KG_PER_MAUND)} maund)`

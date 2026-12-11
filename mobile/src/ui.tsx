@@ -14,8 +14,8 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { KG_PER_MAUND, parseNumber, TYPE_LABEL, UNIT_LABEL, UNITS } from './format';
-import { colors, typeColors } from './theme';
+import { KG_PER_MAUND, parseNumber, typeLabel, UNIT_LABEL, unitsFor } from './format';
+import { colors, typeColor } from './theme';
 import type { PoultryType, Unit } from './types';
 
 export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -98,9 +98,9 @@ export function Button({
 
 export function TypeBadge({ type }: { type: PoultryType }) {
     return (
-        <View style={[styles.badge, { backgroundColor: typeColors[type].soft }]}>
-            <Text style={[styles.badgeText, { color: typeColors[type].text }]}>
-                {TYPE_LABEL[type]}
+        <View style={[styles.badge, { backgroundColor: typeColor(type).soft }]}>
+            <Text style={[styles.badgeText, { color: typeColor(type).text }]}>
+                {typeLabel(type)}
             </Text>
         </View>
     );
@@ -179,7 +179,7 @@ export function QuantityField({
     value: Quantity;
     onChange: (value: Quantity) => void;
 }) {
-    const units = UNITS[type];
+    const units = unitsFor(type);
 
     // Changing the unit keeps the same weight: 300 kg becomes 7.5 maund.
     const switchUnit = (unit: Unit) => {
@@ -212,7 +212,7 @@ export function QuantityField({
                 onChangeText={(text) => onChange({ ...value, text })}
                 keyboardType="decimal-pad"
                 selectTextOnFocus
-                accessibilityLabel={`${TYPE_LABEL[type]} quantity`}
+                accessibilityLabel={`${typeLabel(type)} quantity`}
                 style={{ flex: 1, fontSize: 24, fontWeight: '700' }}
             />
             {units.length > 1 ? (

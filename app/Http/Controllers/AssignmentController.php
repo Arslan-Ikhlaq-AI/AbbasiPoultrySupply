@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
+use App\Enums\StockMovementType;
 use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\TripRequest;
 use App\Http\Resources\DriverResource;
 use App\Http\Resources\OrderResource;
@@ -14,10 +16,12 @@ use App\Http\Resources\VehicleResource;
 use App\Models\Driver;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
+use App\Models\StockMovement;
 use App\Models\Trip;
 use App\Models\Vehicle;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
+use App\Services\StockService;
 use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +36,7 @@ class AssignmentController extends Controller
 {
     use WorksWithDates;
 
-    public function index(Request $request): Response
+    public function index(Request $request, StockService $stock): Response
     {
         $date = $this->dateFrom($request);
 
@@ -53,10 +57,29 @@ class AssignmentController extends Controller
             ->orderBy('id')
             ->get();
 
+        // A trip is one vehicle for the day with all its drivers: number them in the order they were made.
+        $numbers = $trips->pluck('vehicle_id')->unique()->values()->flip()->map(fn (int $i) => $i + 1);
+
+        // Stock loaded from the warehouse onto each driver's vehicle.
+        $loads = StockMovement::query()
+            ->whereIn('trip_id', $trips->modelKeys())
+            ->where('type', StockMovementType::Loaded)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('trip_id');
+
         return Inertia::render('assignments/index', [
             ...$this->dateNav($date),
+            'warehouse' => collect($stock->balances())->map(fn (array $b) => $b['warehouse']),
             'trips' => $trips->map(fn (Trip $trip) => [
                 ...(new TripResource($trip))->resolve($request),
+                'trip_number' => $numbers[$trip->vehicle_id],
+                'loads' => ($loads[$trip->id] ?? collect())->map(fn (StockMovement $m) => [
+                    'id' => $m->id,
+                    'poultry_type' => $m->poultry_type->value,
+                    'quantity' => (float) $m->quantity,
+                    'note' => $m->reason,
+                ])->values(),
                 'orders' => OrderResource::collection($orders->where('trip_id', $trip->id)->values())->resolve($request),
                 'pickups' => PickupResource::collection($pickups->where('trip_id', $trip->id)->values())->resolve($request),
             ])->values(),
@@ -165,6 +188,29 @@ class AssignmentController extends Controller
         $result = $trips->handOver($trip, (bool) ($data['move_open_work'] ?? true), $request->user());
 
         $this->toast(__(':plate_number handed to :name.', ['plate_number' => $trip->vehicle->plate_number, 'name' => $result['to']->driver->name]));
+
+        return back();
+    }
+
+    /** Put birds from the warehouse on this driver's vehicle. */
+    public function load(StockQuantityRequest $request, Trip $trip, StockService $stock): RedirectResponse
+    {
+        $type = $request->poultryType();
+        $stock->load($type, $request->quantity(), $trip, $request->user(), $request->validated('note'));
+
+        $this->toast(__(':quantity of :type loaded from the warehouse.', ['quantity' => $type->format($request->quantity()), 'type' => __($type->label())]));
+
+        return back();
+    }
+
+    /** Take back a warehouse load entered by mistake. */
+    public function unload(Request $request, Trip $trip, StockMovement $movement, StockService $stock): RedirectResponse
+    {
+        abort_unless($movement->trip_id === $trip->id, 404);
+
+        $stock->unload($movement, $request->user());
+
+        $this->toast(__('Load taken back to the warehouse.'));
 
         return back();
     }

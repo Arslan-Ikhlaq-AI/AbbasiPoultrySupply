@@ -109,6 +109,11 @@ export type Trip = {
     };
     orders_count?: number;
     pickups_count?: number;
+    /**
+     * Assignments page only: the trip (one vehicle with all its drivers for
+     * the day) this driver is on, numbered 1, 2, 3...
+     */
+    trip_number?: number;
 };
 
 export type PickupStatus = "pending" | "collected" | "cancelled";

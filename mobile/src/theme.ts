@@ -19,6 +19,11 @@ export const colors = {
 
 export const typeColors: Record<PoultryType, { text: string; soft: string }> = {
     broiler: { text: '#b84f00', soft: '#fdeadd' },
+    breeder: { text: '#047857', soft: '#dcf3ea' },
     layer: { text: '#2a56b8', soft: '#e3eafa' },
-    piece: { text: '#047857', soft: '#dcf3ea' },
 };
+
+/** Colours for a type, falling back to neutral ones for a type this build does not know. */
+export function typeColor(type: string): { text: string; soft: string } {
+    return typeColors[type as PoultryType] ?? { text: '#475467', soft: '#eef0f3' };
+}

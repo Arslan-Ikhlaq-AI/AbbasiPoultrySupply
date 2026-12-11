@@ -115,6 +115,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('assignments/{trip}/assign', [AssignmentController::class, 'assign'])->name('assignments.assign');
         Route::post('assignments/{trip}/send', [AssignmentController::class, 'send'])->name('assignments.send');
         Route::post('assignments/{trip}/handover', [AssignmentController::class, 'handover'])->name('assignments.handover');
+        Route::post('assignments/{trip}/load', [AssignmentController::class, 'load'])->name('assignments.load');
+        Route::delete('assignments/{trip}/load/{movement}', [AssignmentController::class, 'unload'])->name('assignments.unload');
 
         // Configuration: drivers and vehicles each have their own page. /fleet is the old link.
         Route::redirect('fleet', 'drivers')->name('fleet.index');
@@ -186,6 +188,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // End-of-day settlement: one page for the drivers, one for the accounts.
         Route::get('settlements/drivers', [SettlementController::class, 'drivers'])->name('settlements.drivers');
         Route::get('settlements/accounts', [SettlementController::class, 'accounts'])->name('settlements.accounts');
+        // Every trip (one vehicle with all its drivers) for the chosen days.
+        Route::get('settlements/trips', [SettlementController::class, 'trips'])->name('settlements.trips');
         Route::post('settlements/{kind}/settle', [SettlementController::class, 'settle'])->whereIn('kind', ['driver', 'account'])->name('settlements.settle');
         Route::post('settlements/{kind}/unsettle', [SettlementController::class, 'unsettle'])->whereIn('kind', ['driver', 'account'])->name('settlements.unsettle');
     });

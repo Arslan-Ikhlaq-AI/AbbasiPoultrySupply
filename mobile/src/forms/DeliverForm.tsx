@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { api } from '../api';
-import { parseNumber, quantity, rupees, toBase, UNITS } from '../format';
+import { parseNumber, quantity, rupees, toBase, unitsFor } from '../format';
 import { colors } from '../theme';
 import type { Order } from '../types';
 import {
@@ -33,7 +33,7 @@ export function DeliverForm({
                 item.id,
                 {
                     text: String(item.quantity),
-                    unit: UNITS[item.poultry_type][0],
+                    unit: unitsFor(item.poultry_type)[0],
                 },
             ]),
         ),

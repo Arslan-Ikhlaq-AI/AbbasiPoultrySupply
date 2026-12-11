@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { parseNumber, quantity, UNITS } from '../format';
+import { parseNumber, quantity, unitsFor } from '../format';
 import type { Pickup } from '../types';
 import { Button, ErrorNote, Label, QuantityField, Sheet, useSave } from '../ui';
 
@@ -16,7 +16,7 @@ export function CollectForm({
     const { busy, error, fail, save } = useSave();
     const [value, setValue] = useState({
         text: String(pickup.quantity),
-        unit: UNITS[pickup.poultry_type][0],
+        unit: unitsFor(pickup.poultry_type)[0],
     });
 
     const submit = () => {

@@ -222,26 +222,61 @@ class StockService
         return $movement;
     }
 
-    /** Stock taken out of the warehouse onto a vehicle. */
+    /**
+     * Stock taken out of the warehouse onto a vehicle, for its trip. Counted
+     * on the trip's day (the warehouse loses it on that day).
+     */
     public function load(PoultryType $type, float $quantity, Trip $trip, ?User $by = null, ?string $note = null): StockMovement
     {
         $this->assertPositive($quantity);
 
-        if ($quantity > $this->warehouseBalance($type) + 0.001) {
-            throw new BusinessRuleException(__('The warehouse only has :quantity of :type.', ['quantity' => $type->format($this->warehouseBalance($type)), 'type' => __($type->label())]));
+        return DB::transaction(function () use ($type, $quantity, $trip, $by, $note): StockMovement {
+            // Two people loading at once must not take the same birds twice.
+            StockMovement::query()->where('poultry_type', $type)->lockForUpdate()->count();
+            $available = $this->warehouseBalance($type);
+
+            if ($quantity > $available + 0.001) {
+                throw new BusinessRuleException(__('The warehouse only has :quantity of :type.', ['quantity' => $type->format($available), 'type' => __($type->label())]));
+            }
+
+            $movement = StockMovement::create([
+                'movement_date' => $trip->trip_date,
+                'poultry_type' => $type,
+                'type' => StockMovementType::Loaded,
+                'quantity' => $quantity,
+                'warehouse_change' => -$quantity,
+                'vehicle_change' => $quantity,
+                'trip_id' => $trip->id,
+                'reason' => $note,
+                'created_by' => $by?->id,
+            ]);
+
+            $trip->loadMissing('driver', 'vehicle');
+            Activity::log('stock.loaded', "Loaded {$type->format($quantity)} of {$type->label()} from the warehouse onto {$trip->vehicle->plate_number} ({$trip->driver->name})", $movement, user: $by);
+
+            return $movement;
+        });
+    }
+
+    /**
+     * Take back a warehouse load that was entered by mistake. Only while the
+     * birds are still on the vehicle (not delivered or handed on).
+     */
+    public function unload(StockMovement $movement, ?User $by = null): void
+    {
+        if ($movement->type !== StockMovementType::Loaded || $movement->trip === null) {
+            throw new BusinessRuleException(__('Only stock loaded from the warehouse onto a trip can be taken back.'));
         }
 
-        return StockMovement::create([
-            'movement_date' => today()->toDateString(),
-            'poultry_type' => $type,
-            'type' => StockMovementType::Loaded,
-            'quantity' => $quantity,
-            'warehouse_change' => -$quantity,
-            'vehicle_change' => $quantity,
-            'trip_id' => $trip->id,
-            'reason' => $note,
-            'created_by' => $by?->id,
-        ]);
+        $type = $movement->poultry_type;
+
+        if ($this->tripBalance($movement->trip, $type) + 0.001 < (float) $movement->quantity) {
+            throw new BusinessRuleException(__('Some of these birds were already delivered or handed on, so the load cannot be taken back. Return what is left to the warehouse instead.'));
+        }
+
+        $movement->delete();
+
+        Activity::log('stock.unloaded', "Took back {$type->format((float) $movement->quantity)} of {$type->label()} loaded by mistake", $movement->trip, user: $by);
     }
 
     /** Dead birds, weight loss or missing stock. */

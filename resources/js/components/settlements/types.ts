@@ -1,5 +1,5 @@
-import type { PoultryType } from '@/lib/poultry';
-import type { DateNavProps, OrderStatus } from '@/types/app';
+import type { PoultryType } from "@/lib/poultry";
+import type { DateNavProps, OrderStatus } from "@/types/app";
 
 /*
 | Shapes sent by App\Services\SettlementService.
@@ -87,16 +87,61 @@ export type DriverDay = {
     driver: { id: number; name: string; phone: string };
     vehicle: { name: string; plate_number: string };
     shift: number;
-    status: 'planned' | 'dispatched' | 'completed';
+    status: "planned" | "dispatched" | "completed";
     pickups: DriverPickup[];
     deliveries: DriverDelivery[];
     stock: DriverStock[];
     totals: DriverTotals;
 };
 
+/** One trip: one vehicle on one day, with every driver who took it out. */
+export type TripDay = {
+    key: string;
+    date: string;
+    /** 1, 2, 3... for the trips of that day, in the order they were made. */
+    number: number;
+    vehicle: { id?: number; name: string; plate_number: string };
+    status: "planned" | "dispatched" | "completed";
+    drivers: {
+        trip_id: number;
+        id: number;
+        name: string;
+        phone: string;
+        shift: number;
+        status: "planned" | "dispatched" | "completed";
+        deliveries: number;
+        deliveries_done: number;
+        received: number;
+        received_cash: number;
+    }[];
+    pickups: (DriverPickup & { driver: string })[];
+    deliveries: (DriverDelivery & { driver: string })[];
+    /** For the whole trip: hand-overs between its drivers cancel out. */
+    stock: {
+        poultry_type: PoultryType;
+        collected: number;
+        loaded: number;
+        /** Everything put on the vehicle. */
+        total: number;
+        delivered: number;
+        returned: number;
+        lost: number;
+        left: number;
+    }[];
+    totals: DriverTotals;
+};
+
 export type DriverReport = {
     date: string;
     drivers: DriverDay[];
+    trips: TripDay[];
+    totals: DriverTotals;
+};
+
+export type TripsPageProps = {
+    filters: { from: string; to: string };
+    today: string;
+    trips: TripDay[];
     totals: DriverTotals;
 };
 
@@ -143,7 +188,7 @@ export type ExpenseLine = {
     amount: number;
     paid: number;
     remaining: number;
-    status: 'paid' | 'partial' | 'unpaid';
+    status: "paid" | "partial" | "unpaid";
 };
 
 type ExpenseBlock = {
@@ -155,25 +200,25 @@ export type AccountReport = {
     date: string;
     vendors: {
         rows: VendorLine[];
-        totals: Record<'opening' | 'bought' | 'paid' | 'closing', number>;
+        totals: Record<"opening" | "bought" | "paid" | "closing", number>;
         owed_all: number;
     };
     customers: {
         rows: CustomerLine[];
         totals: Record<
-            | 'opening'
-            | 'billed'
-            | 'received_at_delivery'
-            | 'received_later'
-            | 'received'
-            | 'closing',
+            | "opening"
+            | "billed"
+            | "received_at_delivery"
+            | "received_later"
+            | "received"
+            | "closing",
             number
         >;
         owed_all: number;
     };
     drivers: {
         rows: DriverCashLine[];
-        totals: Record<'received' | 'cash' | 'other', number>;
+        totals: Record<"received" | "cash" | "other", number>;
         settled: boolean;
     };
     expenses: ExpenseBlock;
