@@ -20,7 +20,11 @@ class UserRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $this->merge(['is_active' => $this->has('is_active') ? $this->boolean('is_active') : true]);
+        $this->merge([
+            'is_active' => $this->has('is_active') ? $this->boolean('is_active') : true,
+            // Only a Munshi has the switch; for anyone else it is off.
+            'app_access' => $this->input('role') === UserRole::Accountant->value && $this->boolean('app_access'),
+        ]);
 
         if ($this->filled('phone')) {
             $this->merge(['phone' => PhoneNumber::normalize($this->string('phone')->toString()) ?? $this->input('phone')]);
@@ -46,6 +50,7 @@ class UserRequest extends FormRequest
             ],
             'role' => ['required', Rule::enum(UserRole::class)],
             'is_active' => ['boolean'],
+            'app_access' => ['boolean'],
             'password' => [$user ? 'nullable' : 'required', 'string', Password::defaults()],
         ];
     }

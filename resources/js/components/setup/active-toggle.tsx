@@ -4,19 +4,21 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 
 /**
- * The "Active" tick box for a form. It always submits `is_active` as 1 or 0,
- * because the server treats a missing field as "yes".
+ * The "Active" tick box for a form. It always submits `is_active` (or
+ * `name`) as 1 or 0, because the server treats a missing field as "yes".
  */
 export function ActiveToggle({
     defaultChecked,
     label,
     hint,
     disabled = false,
+    name = 'is_active',
 }: {
     defaultChecked: boolean;
     label: string;
     hint?: ReactNode;
     disabled?: boolean;
+    name?: string;
 }) {
     const [on, setOn] = useState(defaultChecked);
 
@@ -27,7 +29,7 @@ export function ActiveToggle({
                 disabled ? 'opacity-70' : 'cursor-pointer',
             )}
         >
-            <input type="hidden" name="is_active" value={on ? '1' : '0'} />
+            <input type="hidden" name={name} value={on ? '1' : '0'} />
             <Checkbox
                 checked={on}
                 disabled={disabled}

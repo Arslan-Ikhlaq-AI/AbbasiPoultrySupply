@@ -66,8 +66,9 @@ class UserController extends Controller
             $this->syncDriver($user->load('driver'));
         });
 
-        if (! $user->is_active) {
-            $user->tokens()->delete(); // signs the mobile app out too
+        // Switched off, or a Munshi whose app access was taken away: sign the app out.
+        if (! $user->is_active || ($user->role === UserRole::Accountant && ! $user->app_access)) {
+            $user->tokens()->delete();
         }
 
         Activity::log('user.updated', "Updated the login for {$user->name}", $user);

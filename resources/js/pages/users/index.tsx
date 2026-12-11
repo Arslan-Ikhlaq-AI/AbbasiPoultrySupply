@@ -40,6 +40,8 @@ type StaffUser = {
     role: UserRole;
     role_label: string;
     is_active: boolean;
+    /** A Munshi allowed to use the mobile app. */
+    app_access: boolean;
     /** Set when this login belongs to a driver profile. */
     driver_id: number | null;
 };
@@ -69,7 +71,9 @@ const ROLE_INFO: Record<
     accountant: {
         icon: Wallet,
         tone: "good",
-        explain: t("Collects payments and sees the reports."),
+        explain: t(
+            "Collects payments and sees the reports. Can be allowed the mobile app.",
+        ),
     },
     driver: {
         icon: Truck,
@@ -328,6 +332,11 @@ function UserRow({
                         </Pill>
                     </Link>
                 )}
+                {user.role === "accountant" && user.app_access && (
+                    <Pill tone="info" icon={Smartphone}>
+                        {t("Munshi app")}
+                    </Pill>
+                )}
                 {user.is_active ? (
                     <Pill tone="good" icon={CheckCircle2}>
                         {t("Active")}
@@ -390,7 +399,9 @@ function UserFields({
                     hint={
                         role === "driver"
                             ? t("Needed for drivers. They can log in with it.")
-                            : undefined
+                            : role === "accountant"
+                              ? t("They can log in to the app with it too.")
+                              : undefined
                     }
                     error={errors.phone}
                 >
@@ -529,6 +540,17 @@ function UserFields({
                     className="h-12"
                 />
             </Field>
+
+            {role === "accountant" && (
+                <ActiveToggle
+                    name="app_access"
+                    defaultChecked={user?.app_access ?? false}
+                    label={t("Can use the mobile app")}
+                    hint={t(
+                        "They log in to the Abbasi app with their email or phone and this password, and see the Collection screen: yesterday's deliveries, unpaid orders and everyone who owes. Untick to stop it; they are signed out of the app.",
+                    )}
+                />
+            )}
 
             <ActiveToggle
                 defaultChecked={user?.is_active ?? true}

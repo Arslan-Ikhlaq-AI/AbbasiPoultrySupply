@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\UserRole;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
 use App\Models\User;
@@ -42,6 +43,11 @@ class AuthController extends Controller
 
         if (! $user->is_active) {
             throw ValidationException::withMessages(['login' => 'This account has been switched off.']);
+        }
+
+        // A Munshi needs the admin to switch the mobile app on for them (Users & roles).
+        if ($user->role === UserRole::Accountant && ! $user->app_access) {
+            throw ValidationException::withMessages(['login' => 'The mobile app is not switched on for this login. Ask the admin to allow it in Users & roles.']);
         }
 
         return response()->json([

@@ -66,6 +66,7 @@ class DemoDataSeeder extends Seeder
 
         $manager = $staff('Usman Manager', 'manager@abbasipoultrysupply.com', UserRole::Manager);
         $munshi = $staff('Munshi Aslam', 'munshi@abbasipoultrysupply.com', UserRole::Accountant);
+        $munshi->update(['app_access' => true]); // can use the mobile app
         $driverLogin = $staff('Bilal Ahmed', 'driver@abbasipoultrysupply.com', UserRole::Driver, '923014440001');
 
         // --- Drivers and vehicles ----------------------------------------

@@ -32,7 +32,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'password', 'role', 'phone', 'is_active'])]
+#[Fillable(['name', 'email', 'password', 'role', 'phone', 'is_active', 'app_access'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 // To turn email verification back on: add "MustVerifyEmail" here and re-enable
 // Features::emailVerification() in config/fortify.php.
@@ -56,6 +56,7 @@ class User extends Authenticatable implements PasskeyUser
             'two_factor_confirmed_at' => 'datetime',
             'role' => UserRole::class,
             'is_active' => 'boolean',
+            'app_access' => 'boolean',
         ];
     }
 
@@ -75,6 +76,20 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /** May this user do things in the given area? See UserRole::abilities(). */
+    /**
+     * May this login use the mobile app? Drivers always may; a Munshi only
+     * when an admin has switched the app on for them; other roles use the
+     * website.
+     */
+    public function canUseApp(): bool
+    {
+        return $this->is_active && match ($this->role) {
+            UserRole::Driver => true,
+            UserRole::Accountant => $this->app_access,
+            default => false,
+        };
+    }
+
     public function allowed(string $ability): bool
     {
         return $this->is_active && $this->role->can($ability);

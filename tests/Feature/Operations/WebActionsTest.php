@@ -455,6 +455,30 @@ class WebActionsTest extends TestCase
         $this->assertSame(UserRole::Admin, $this->user->fresh()->role);
     }
 
+    public function test_the_owner_switches_the_mobile_app_on_and_off_for_a_munshi(): void
+    {
+        $munshi = ['name' => 'Munshi Aslam', 'email' => 'munshi@example.com', 'role' => 'accountant'];
+
+        $this->post(route('users.store'), [...$munshi, 'password' => 'secret-pass-1', 'app_access' => '1'])
+            ->assertRedirect(route('users.index'));
+
+        $user = User::where('email', 'munshi@example.com')->sole();
+        $this->assertTrue($user->app_access);
+        $this->assertTrue($user->canUseApp());
+        $user->createToken('mobile');
+
+        // Taking the app away signs them out of it, but they keep the website.
+        $this->put(route('users.update', $user), [...$munshi, 'is_active' => '1', 'app_access' => '0']);
+
+        $this->assertFalse($user->fresh()->app_access);
+        $this->assertTrue($user->fresh()->is_active);
+        $this->assertSame(0, $user->tokens()->count());
+
+        // Only a Munshi has the switch.
+        $this->put(route('users.update', $user), [...$munshi, 'role' => 'manager', 'app_access' => '1']);
+        $this->assertFalse($user->fresh()->app_access);
+    }
+
     public function test_a_driver_login_made_in_users_gets_a_driver_profile(): void
     {
         // A driver needs a phone number.

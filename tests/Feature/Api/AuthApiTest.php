@@ -38,6 +38,22 @@ class AuthApiTest extends TestCase
             ->assertJsonValidationErrors('login');
     }
 
+    public function test_a_munshi_logs_in_to_the_app_only_once_the_admin_allows_it(): void
+    {
+        $munshi = User::factory()->role(UserRole::Accountant)->create(['email' => 'munshi@example.com']);
+
+        $this->postJson('/api/v1/login', ['login' => 'munshi@example.com', 'password' => 'password'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('login');
+
+        $munshi->update(['app_access' => true]);
+
+        $this->postJson('/api/v1/login', ['login' => 'munshi@example.com', 'password' => 'password'])
+            ->assertOk()
+            ->assertJsonPath('user.role', 'accountant')
+            ->assertJsonPath('user.app_access', true);
+    }
+
     public function test_the_api_needs_a_token(): void
     {
         $this->getJson('/api/v1/orders')->assertUnauthorized();

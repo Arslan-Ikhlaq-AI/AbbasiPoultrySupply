@@ -24,6 +24,8 @@ class UserResource extends JsonResource
             'role' => $this->role->value,
             'role_label' => $this->role->label(),
             'is_active' => $this->is_active,
+            // A Munshi switched on for the mobile app.
+            'app_access' => $this->app_access,
             'driver_id' => $this->whenLoaded('driver', fn () => $this->driver?->id),
         ];
     }
