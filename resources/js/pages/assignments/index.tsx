@@ -1,19 +1,20 @@
-import { Link } from '@inertiajs/react';
-import { Plus, Truck, Users } from 'lucide-react';
-import { useState } from 'react';
-import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
-import { DateNav, EmptyState, FormDialog, Page } from '@/components/app';
-import { HandoverDialog } from '@/components/fleet/handover-dialog';
-import { TripCard } from '@/components/fleet/trip-card';
-import type { TripWithTasks } from '@/components/fleet/trip-card';
-import { TripFormDialog } from '@/components/fleet/trip-form-dialog';
-import { UnassignedPanel } from '@/components/fleet/unassigned-panel';
-import { Button } from '@/components/ui/button';
-import { t } from '@/lib/i18n';
-import { neighbours } from '@/lib/trips';
-import { index as assignmentsIndex } from '@/routes/assignments';
-import { index as fleetIndex } from '@/routes/fleet';
-import type { DateNavProps, Driver, Order, Pickup, Vehicle } from '@/types/app';
+import { Link } from "@inertiajs/react";
+import { Plus, Truck, Users } from "lucide-react";
+import { useState } from "react";
+import AssignmentController from "@/actions/App/Http/Controllers/AssignmentController";
+import { DateNav, EmptyState, FormDialog, Page } from "@/components/app";
+import { HandoverDialog } from "@/components/fleet/handover-dialog";
+import { TripCard } from "@/components/fleet/trip-card";
+import type { TripWithTasks } from "@/components/fleet/trip-card";
+import { TripFormDialog } from "@/components/fleet/trip-form-dialog";
+import { UnassignedPanel } from "@/components/fleet/unassigned-panel";
+import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
+import { neighbours } from "@/lib/trips";
+import { index as assignmentsIndex } from "@/routes/assignments";
+import { index as driversIndex } from "@/routes/drivers";
+import { index as vehiclesIndex } from "@/routes/vehicles";
+import type { DateNavProps, Driver, Order, Pickup, Vehicle } from "@/types/app";
 
 type Props = DateNavProps & {
     trips: TripWithTasks[];
@@ -47,10 +48,10 @@ export default function Assignments({
 
     return (
         <Page
-            eyebrow={t('Deliver')}
+            eyebrow={t("Deliver")}
             title={t("Today's drivers")}
             description={t(
-                'Choose who drives which vehicle on this day, then give each driver their pickups and deliveries. One vehicle can go out with two drivers in turn: add both on it, then hand it over when the first is done.',
+                "Choose who drives which vehicle on this day, then give each driver their pickups and deliveries. One vehicle can go out with two drivers in turn: add both on it, then hand it over when the first is done.",
             )}
             actions={
                 canAdd && (
@@ -59,7 +60,7 @@ export default function Assignments({
                         className="h-12 rounded-xl px-5 text-base font-bold shadow-md shadow-primary/20"
                     >
                         <Plus />
-                        {t('Add driver for this day')}
+                        {t("Add driver for this day")}
                     </Button>
                 )
             }
@@ -84,22 +85,30 @@ export default function Assignments({
                     icon={Users}
                     title={
                         drivers.length === 0 && vehicles.length === 0
-                            ? t('No drivers or vehicles yet')
+                            ? t("No drivers or vehicles yet")
                             : drivers.length === 0
-                              ? t('No drivers yet')
-                              : t('No vehicles yet')
+                              ? t("No drivers yet")
+                              : t("No vehicles yet")
                     }
                     description={t(
-                        'First add your drivers and your vehicles. Then come back here to choose who drives what.',
+                        "First add your drivers and your vehicles. Then come back here to choose who drives what.",
                     )}
                     action={
                         <Button
                             asChild
                             className="h-12 rounded-xl px-5 text-base font-bold"
                         >
-                            <Link href={fleetIndex()}>
+                            <Link
+                                href={
+                                    drivers.length === 0
+                                        ? driversIndex()
+                                        : vehiclesIndex()
+                                }
+                            >
                                 <Plus />
-                                {t('Add drivers & vehicles')}
+                                {drivers.length === 0
+                                    ? t("Add drivers")
+                                    : t("Add vehicles")}
                             </Link>
                         </Button>
                     }
@@ -129,9 +138,9 @@ export default function Assignments({
                 canAdd && (
                     <EmptyState
                         icon={Truck}
-                        title={t('No driver chosen for this day')}
+                        title={t("No driver chosen for this day")}
                         description={t(
-                            'Pick a driver and the vehicle they will take. Then you can give them work.',
+                            "Pick a driver and the vehicle they will take. Then you can give them work.",
                         )}
                         action={
                             <Button
@@ -139,7 +148,7 @@ export default function Assignments({
                                 className="h-12 rounded-xl px-5 text-base font-bold"
                             >
                                 <Plus />
-                                {t('Add driver for this day')}
+                                {t("Add driver for this day")}
                             </Button>
                         }
                         className="bg-card"
@@ -166,21 +175,21 @@ export default function Assignments({
             <FormDialog
                 open={removing !== null}
                 onOpenChange={(open) => !open && setRemoving(null)}
-                title={t('Remove this driver from the day?')}
+                title={t("Remove this driver from the day?")}
                 description={
                     removing
                         ? t(
                               ':label. Their pickups and deliveries go back to "Not given to anyone yet".',
                               { label: removing.label },
                           )
-                        : ''
+                        : ""
                 }
                 action={
                     removing
                         ? AssignmentController.destroy.form(removing.id)
                         : null
                 }
-                submitLabel={t('Remove driver')}
+                submitLabel={t("Remove driver")}
                 destructive
             />
         </Page>

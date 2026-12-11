@@ -22,7 +22,7 @@ enum UserRole: string
     public function label(): string
     {
         return match ($this) {
-            self::Admin => 'Owner / Admin',
+            self::Admin => 'Super admin',
             self::Manager => 'Manager',
             self::Accountant => 'Accountant (Munshi)',
             self::Driver => 'Driver',

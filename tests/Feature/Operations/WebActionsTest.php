@@ -308,9 +308,9 @@ class WebActionsTest extends TestCase
         $this->post(route('fleet.drivers.store'), [
             'name' => 'Bilal Ahmed', 'phone' => '0301 1112223',
             'login_email' => 'bilal@example.com', 'login_password' => 'secret-pass-1',
-        ])->assertRedirect(route('fleet.index'));
+        ])->assertRedirect(route('drivers.index'));
         $this->post(route('fleet.vehicles.store'), ['name' => 'Shehzore 1', 'plate_number' => 'lea-1234', 'capacity_kg' => 2500])
-            ->assertRedirect(route('fleet.index'));
+            ->assertRedirect(route('vehicles.index'));
 
         $driver = Driver::sole();
         $vehicle = Vehicle::sole();
@@ -453,6 +453,41 @@ class WebActionsTest extends TestCase
         // The owner cannot take away their own access.
         $this->put(route('users.update', $this->user), ['name' => $this->user->name, 'email' => $this->user->email, 'role' => 'manager']);
         $this->assertSame(UserRole::Admin, $this->user->fresh()->role);
+    }
+
+    public function test_a_driver_login_made_in_users_gets_a_driver_profile(): void
+    {
+        // A driver needs a phone number.
+        $this->post(route('users.store'), ['name' => 'Bilal', 'email' => 'bilal@example.com', 'role' => 'driver', 'password' => 'secret-pass-1'])
+            ->assertSessionHasErrors('phone');
+
+        // An existing driver without a login is taken over, not copied.
+        $existing = Driver::factory()->create(['phone' => '923011112223', 'user_id' => null]);
+
+        $this->post(route('users.store'), [
+            'name' => 'Bilal Ahmed', 'email' => 'bilal@example.com', 'phone' => '0301 1112223', 'role' => 'driver', 'password' => 'secret-pass-1',
+        ])->assertRedirect(route('users.index'));
+
+        $user = User::where('email', 'bilal@example.com')->sole();
+        $this->assertSame('923011112223', $user->phone);
+        $this->assertSame($existing->id, $user->driver->id);
+        $this->assertSame('Bilal Ahmed', $existing->fresh()->name);
+
+        // A new driver login with a new number makes a new profile.
+        $this->post(route('users.store'), [
+            'name' => 'Hamza', 'email' => 'hamza@example.com', 'phone' => '0301 9998887', 'role' => 'driver', 'password' => 'secret-pass-1',
+        ]);
+        $hamza = User::where('email', 'hamza@example.com')->sole();
+        $this->assertSame('923019998887', $hamza->driver->phone);
+
+        // Switching the login off stops the driver working too; making them an accountant lets the profile go.
+        $this->put(route('users.update', $hamza), ['name' => 'Hamza', 'email' => 'hamza@example.com', 'phone' => '0301 9998887', 'role' => 'driver', 'is_active' => false]);
+        $this->assertFalse($hamza->driver->fresh()->is_active);
+
+        $profile = $hamza->driver;
+        $this->put(route('users.update', $hamza), ['name' => 'Hamza', 'email' => 'hamza@example.com', 'phone' => '0301 9998887', 'role' => 'accountant']);
+        $this->assertNull($profile->fresh()->user_id);
+        $this->assertModelExists($profile);
     }
 
     public function test_the_driver_screen_actions_work_for_the_drivers_own_tasks(): void

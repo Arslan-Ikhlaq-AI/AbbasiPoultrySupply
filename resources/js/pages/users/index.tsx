@@ -1,5 +1,5 @@
-import { Link, usePage } from '@inertiajs/react';
-import type { LucideIcon } from 'lucide-react';
+import { Link, usePage } from "@inertiajs/react";
+import type { LucideIcon } from "lucide-react";
 import {
     Ban,
     Check,
@@ -8,26 +8,29 @@ import {
     Mail,
     Pencil,
     Phone,
+    Search,
     ShieldCheck,
+    Smartphone,
     Truck,
     UserPlus,
     Users as UsersIcon,
     Wallet,
-} from 'lucide-react';
-import { useState } from 'react';
-import UserController from '@/actions/App/Http/Controllers/UserController';
-import { EmptyState, Field, FormDialog, Page, Pill } from '@/components/app';
-import type { Tone } from '@/components/app';
-import { Panel } from '@/components/dashboard/panel';
-import PasswordInput from '@/components/password-input';
-import { ActiveToggle } from '@/components/setup/active-toggle';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { t } from '@/lib/i18n';
-import { cn } from '@/lib/utils';
-import { index as fleetIndex } from '@/routes/fleet';
-import { index as usersIndex } from '@/routes/users';
-import type { UserRole } from '@/types/auth';
+} from "lucide-react";
+import { useState } from "react";
+import UserController from "@/actions/App/Http/Controllers/UserController";
+import { EmptyState, Field, FormDialog, Page, Pill } from "@/components/app";
+import type { Tone } from "@/components/app";
+import { Panel } from "@/components/dashboard/panel";
+import PasswordInput from "@/components/password-input";
+import { ActiveToggle } from "@/components/setup/active-toggle";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { matches, NoMatches } from "@/components/fleet/config-list";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
+import { index as driversIndex } from "@/routes/drivers";
+import { index as usersIndex } from "@/routes/users";
+import type { UserRole } from "@/types/auth";
 
 type StaffUser = {
     id: number;
@@ -55,23 +58,25 @@ const ROLE_INFO: Record<
 > = {
     admin: {
         icon: ShieldCheck,
-        tone: 'warning',
-        explain: t('Everything, including staff logins and setup.'),
+        tone: "warning",
+        explain: t("Everything, including users, roles and configuration."),
     },
     manager: {
         icon: ClipboardList,
-        tone: 'info',
-        explain: t('Buying, orders, drivers and stock.'),
+        tone: "info",
+        explain: t("Buying, orders, drivers and stock."),
     },
     accountant: {
         icon: Wallet,
-        tone: 'good',
-        explain: t('Collects payments and sees the reports.'),
+        tone: "good",
+        explain: t("Collects payments and sees the reports."),
     },
     driver: {
         icon: Truck,
-        tone: 'muted',
-        explain: t('Only their own tasks, in the mobile app.'),
+        tone: "muted",
+        explain: t(
+            "Only their own pickups and deliveries, in the driver app. Gets a driver profile.",
+        ),
     },
 };
 
@@ -80,57 +85,104 @@ export default function Users({ users, roles }: Props) {
     const [form, setForm] = useState<{ open: boolean; user: StaffUser | null }>(
         { open: false, user: null },
     );
+    const [roleFilter, setRoleFilter] = useState<UserRole | "all">("all");
+    const [search, setSearch] = useState("");
 
     const editing = form.user;
     const activeCount = users.filter((u) => u.is_active).length;
+    const shown = users.filter(
+        (u) =>
+            (roleFilter === "all" || u.role === roleFilter) &&
+            matches(search, u.name, u.email, u.phone),
+    );
 
     return (
         <Page
-            eyebrow={t('Setup')}
-            title={t('Staff logins')}
+            eyebrow={t("Configuration")}
+            title={t("Users & roles")}
             description={t(
-                'The people who can log in, and what each one is allowed to do.',
+                "Everyone who can log in: super admins, managers, accountants and drivers, and what each one may do.",
             )}
             actions={
                 <Button
                     onClick={() => setForm({ open: true, user: null })}
-                    className="h-12 rounded-xl px-5 text-base font-bold shadow-md shadow-primary/20"
+                    className="h-11 rounded-xl px-5 font-bold shadow-md shadow-primary/20"
                 >
                     <UserPlus />
-                    {t('Add person')}
+                    {t("Add user")}
                 </Button>
             }
         >
-            {/* Where driver logins come from */}
-            <div className="flex flex-wrap items-center gap-3 rounded-2xl border bg-card p-4">
-                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-orange/10 text-brand-orange">
-                    <Truck className="size-5" aria-hidden="true" />
-                </span>
-                <p className="min-w-0 flex-1 basis-56 text-sm">
-                    <span className="font-bold">{t('Adding a driver?')}</span>{' '}
-                    <span className="text-muted-foreground">
-                        {t(
-                            "Driver logins are normally made on the Drivers & vehicles page, together with the driver's details.",
-                        )}
-                    </span>
-                </p>
-                <Button
-                    asChild
-                    variant="outline"
-                    className="h-11 rounded-xl font-semibold"
-                >
-                    <Link href={fleetIndex()}>
-                        <Truck />
-                        {t('Drivers & vehicles')}
-                    </Link>
-                </Button>
-            </div>
+            {/* One card per role: how many, what they may do; tap to show only them. */}
+            <section
+                aria-label={t("Roles")}
+                className="grid grid-cols-2 gap-3 xl:grid-cols-4"
+            >
+                {roles.map((role) => {
+                    const info = ROLE_INFO[role.value];
+                    const Icon = info.icon;
+                    const count = users.filter(
+                        (u) => u.role === role.value,
+                    ).length;
+                    const selected = roleFilter === role.value;
+
+                    return (
+                        <button
+                            key={role.value}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() =>
+                                setRoleFilter(selected ? "all" : role.value)
+                            }
+                            className={cn(
+                                "flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 text-start shadow-card transition-all hover:-translate-y-0.5 hover:shadow-card-hover focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+                                selected &&
+                                    "border-primary ring-1 ring-primary",
+                            )}
+                        >
+                            <span className="flex items-center justify-between gap-2">
+                                <Pill tone={info.tone} icon={Icon}>
+                                    {t(role.label)}
+                                </Pill>
+                                <span className="text-2xl font-bold tabular-nums">
+                                    {count}
+                                </span>
+                            </span>
+                            <span className="line-clamp-2 text-xs text-muted-foreground">
+                                {info.explain}
+                            </span>
+                        </button>
+                    );
+                })}
+            </section>
 
             <Panel>
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-6 sm:pt-5">
-                    <h2 className="text-base font-bold">{t('People')}</h2>
+                <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                    <div className="relative w-full sm:max-w-xs">
+                        <Search
+                            className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                            aria-hidden="true"
+                        />
+                        <Input
+                            type="search"
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            placeholder={t("Search name, email, phone")}
+                            aria-label={t("Search name, email, phone")}
+                            className="h-10 rounded-xl ps-9"
+                        />
+                    </div>
                     <p className="text-xs font-medium text-muted-foreground">
-                        {t(':count in total · :active_count can log in', {
+                        {roleFilter !== "all" && (
+                            <button
+                                type="button"
+                                onClick={() => setRoleFilter("all")}
+                                className="me-3 font-semibold text-primary hover:underline"
+                            >
+                                {t("Show all roles")}
+                            </button>
+                        )}
+                        {t(":count in total · :active_count can log in", {
                             count: users.length,
                             active_count: activeCount,
                         })}
@@ -140,15 +192,22 @@ export default function Users({ users, roles }: Props) {
                 {users.length === 0 ? (
                     <EmptyState
                         icon={UsersIcon}
-                        title={t('No logins yet')}
+                        title={t("No logins yet")}
                         description={t(
-                            'Press "Add person" to give someone a login.',
+                            'Press "Add user" to give someone a login.',
                         )}
                         className="m-4 sm:m-6"
                     />
+                ) : shown.length === 0 ? (
+                    <NoMatches
+                        onClear={() => {
+                            setSearch("");
+                            setRoleFilter("all");
+                        }}
+                    />
                 ) : (
-                    <ul className="mt-4 divide-y border-t">
-                        {users.map((user) => (
+                    <ul className="divide-y">
+                        {shown.map((user) => (
                             <UserRow
                                 key={user.id}
                                 user={user}
@@ -165,16 +224,16 @@ export default function Users({ users, roles }: Props) {
                 onOpenChange={(open) => setForm((f) => ({ ...f, open }))}
                 title={
                     editing
-                        ? t('Change :name', { name: editing.name })
-                        : t('Add a person')
+                        ? t("Change :name", { name: editing.name })
+                        : t("Add a user")
                 }
                 description={
                     editing
                         ? t(
-                              'Change their details, what they may do, or their password.',
+                              "Change their details, what they may do, or their password.",
                           )
                         : t(
-                              'They log in with the email and password you enter here.',
+                              "They log in with the email (or phone) and password you enter here, on the website or in the app.",
                           )
                 }
                 action={
@@ -182,8 +241,8 @@ export default function Users({ users, roles }: Props) {
                         ? UserController.update.form(editing.id)
                         : UserController.store.form()
                 }
-                submitLabel={editing ? t('Save changes') : t('Add person')}
-                formKey={editing?.id ?? 'new'}
+                submitLabel={editing ? t("Save changes") : t("Add user")}
+                formKey={editing?.id ?? "new"}
                 wide
             >
                 {(errors) => (
@@ -213,18 +272,18 @@ function UserRow({
     return (
         <li
             className={cn(
-                'flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-6',
-                !user.is_active && 'bg-muted/40',
+                "flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 transition-colors hover:bg-muted/30 sm:px-6",
+                !user.is_active && "bg-muted/40",
             )}
         >
             <span
                 className={cn(
-                    'flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-foreground uppercase',
-                    !user.is_active && 'opacity-50',
+                    "flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-base font-bold text-primary-foreground uppercase",
+                    !user.is_active && "opacity-50",
                 )}
                 aria-hidden="true"
             >
-                {user.name.trim().charAt(0) || '?'}
+                {user.name.trim().charAt(0) || "?"}
             </span>
 
             <div className="min-w-0 flex-1 basis-56">
@@ -232,7 +291,7 @@ function UserRow({
                     <span className="truncate">{user.name}</span>
                     {isMe && (
                         <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                            {t('You')}
+                            {t("You")}
                         </span>
                     )}
                 </p>
@@ -260,13 +319,22 @@ function UserRow({
                 <Pill tone={info.tone} icon={info.icon}>
                     {t(user.role_label)}
                 </Pill>
+                {user.role === "driver" && (
+                    <Link href={driversIndex()}>
+                        <Pill tone="info" icon={Smartphone}>
+                            {user.driver_id
+                                ? t("Driver app · profile linked")
+                                : t("Driver app")}
+                        </Pill>
+                    </Link>
+                )}
                 {user.is_active ? (
                     <Pill tone="good" icon={CheckCircle2}>
-                        {t('Active')}
+                        {t("Active")}
                     </Pill>
                 ) : (
                     <Pill tone="critical" icon={Ban}>
-                        {t('Cannot log in')}
+                        {t("Cannot log in")}
                     </Pill>
                 )}
             </div>
@@ -275,10 +343,10 @@ function UserRow({
                 variant="outline"
                 onClick={onEdit}
                 className="ms-auto h-11 rounded-xl font-semibold"
-                aria-label={t('Change :name', { name: user.name })}
+                aria-label={t("Change :name", { name: user.name })}
             >
                 <Pencil />
-                {t('Change')}
+                {t("Change")}
             </Button>
         </li>
     );
@@ -295,13 +363,13 @@ function UserFields({
     isMe: boolean;
     errors: Record<string, string>;
 }) {
-    const [role, setRole] = useState<UserRole>(user?.role ?? 'manager');
+    const [role, setRole] = useState<UserRole>(user?.role ?? "manager");
 
     return (
         <>
             <div className="grid gap-4 sm:grid-cols-2">
                 <Field
-                    label={t('Name')}
+                    label={t("Name")}
                     htmlFor="user-name"
                     error={errors.name}
                 >
@@ -310,15 +378,20 @@ function UserFields({
                         name="name"
                         required
                         autoFocus={!user}
-                        defaultValue={user?.name ?? ''}
+                        defaultValue={user?.name ?? ""}
                         autoComplete="off"
                         className="h-12"
                     />
                 </Field>
                 <Field
-                    label={t('Phone')}
+                    label={t("Phone")}
                     htmlFor="user-phone"
-                    optional
+                    optional={role !== "driver"}
+                    hint={
+                        role === "driver"
+                            ? t("Needed for drivers. They can log in with it.")
+                            : undefined
+                    }
                     error={errors.phone}
                 >
                     <Input
@@ -326,8 +399,9 @@ function UserFields({
                         name="phone"
                         type="tel"
                         inputMode="tel"
+                        required={role === "driver"}
                         maxLength={20}
-                        defaultValue={user?.phone ?? ''}
+                        defaultValue={user?.phone ?? ""}
                         placeholder="0300 1234567"
                         autoComplete="off"
                         className="h-12"
@@ -336,9 +410,9 @@ function UserFields({
             </div>
 
             <Field
-                label={t('Email')}
+                label={t("Email")}
                 htmlFor="user-email"
-                hint={t('They type this to log in.')}
+                hint={t("They type this to log in.")}
                 error={errors.email}
             >
                 <Input
@@ -347,17 +421,17 @@ function UserFields({
                     type="email"
                     inputMode="email"
                     required
-                    defaultValue={user?.email ?? ''}
+                    defaultValue={user?.email ?? ""}
                     autoComplete="off"
                     className="h-12"
                 />
             </Field>
 
-            <Field label={t('What may they do?')} error={errors.role}>
+            <Field label={t("What may they do?")} error={errors.role}>
                 <input type="hidden" name="role" value={role} />
                 <div
                     role="radiogroup"
-                    aria-label={t('Role')}
+                    aria-label={t("Role")}
                     className="grid grid-cols-1 gap-2 sm:grid-cols-2"
                 >
                     {roles.map((option) => {
@@ -365,7 +439,7 @@ function UserFields({
                         const Icon = info.icon;
                         const selected = option.value === role;
                         // The owner cannot take away their own owner access.
-                        const locked = isMe && option.value !== 'admin';
+                        const locked = isMe && option.value !== "admin";
 
                         return (
                             <button
@@ -376,18 +450,18 @@ function UserFields({
                                 disabled={locked}
                                 onClick={() => setRole(option.value)}
                                 className={cn(
-                                    'flex min-h-20 items-start gap-3 rounded-xl border-2 p-3 text-start transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50',
+                                    "flex min-h-20 items-start gap-3 rounded-xl border-2 p-3 text-start transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50",
                                     selected
-                                        ? 'border-primary bg-primary/[0.06]'
-                                        : 'bg-card hover:bg-muted',
+                                        ? "border-primary bg-primary/[0.06]"
+                                        : "bg-card hover:bg-muted",
                                 )}
                             >
                                 <span
                                     className={cn(
-                                        'flex size-10 shrink-0 items-center justify-center rounded-lg',
+                                        "flex size-10 shrink-0 items-center justify-center rounded-lg",
                                         selected
-                                            ? 'bg-primary text-primary-foreground'
-                                            : 'bg-muted text-muted-foreground',
+                                            ? "bg-primary text-primary-foreground"
+                                            : "bg-muted text-muted-foreground",
                                     )}
                                 >
                                     {selected ? (
@@ -417,28 +491,32 @@ function UserFields({
                 {isMe && (
                     <p className="text-xs text-muted-foreground">
                         {t(
-                            'This is your own login, so it stays an owner login.',
+                            "This is your own login, so it stays an owner login.",
                         )}
                     </p>
                 )}
-                {role === 'driver' && !user?.driver_id && (
-                    <p className="text-xs font-semibold text-status-warning-text">
+                {role === "driver" && !user?.driver_id && (
+                    <p className="flex items-start gap-1.5 text-xs font-medium text-muted-foreground">
+                        <Truck
+                            className="mt-px size-3.5 shrink-0"
+                            aria-hidden="true"
+                        />
                         {t(
-                            'Tip: add drivers on the Drivers & vehicles page instead, so they also get their driver details.',
+                            "A driver profile is made for them too (Configuration → Drivers), so they can be given trips and show in the driver settlement.",
                         )}
                     </p>
                 )}
             </Field>
 
             <Field
-                label={user ? t('New password') : t('Password')}
+                label={user ? t("New password") : t("Password")}
                 htmlFor="user-password"
                 optional={user !== null}
                 hint={
                     user
-                        ? t('Leave empty to keep the password they have now.')
+                        ? t("Leave empty to keep the password they have now.")
                         : t(
-                              '12 or more characters, with a capital letter, a number and a symbol.',
+                              "12 or more characters, with a capital letter, a number and a symbol.",
                           )
                 }
                 error={errors.password}
@@ -455,12 +533,12 @@ function UserFields({
             <ActiveToggle
                 defaultChecked={user?.is_active ?? true}
                 disabled={isMe}
-                label={t('Can log in')}
+                label={t("Can log in")}
                 hint={
                     isMe
-                        ? t('You cannot switch off your own login.')
+                        ? t("You cannot switch off your own login.")
                         : t(
-                              'Untick to stop this person logging in. They are also signed out of the mobile app.',
+                              "Untick to stop this person logging in. They are also signed out of the mobile app.",
                           )
                 }
             />
@@ -469,5 +547,8 @@ function UserFields({
 }
 
 Users.layout = {
-    breadcrumbs: [{ title: t('Staff logins'), href: usersIndex() }],
+    breadcrumbs: [
+        { title: t("Configuration"), href: usersIndex() },
+        { title: t("Users & roles"), href: usersIndex() },
+    ],
 };

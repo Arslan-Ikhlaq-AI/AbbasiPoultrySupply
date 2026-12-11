@@ -115,7 +115,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('assignments/{trip}/send', [AssignmentController::class, 'send'])->name('assignments.send');
         Route::post('assignments/{trip}/handover', [AssignmentController::class, 'handover'])->name('assignments.handover');
 
-        Route::get('fleet', [FleetController::class, 'index'])->name('fleet.index');
+        // Configuration: drivers and vehicles each have their own page. /fleet is the old link.
+        Route::redirect('fleet', 'drivers')->name('fleet.index');
+        Route::get('drivers', [FleetController::class, 'drivers'])->name('drivers.index');
+        Route::get('vehicles', [FleetController::class, 'vehicles'])->name('vehicles.index');
         Route::post('fleet/drivers', [FleetController::class, 'storeDriver'])->name('fleet.drivers.store');
         Route::put('fleet/drivers/{driver}', [FleetController::class, 'updateDriver'])->name('fleet.drivers.update');
         Route::delete('fleet/drivers/{driver}', [FleetController::class, 'destroyDriver'])->name('fleet.drivers.destroy');

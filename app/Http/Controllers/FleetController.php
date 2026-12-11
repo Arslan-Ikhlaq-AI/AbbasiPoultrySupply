@@ -18,20 +18,34 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The list of drivers and vehicles (who and what we have).
+ * Configuration: drivers (with their app login) and vehicles, each on its own page.
  * Pairing them for a day happens on the assignments page.
  */
 class FleetController extends Controller
 {
-    public function index(Request $request): Response
+    /** Configuration → Drivers: everyone who drives for us, with their app login. */
+    public function drivers(Request $request): Response
     {
-        return Inertia::render('fleet/index', [
-            'drivers' => DriverResource::collection(
-                Driver::query()->with('user')->orderByDesc('is_active')->orderBy('name')->get(),
-            )->resolve($request),
-            'vehicles' => VehicleResource::collection(
-                Vehicle::query()->orderByDesc('is_active')->orderBy('name')->get(),
-            )->resolve($request),
+        $drivers = Driver::query()->with('user')->withCount('trips')->orderByDesc('is_active')->orderBy('name')->get();
+
+        return Inertia::render('fleet/drivers', [
+            'drivers' => $drivers->map(fn (Driver $driver) => [
+                ...(new DriverResource($driver))->resolve($request),
+                'trips_count' => $driver->trips_count,
+            ])->values(),
+        ]);
+    }
+
+    /** Configuration → Vehicles: every vehicle we have. */
+    public function vehicles(Request $request): Response
+    {
+        $vehicles = Vehicle::query()->withCount('trips')->orderByDesc('is_active')->orderBy('name')->get();
+
+        return Inertia::render('fleet/vehicles', [
+            'vehicles' => $vehicles->map(fn (Vehicle $vehicle) => [
+                ...(new VehicleResource($vehicle))->resolve($request),
+                'trips_count' => $vehicle->trips_count,
+            ])->values(),
         ]);
     }
 
@@ -46,7 +60,7 @@ class FleetController extends Controller
 
         $this->toast(__(':name added.', ['name' => $driver->name]));
 
-        return to_route('fleet.index');
+        return to_route('drivers.index');
     }
 
     public function updateDriver(DriverRequest $request, Driver $driver): RedirectResponse
@@ -58,7 +72,7 @@ class FleetController extends Controller
 
         $this->toast(__(':name updated.', ['name' => $driver->name]));
 
-        return to_route('fleet.index');
+        return to_route('drivers.index');
     }
 
     public function destroyDriver(Driver $driver): RedirectResponse
@@ -66,7 +80,7 @@ class FleetController extends Controller
         if ($driver->trips()->exists()) {
             $this->toast(__(':name has past trips, so it cannot be deleted. Mark it inactive instead.', ['name' => $driver->name]), 'error');
 
-            return to_route('fleet.index');
+            return to_route('drivers.index');
         }
 
         $driver->user?->delete();
@@ -74,7 +88,7 @@ class FleetController extends Controller
 
         $this->toast(__(':name deleted.', ['name' => $driver->name]));
 
-        return to_route('fleet.index');
+        return to_route('drivers.index');
     }
 
     public function storeVehicle(VehicleRequest $request): RedirectResponse
@@ -83,7 +97,7 @@ class FleetController extends Controller
 
         $this->toast(__(':plate_number added.', ['plate_number' => $vehicle->plate_number]));
 
-        return to_route('fleet.index');
+        return to_route('vehicles.index');
     }
 
     public function updateVehicle(VehicleRequest $request, Vehicle $vehicle): RedirectResponse
@@ -92,7 +106,7 @@ class FleetController extends Controller
 
         $this->toast(__(':plate_number updated.', ['plate_number' => $vehicle->plate_number]));
 
-        return to_route('fleet.index');
+        return to_route('vehicles.index');
     }
 
     public function destroyVehicle(Vehicle $vehicle): RedirectResponse
@@ -100,14 +114,14 @@ class FleetController extends Controller
         if ($vehicle->trips()->exists()) {
             $this->toast(__(':plate_number has past trips, so it cannot be deleted. Mark it inactive instead.', ['plate_number' => $vehicle->plate_number]), 'error');
 
-            return to_route('fleet.index');
+            return to_route('vehicles.index');
         }
 
         $vehicle->delete();
 
         $this->toast(__(':plate_number deleted.', ['plate_number' => $vehicle->plate_number]));
 
-        return to_route('fleet.index');
+        return to_route('vehicles.index');
     }
 
     /**

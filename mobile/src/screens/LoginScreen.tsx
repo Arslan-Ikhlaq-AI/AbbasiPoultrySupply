@@ -1,21 +1,74 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+    Alert,
     Image,
+    Pressable,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
     StyleSheet,
     Text,
 } from 'react-native';
-import { api, ApiError, SERVER_URL, setToken } from '../api';
+import {
+    api,
+    ApiError,
+    DEV_SERVER_URL,
+    getServerUrl,
+    isDevServer,
+    LIVE_SERVER_URL,
+    setToken,
+} from '../api';
 import { colors } from '../theme';
 import { Button, ErrorNote, Input, Label, useSave } from '../ui';
 
+/** Taps on the logo, each within this long of the last, to switch servers. */
+const SECRET_TAPS = 5;
+const TAP_GAP_MS = 1500;
+
 export function LoginScreen({
     onLogin,
+    onSwitchServer,
 }: {
     onLogin: (token: string) => Promise<void>;
+    onSwitchServer: (dev: boolean) => Promise<void>;
 }) {
+    const taps = useRef({ count: 0, last: 0 });
+
+    const tapLogo = () => {
+        const now = Date.now();
+        const t = taps.current;
+
+        t.count = now - t.last > TAP_GAP_MS ? 1 : t.count + 1;
+        t.last = now;
+
+        if (t.count < SECRET_TAPS) {
+            return;
+        }
+
+        t.count = 0;
+
+        const toDev = !isDevServer();
+        const host = (toDev ? DEV_SERVER_URL : LIVE_SERVER_URL).replace(
+            'https://',
+            '',
+        );
+
+        Alert.alert(
+            toDev ? 'Switch to dev server?' : 'Switch to live server?',
+            toDev
+                ? `You are now switching to the dev domain. The app will point to ${host} (test data, not live).`
+                : `You are now switching back to the live domain. The app will point to ${host}.`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: toDev ? 'Switch to dev' : 'Switch to live',
+                    style: toDev ? 'destructive' : 'default',
+                    onPress: () => void onSwitchServer(toDev),
+                },
+            ],
+        );
+    };
+
     const { busy, error, fail, save } = useSave();
     const [login, setLogin] = useState('');
     const [password, setPassword] = useState('');
@@ -56,12 +109,14 @@ export function LoginScreen({
                 keyboardShouldPersistTaps="handled"
                 contentContainerStyle={styles.body}
             >
-                <Image
-                    source={require('../../assets/logo-mark.png')}
-                    style={styles.logo}
-                    resizeMode="contain"
-                    accessibilityLabel="Abbasi Poultry Supply"
-                />
+                <Pressable onPress={tapLogo} style={styles.logoTap}>
+                    <Image
+                        source={require('../../assets/logo-mark.png')}
+                        style={styles.logo}
+                        resizeMode="contain"
+                        accessibilityLabel="Abbasi Poultry Supply"
+                    />
+                </Pressable>
                 <Text style={styles.title}>Abbasi Poultry Supply</Text>
                 <Text style={styles.subtitle}>Driver app</Text>
 
@@ -92,7 +147,9 @@ export function LoginScreen({
                     busy={busy}
                     onPress={submit}
                 />
-                {__DEV__ && <Text style={styles.server}>{SERVER_URL}</Text>}
+                {(__DEV__ || isDevServer()) && (
+                    <Text style={styles.server}>{getServerUrl()}</Text>
+                )}
             </ScrollView>
         </KeyboardAvoidingView>
     );
@@ -108,7 +165,8 @@ const styles = StyleSheet.create({
         maxWidth: 480,
         alignSelf: 'center',
     },
-    logo: { width: 96, height: 96, alignSelf: 'center' },
+    logoTap: { alignSelf: 'center' },
+    logo: { width: 96, height: 96 },
     title: {
         fontSize: 26,
         fontWeight: '800',

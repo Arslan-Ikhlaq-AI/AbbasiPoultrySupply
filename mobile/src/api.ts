@@ -5,8 +5,11 @@ import type { PoultryType, Tasks, Unit, User } from './types';
 const SERVER_PORT = 8001;
 const TIMEOUT_MS = 20_000;
 
-/** The live server. Release builds (the APK) always talk to this one. */
+/** The live server. Release builds (the APK) talk to this one by default. */
 export const LIVE_SERVER_URL = 'https://app.abbasipoultryservices.com';
+
+/** The test server, chosen by tapping the logo on the login screen 5 times. */
+export const DEV_SERVER_URL = 'https://dev.abbasipoultryservices.com';
 
 /**
  * Where the Laravel server is.
@@ -15,7 +18,7 @@ export const LIVE_SERVER_URL = 'https://app.abbasipoultryservices.com';
  * a release build uses the live server, and while developing it is the
  * computer running `npm start`, whose address Expo already knows, on port 8001.
  */
-function serverUrl(): string {
+function defaultServerUrl(): string {
     const configured = process.env.EXPO_PUBLIC_API_URL;
 
     if (configured) {
@@ -34,7 +37,24 @@ function serverUrl(): string {
     return `http://${host ?? 'localhost'}:${SERVER_PORT}`;
 }
 
-export const SERVER_URL = serverUrl();
+const DEFAULT_SERVER_URL = defaultServerUrl();
+
+let serverUrl = DEFAULT_SERVER_URL;
+
+/** The server the app is talking to now. */
+export function getServerUrl(): string {
+    return serverUrl;
+}
+
+/** True while the app talks to the dev (test) server. */
+export function isDevServer(): boolean {
+    return serverUrl === DEV_SERVER_URL;
+}
+
+/** Switch between the dev server and the normal one (live in the APK). */
+export function setDevServer(dev: boolean): void {
+    serverUrl = dev ? DEV_SERVER_URL : DEFAULT_SERVER_URL;
+}
 
 /** An error whose message can be shown to the driver as it is. */
 export class ApiError extends Error {
@@ -71,7 +91,7 @@ async function request<T>(
     let text: string;
 
     try {
-        response = await fetch(`${SERVER_URL}/api/v1${path}`, {
+        response = await fetch(`${serverUrl}/api/v1${path}`, {
             method,
             signal: controller.signal,
             headers: {

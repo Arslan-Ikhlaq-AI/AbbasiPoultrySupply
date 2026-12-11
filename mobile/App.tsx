@@ -1,16 +1,23 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { api, setSignedOutHandler, setToken } from './src/api';
+import {
+    api,
+    getServerUrl,
+    setDevServer,
+    setSignedOutHandler,
+    setToken,
+} from './src/api';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
-import { tokenStore } from './src/storage';
+import { serverStore, tokenStore } from './src/storage';
 import { colors } from './src/theme';
 
 export default function App() {
     // undefined = still looking for a saved login
     const [signedIn, setSignedIn] = useState<boolean | undefined>(undefined);
+    const [devServer, setDevServerState] = useState(false);
 
     const forget = useCallback(() => {
         setToken(null);
@@ -21,8 +28,14 @@ export default function App() {
     useEffect(() => {
         setSignedOutHandler(forget);
 
-        tokenStore
-            .get()
+        serverStore
+            .isDev()
+            .catch(() => false)
+            .then((dev) => {
+                setDevServer(dev);
+                setDevServerState(dev);
+                return tokenStore.get();
+            })
             .then((token) => {
                 setToken(token);
                 setSignedIn(token !== null);
@@ -34,6 +47,12 @@ export default function App() {
         await tokenStore.set(token);
         setToken(token);
         setSignedIn(true);
+    };
+
+    const switchServer = async (dev: boolean) => {
+        setDevServer(dev);
+        setDevServerState(dev);
+        await serverStore.setDev(dev).catch(() => undefined);
     };
 
     const logout = () => {
@@ -48,6 +67,11 @@ export default function App() {
                 style={{ flex: 1, backgroundColor: colors.background }}
             >
                 <StatusBar style="dark" />
+                {devServer && (
+                    <Text style={styles.devBanner}>
+                        DEV SERVER · {getServerUrl().replace('https://', '')}
+                    </Text>
+                )}
                 {signedIn === undefined ? (
                     <ActivityIndicator
                         style={{ flex: 1 }}
@@ -57,9 +81,23 @@ export default function App() {
                 ) : signedIn ? (
                     <TodayScreen onLogout={logout} />
                 ) : (
-                    <LoginScreen onLogin={login} />
+                    <LoginScreen
+                        onLogin={login}
+                        onSwitchServer={switchServer}
+                    />
                 )}
             </SafeAreaView>
         </SafeAreaProvider>
     );
 }
+
+const styles = StyleSheet.create({
+    devBanner: {
+        backgroundColor: colors.orange,
+        color: colors.white,
+        fontWeight: '800',
+        fontSize: 13,
+        textAlign: 'center',
+        paddingVertical: 6,
+    },
+});

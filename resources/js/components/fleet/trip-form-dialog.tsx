@@ -1,20 +1,20 @@
-import { Link } from '@inertiajs/react';
-import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
-import { Field, FormDialog } from '@/components/app';
-import { Input } from '@/components/ui/input';
+import { Link } from "@inertiajs/react";
+import { AlertTriangle, ArrowRightLeft } from "lucide-react";
+import { useEffect, useState } from "react";
+import AssignmentController from "@/actions/App/Http/Controllers/AssignmentController";
+import { Field, FormDialog } from "@/components/app";
+import { Input } from "@/components/ui/input";
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@/components/ui/select';
-import { formatDayLong } from '@/lib/format';
-import { t } from '@/lib/i18n';
-import { index as fleetIndex } from '@/routes/fleet';
-import type { Driver, Trip, Vehicle } from '@/types/app';
+} from "@/components/ui/select";
+import { formatDayLong } from "@/lib/format";
+import { t } from "@/lib/i18n";
+import { index as driversIndex } from "@/routes/drivers";
+import type { Driver, Trip, Vehicle } from "@/types/app";
 
 type Choice = { id: number; label: string; busy: boolean; note?: string };
 
@@ -82,7 +82,7 @@ export function TripFormDialog({
                 busy: false,
                 note:
                     names.length > 0
-                        ? t('with :names', { names: names.join(', ') })
+                        ? t("with :names", { names: names.join(", ") })
                         : undefined,
             };
         }),
@@ -94,7 +94,7 @@ export function TripFormDialog({
     );
     const blocked =
         freeDrivers.length === 0
-            ? t('Every driver already has a vehicle on this day.')
+            ? t("Every driver already has a vehicle on this day.")
             : null;
 
     const defaultDriver =
@@ -123,8 +123,8 @@ export function TripFormDialog({
             onOpenChange={onOpenChange}
             title={
                 trip
-                    ? t('Change driver or vehicle')
-                    : t('Add driver for this day')
+                    ? t("Change driver or vehicle")
+                    : t("Add driver for this day")
             }
             description={formatDayLong(date)}
             action={
@@ -132,9 +132,9 @@ export function TripFormDialog({
                     ? AssignmentController.update.form(trip.id)
                     : AssignmentController.store.form()
             }
-            submitLabel={trip ? t('Save') : t('Add driver')}
+            submitLabel={trip ? t("Save") : t("Add driver")}
             canSubmit={blocked === null}
-            formKey={trip?.id ?? 'new'}
+            formKey={trip?.id ?? "new"}
         >
             {(errors) => (
                 <>
@@ -149,37 +149,37 @@ export function TripFormDialog({
                                 aria-hidden="true"
                             />
                             <p>
-                                <span className="font-semibold">{blocked}</span>{' '}
+                                <span className="font-semibold">{blocked}</span>{" "}
                                 <Link
-                                    href={fleetIndex()}
+                                    href={driversIndex()}
                                     className="font-semibold underline underline-offset-2"
                                 >
-                                    {t('Add more on Drivers & vehicles')}
+                                    {t("Add more in Configuration")}
                                 </Link>
                             </p>
                         </div>
                     )}
 
                     <Field
-                        label={t('Driver')}
+                        label={t("Driver")}
                         error={errors.driver_id ?? errors.trip_date}
                     >
                         <ChoiceSelect
                             name="driver_id"
-                            placeholder={t('Choose a driver')}
+                            placeholder={t("Choose a driver")}
                             choices={driverChoices}
                             defaultValue={defaultDriver}
-                            busyLabel={t('already has a vehicle')}
+                            busyLabel={t("already has a vehicle")}
                         />
                     </Field>
 
-                    <Field label={t('Vehicle')} error={errors.vehicle_id}>
+                    <Field label={t("Vehicle")} error={errors.vehicle_id}>
                         <ChoiceSelect
                             name="vehicle_id"
-                            placeholder={t('Choose a vehicle')}
+                            placeholder={t("Choose a vehicle")}
                             choices={vehicleChoices}
                             defaultValue={defaultVehicle}
-                            busyLabel={t('already out')}
+                            busyLabel={t("already out")}
                             onChange={(id) => setVehicleId(id)}
                         />
                     </Field>
@@ -192,9 +192,9 @@ export function TripFormDialog({
                             />
                             <p>
                                 {t(
-                                    ':names already has this vehicle on this day. This driver takes it over after them (shift :shift), with whatever is still on it.',
+                                    ":names already has this vehicle on this day. This driver takes it over after them (shift :shift), with whatever is still on it.",
                                     {
-                                        names: sharedWith.join(', '),
+                                        names: sharedWith.join(", "),
                                         shift: sharedWith.length + 1,
                                     },
                                 )}
@@ -203,7 +203,7 @@ export function TripFormDialog({
                     )}
 
                     <Field
-                        label={t('Note')}
+                        label={t("Note")}
                         htmlFor="trip-note"
                         error={errors.note}
                         optional
@@ -212,9 +212,9 @@ export function TripFormDialog({
                             id="trip-note"
                             name="note"
                             maxLength={500}
-                            defaultValue={trip?.note ?? ''}
+                            defaultValue={trip?.note ?? ""}
                             placeholder={t(
-                                'e.g. Township first, then Model Town',
+                                "e.g. Township first, then Model Town",
                             )}
                             className="h-12"
                         />
