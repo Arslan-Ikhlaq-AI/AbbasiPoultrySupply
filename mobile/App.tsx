@@ -11,18 +11,23 @@ import {
 } from './src/api';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
-import { serverStore, tokenStore } from './src/storage';
+import { CollectionsScreen } from './src/screens/CollectionsScreen';
+import { roleStore, serverStore, tokenStore } from './src/storage';
 import { colors } from './src/theme';
+import type { AppRole } from './src/types';
 
 export default function App() {
-    // undefined = still looking for a saved login
-    const [signedIn, setSignedIn] = useState<boolean | undefined>(undefined);
+    // undefined = still looking for a saved login; null = signed out.
+    // The role picks the screens: the driver's or the Munshi's.
+    const [signedIn, setSignedIn] = useState<AppRole | null | undefined>(
+        undefined,
+    );
     const [devServer, setDevServerState] = useState(false);
 
     const forget = useCallback(() => {
         setToken(null);
         void tokenStore.clear().catch(() => undefined);
-        setSignedIn(false);
+        setSignedIn(null);
     }, []);
 
     useEffect(() => {
@@ -36,17 +41,18 @@ export default function App() {
                 setDevServerState(dev);
                 return tokenStore.get();
             })
-            .then((token) => {
+            .then(async (token) => {
                 setToken(token);
-                setSignedIn(token !== null);
+                setSignedIn(token === null ? null : await roleStore.get());
             })
-            .catch(() => setSignedIn(false));
+            .catch(() => setSignedIn(null));
     }, [forget]);
 
-    const login = async (token: string) => {
+    const login = async (token: string, role: AppRole) => {
         await tokenStore.set(token);
+        await roleStore.set(role);
         setToken(token);
-        setSignedIn(true);
+        setSignedIn(role);
     };
 
     const switchServer = async (dev: boolean) => {
@@ -78,7 +84,9 @@ export default function App() {
                         size="large"
                         color={colors.navy}
                     />
-                ) : signedIn ? (
+                ) : signedIn === 'accountant' ? (
+                    <CollectionsScreen onLogout={logout} />
+                ) : signedIn === 'driver' ? (
                     <TodayScreen onLogout={logout} />
                 ) : (
                     <LoginScreen

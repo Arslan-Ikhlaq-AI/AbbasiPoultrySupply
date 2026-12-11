@@ -1,8 +1,10 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import type { AppRole } from './types';
 
 const KEY = 'abbasi-token';
 const SERVER_KEY = 'abbasi-server';
+const ROLE_KEY = 'abbasi-role';
 
 /*
 | The login token is kept in the phone's secure storage (Keychain / Keystore).
@@ -54,6 +56,28 @@ export const serverStore = {
             await SecureStore.setItemAsync(SERVER_KEY, 'dev');
         } else {
             await SecureStore.deleteItemAsync(SERVER_KEY);
+        }
+    },
+};
+
+/*
+| Whose screens to show: the driver's or the Munshi's. Saved with the login.
+| Logins saved before the Munshi could use the app have none: those are drivers.
+*/
+export const roleStore = {
+    async get(): Promise<AppRole> {
+        const value =
+            Platform.OS === 'web'
+                ? sessionStorage.getItem(ROLE_KEY)
+                : await SecureStore.getItemAsync(ROLE_KEY);
+
+        return value === 'accountant' ? 'accountant' : 'driver';
+    },
+    async set(role: AppRole): Promise<void> {
+        if (Platform.OS === 'web') {
+            sessionStorage.setItem(ROLE_KEY, role);
+        } else {
+            await SecureStore.setItemAsync(ROLE_KEY, role);
         }
     },
 };

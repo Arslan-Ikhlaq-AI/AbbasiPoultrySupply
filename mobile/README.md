@@ -23,8 +23,20 @@ project (`/api/v1`, see [docs/API.md](../docs/API.md)), so it shares the web app
     - **Phone:** install Expo Go, join the same Wi-Fi, scan the QR code (Android: in Expo Go; iPhone: with the Camera).
     - **Browser:** press `w`.
 
-Log in with a driver's login (create one on the web app's **Drivers & vehicles** page). The driver sees work
-only after the office has given it to them and pressed **Send**.
+## Who can log in
+
+One app, two kinds of user. The role given on the web app's **Users & roles** page decides which screens open:
+
+| Role                    | Screen      | What they do                                                                                   |
+| ----------------------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| Driver                  | Today       | Collect from vendors, deliver orders, take money at the door, bring back stock                 |
+| Accountant (Munshi)     | Collection  | Yesterday's deliveries customer by customer, plus everyone else who owes; record payments      |
+
+Admins and managers are told to use the web app. A driver sees work only after the office has given it to them
+and pressed **Send**. To let someone use the app as Munshi, give them the **Accountant (Munshi)** role.
+
+**Test server:** tap the logo on the login screen 5 times to switch to `dev.abbasipoultryservices.com` (an orange
+bar shows while on it); 5 taps again to go back to live.
 
 The app looks for the API on port 8001 of the computer running `npm start`. To use another server:
 
@@ -54,8 +66,8 @@ fine for installing on your own phones; the Play Store needs a proper release ke
 | --- | --- |
 | `App.tsx` | Chooses the login or Today screen; remembers the login |
 | `src/api.ts` | Every call to the server |
-| `src/screens/` | Login, Today |
-| `src/forms/` | Collected, Delivered, Not delivered, Bring back stock |
+| `src/screens/` | Login, Today (driver), Collections (Munshi) |
+| `src/forms/` | Collected, Delivered, Not delivered, Bring back stock, Collect payment |
 | `src/ui.tsx` | Buttons, inputs, pop-up forms |
 
 Check the code with `npm run types:check`.

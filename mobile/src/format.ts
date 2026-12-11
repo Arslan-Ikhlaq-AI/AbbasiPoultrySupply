@@ -69,3 +69,27 @@ export function dayLabel(date: string): string {
         month: 'long',
     });
 }
+
+/** A local date as "2026-12-02". */
+export function isoDate(date: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** "2026-12-02" moved by a number of days. */
+export function addDays(date: string, days: number): string {
+    const [y, m, d] = date.split('-').map(Number);
+
+    return isoDate(new Date(y, m - 1, d + days));
+}
+
+export const METHOD_LABEL: Record<
+    'cash' | 'bank' | 'online' | 'cheque',
+    string
+> = {
+    cash: 'Cash',
+    online: 'JazzCash / Easypaisa',
+    bank: 'Bank',
+    cheque: 'Cheque',
+};

@@ -1,6 +1,13 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import type { PoultryType, Tasks, Unit, User } from './types';
+import type {
+    CollectionDay,
+    PaymentMethod,
+    PoultryType,
+    Tasks,
+    Unit,
+    User,
+} from './types';
 
 const SERVER_PORT = 8001;
 const TIMEOUT_MS = 20_000;
@@ -143,7 +150,7 @@ export const api = {
         request<{ token: string; user: User }>('POST', '/login', {
             login,
             password,
-            device_name: `Driver app (${Platform.OS})`,
+            device_name: `Abbasi app (${Platform.OS})`,
         }),
     logout: () => request('POST', '/logout'),
     tasks: () => request<{ data: Tasks }>('GET', '/driver/tasks'),
@@ -162,6 +169,22 @@ export const api = {
     ) => request('POST', `/driver/orders/${id}/deliver`, data),
     fail: (id: number, reason: string) =>
         request('POST', `/driver/orders/${id}/fail`, { reason }),
+    /* ---- Munshi (accountant) ---- */
+    collections: (date: string) =>
+        request<CollectionDay>('GET', `/collections?date=${date}`),
+    pay: (data: {
+        customer_id: number;
+        order_id?: number;
+        amount: number;
+        method: PaymentMethod;
+        reference?: string;
+        note?: string;
+    }) =>
+        request<{ receipt: string | null; customer_balance: number }>(
+            'POST',
+            '/payments',
+            data,
+        ),
     returnStock: (data: {
         poultry_type: PoultryType;
         quantity: number;

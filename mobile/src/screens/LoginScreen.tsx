@@ -19,6 +19,7 @@ import {
     setToken,
 } from '../api';
 import { colors } from '../theme';
+import type { AppRole } from '../types';
 import { Button, ErrorNote, Input, Label, useSave } from '../ui';
 
 /** Taps on the logo, each within this long of the last, to switch servers. */
@@ -29,7 +30,7 @@ export function LoginScreen({
     onLogin,
     onSwitchServer,
 }: {
-    onLogin: (token: string) => Promise<void>;
+    onLogin: (token: string, role: AppRole) => Promise<void>;
     onSwitchServer: (dev: boolean) => Promise<void>;
 }) {
     const taps = useRef({ count: 0, last: 0 });
@@ -82,19 +83,19 @@ export function LoginScreen({
             async () => {
                 const { token, user } = await api.login(login.trim(), password);
 
-                if (user.role !== 'driver') {
-                    // Give the token back: office staff use the web app.
+                if (user.role !== 'driver' && user.role !== 'accountant') {
+                    // Give the token back: other office staff use the web app.
                     setToken(token);
                     await api.logout().catch(() => undefined);
                     setToken(null);
 
                     throw new ApiError(
-                        'This app is for drivers. Please use the web app.',
+                        'This app is for drivers and the Munshi. Please use the web app.',
                         403,
                     );
                 }
 
-                await onLogin(token);
+                await onLogin(token, user.role);
             },
             () => undefined,
         );
@@ -118,7 +119,7 @@ export function LoginScreen({
                     />
                 </Pressable>
                 <Text style={styles.title}>Abbasi Poultry Supply</Text>
-                <Text style={styles.subtitle}>Driver app</Text>
+                <Text style={styles.subtitle}>Driver & Munshi app</Text>
 
                 <Label>Phone number or email</Label>
                 <Input
