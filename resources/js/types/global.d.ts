@@ -11,6 +11,8 @@ declare module '@inertiajs/core' {
         sharedPageProps: {
             name: string;
             auth: Auth;
+            /** Messages from the website that nobody has answered yet. */
+            unansweredMessages: number;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

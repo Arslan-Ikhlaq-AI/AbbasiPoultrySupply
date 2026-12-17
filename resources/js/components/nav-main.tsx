@@ -93,6 +93,11 @@ export function NavMain({
                             <Link href={item.href} prefetch>
                                 {item.icon && <item.icon />}
                                 <span>{item.title}</span>
+                                {Boolean(item.badge) && (
+                                    <span className="ms-auto grid h-5 min-w-5 place-items-center rounded-full bg-brand-orange px-1.5 text-[11px] font-bold text-black tabular-nums">
+                                        {item.badge}
+                                    </span>
+                                )}
                             </Link>
                         </SidebarMenuButton>
                     </SidebarMenuItem>

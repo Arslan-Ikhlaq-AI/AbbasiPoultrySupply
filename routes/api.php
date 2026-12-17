@@ -13,6 +13,9 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\TripController;
 use App\Http\Controllers\Api\VendorController;
+use App\Http\Controllers\Api\WebsiteContactController;
+use App\Http\Controllers\Api\WebsiteOrderController;
+use App\Http\Middleware\EnsureRequestIsFromWebsite;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -28,6 +31,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->name('api.')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login');
+
+    // Orders and messages from the public website, which signs in with WEBSITE_API_KEY and not as a user.
+    Route::middleware(['throttle:60,1', EnsureRequestIsFromWebsite::class])->prefix('website')->name('website.')->group(function () {
+        Route::post('orders', [WebsiteOrderController::class, 'store'])->name('orders.store');
+        Route::post('contact-requests', [WebsiteContactController::class, 'store'])->name('contact-requests.store');
+    });
 
     Route::middleware(['auth:sanctum', 'throttle:240,1'])->group(function () {
         Route::get('me', [AuthController::class, 'me'])->name('me');

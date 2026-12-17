@@ -1,10 +1,27 @@
-import { MessageCircle } from 'lucide-react';
+import { Globe, MessageCircle } from 'lucide-react';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** Small green marker: this customer first came in through WhatsApp. */
-export function WhatsAppMark() {
+/** Small marker: this customer or order came in through WhatsApp (green) or the website (blue). */
+export function SourceMark({
+    source,
+}: {
+    source: 'manual' | 'whatsapp' | 'website';
+}) {
+    if (source === 'manual') {
+        return null;
+    }
+
+    if (source === 'website') {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#2563eb]/12 px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8] dark:text-[#8ab4ff]">
+                <Globe className="size-3" aria-hidden="true" />
+                {t('Website')}
+            </span>
+        );
+    }
+
     return (
         <span className="inline-flex items-center gap-1 rounded-full bg-[#25d366]/12 px-2 py-0.5 text-[11px] font-semibold text-[#128c4b] dark:text-[#3ddc84]">
             <MessageCircle className="size-3" aria-hidden="true" />

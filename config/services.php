@@ -45,6 +45,14 @@ return [
         'default_country_code' => env('WHATSAPP_DEFAULT_COUNTRY_CODE', '92'),
     ],
 
+    /*
+    | Our public website sends its orders and contact messages to /api/v1/website with this key.
+    | Put the same value in the website's own .env (OFFICE_API_KEY).
+    */
+    'website' => [
+        'key' => env('WEBSITE_API_KEY'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

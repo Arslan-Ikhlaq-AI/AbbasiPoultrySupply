@@ -7,7 +7,6 @@ import {
     CheckCircle2,
     ClipboardList,
     Clock,
-    MessageCircle,
     MoreHorizontal,
     Pencil,
     Plus,
@@ -41,6 +40,7 @@ import {
     TypeBadge,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { SourceMark } from '@/components/customers/customer-marks';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -983,12 +983,7 @@ function OrderRow({
                     <span className="text-xs font-medium text-muted-foreground tabular-nums">
                         {order.number}
                     </span>
-                    {order.source === 'whatsapp' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#25d366]/12 px-2 py-0.5 text-[11px] font-semibold text-[#128c4b] dark:text-[#3ddc84]">
-                            <MessageCircle className="size-3" />
-                            {t('WhatsApp')}
-                        </span>
-                    )}
+                    <SourceMark source={order.source} />
                 </p>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     <bdi dir="ltr">{order.customer?.phone_display}</bdi>
@@ -1001,9 +996,13 @@ function OrderRow({
                 )}
                 {needsCheck && order.customer?.needs_review && (
                     <p className="mt-1 text-xs font-semibold text-status-warning-text">
-                        {t(
-                            'New customer from WhatsApp: check the name and address.',
-                        )}
+                        {order.source === 'website'
+                            ? t(
+                                  'New customer from the website: check the name and address.',
+                              )
+                            : t(
+                                  'New customer from WhatsApp: check the name and address.',
+                              )}
                     </p>
                 )}
             </div>

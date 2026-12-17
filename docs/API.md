@@ -17,7 +17,7 @@ and both use the same code, so the numbers always agree.
 5. [Vendors and rates](#5-vendors-and-rates)
 6. [Purchase planning](#6-purchase-planning)
 7. [Customers](#7-customers)
-8. [Orders](#8-orders)
+8. [Orders](#8-orders) (with [orders](#orders-from-the-website) and [messages from the website](#messages-from-the-website))
 9. [Drivers, vehicles and daily assignment](#9-drivers-vehicles-and-daily-assignment)
 10. [Payments](#10-payments)
 11. [Warehouse stock and bulk purchases](#11-warehouse-stock-and-bulk-purchases)
@@ -67,12 +67,12 @@ Login is limited to 10 tries a minute; everything else to 240 requests a minute 
 
 ### Roles
 
-| Role               | May use                                        |
-| ------------------ | ---------------------------------------------- |
-| `admin` (owner)    | Everything                                     |
-| `manager`          | Everything except removing payments            |
+| Role                  | May use                                                          |
+| --------------------- | ---------------------------------------------------------------- |
+| `admin` (owner)       | Everything                                                       |
+| `manager`             | Everything except removing payments                              |
 | `accountant` (Munshi) | Customers (read), daily collection, payments, reports, dashboard |
-| `driver`           | Only `/driver/*`, and only their own tasks     |
+| `driver`              | Only `/driver/*`, and only their own tasks                       |
 
 A request outside the role returns `403`. Switching a login off (Staff page) deletes its tokens.
 
@@ -335,7 +335,7 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 | `GET /customers/{id}/orders`                                             | Order history (paginated)                                                                                                |
 | `GET /customers/{id}/payments`                                           | Payment history (paginated)                                                                                              |
 
-`needs_review: true` marks a customer created automatically from a WhatsApp order; saving the customer clears it.
+`needs_review: true` marks a customer created automatically from a WhatsApp or website order; saving the customer clears it.
 
 ## 8. Orders
 
@@ -344,7 +344,7 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 | `GET /orders?date=&from=&to=&status=&customer_id=&trip_id=&unpaid=1&per_page=50` | Paginated                                                                                                                            |
 | `POST /orders`                                                                   | See below                                                                                                                            |
 | `GET /orders/{id}` · `PUT /orders/{id}`                                          | Only orders not yet delivered can be changed                                                                                         |
-| `POST /orders/{id}/confirm`                                                      | A WhatsApp order that needed checking becomes `pending`                                                                              |
+| `POST /orders/{id}/confirm`                                                      | A WhatsApp or website order needing a check becomes `pending`                                                                        |
 | `POST /orders/{id}/cancel` · `/start` · `/deliver` · `/fail` · `/reopen`         | Same bodies as the driver endpoints. `reopen` puts a finished order back to `pending` (not allowed once money was collected for it). |
 | `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` (`null` takes them back)                                                                     |
 | `POST /orders/send`                                                              | `{"order_ids": [31, 32]}`: push to the drivers' app. Each order needs a driver first.                                                |
@@ -364,6 +364,54 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 ```
 
 `estimated_amount` is ordered quantity x rate. `total_amount` is what was actually delivered x rate, and is 0 until delivery.
+
+### Orders from the website
+
+The public website sends its orders here from its own server. It does not sign in as a user: the bearer token is
+`WEBSITE_API_KEY` from this app's `.env`, which is `OFFICE_API_KEY` in the website's. While the key is empty, every
+request gets `401`.
+
+```json
+// POST /website/orders     Authorization: Bearer <WEBSITE_API_KEY>
+{
+    "phone": "0300 1234567",
+    "delivery_date": "2026-12-20",
+    "items": [
+        { "poultry_type": "broiler", "quantity": 5, "unit": "maund" },
+        { "poultry_type": "layer", "quantity": 30, "unit": "piece" }
+    ]
+}
+
+// 201
+{ "data": { "id": 31, "number": "#31", "delivery_date": "2026-12-20" } }
+```
+
+- The customer is found by phone number. An unknown number becomes a new customer with `needs_review: true`.
+- The order always starts as `needs_confirmation`, because anyone can type any number on a public page. Rates and
+  discounts are the office's own.
+- `delivery_date` is today or up to 90 days ahead, and each type may appear once.
+- The same order sent again within 10 minutes creates nothing new and answers `200` with the first one.
+
+### Messages from the website
+
+The website's contact form sends here, with the same key as the orders. The office reads the messages on the
+**Website messages** page and marks each one done.
+
+```json
+// POST /website/contact-requests     Authorization: Bearer <WEBSITE_API_KEY>
+{
+    "name": "Bilal Khan",
+    "phone": "0300 1234567",
+    "topic": "wholesale",
+    "message": "What is the broiler rate today?"
+}
+
+// 201
+{ "data": { "id": 12 } }
+```
+
+`topic` is `wholesale`, `shop` or `other`. The same message from the same number again within 10 minutes creates nothing
+new and answers `200`.
 
 ## 9. Drivers, vehicles and daily assignment
 
@@ -438,7 +486,6 @@ Day 1 the drivers deliver and take what customers pay at the door. Day 2 the acc
 
 To collect, `POST /payments` with the `order_id`. Paid in full, the delivery is closed
 (`outstanding` 0); part paid, it stays in the list with what is left until it is paid.
-
 
 ## 11. Warehouse stock and bulk purchases
 

@@ -80,6 +80,7 @@ class WebPagesTest extends TestCase
             'reports' => ['reports.index', 'reports/index', ['filters', 'today', 'customers']],
             'summary report' => ['reports.summary', 'reports/summary', ['from', 'to', 'report.orders', 'report.purchases', 'report.expenses', 'report.drivers', 'report.periods']],
             'whatsapp' => ['whatsapp.index', 'whatsapp/index', ['webhook', 'connection', 'messages', 'review', 'vendors', 'customers']],
+            'website messages' => ['contact-requests.index', 'contact-requests/index', ['waiting', 'done', 'unansweredMessages']],
             'users' => ['users.index', 'users/index', ['users', 'roles']],
             'webhooks' => ['webhooks.index', 'webhooks/index', ['endpoints', 'deliveries', 'events']],
             'activity' => ['activity.index', 'activity/index', ['logs']],

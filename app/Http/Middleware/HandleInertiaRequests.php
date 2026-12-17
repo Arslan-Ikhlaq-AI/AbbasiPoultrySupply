@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\ContactRequest;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -50,6 +51,11 @@ class HandleInertiaRequests extends Middleware
                     'driver' => $request->user()?->driver()->exists() ?? false,
                 ],
             ],
+            // The number beside "Website messages" in the menu. A menu number must never
+            // stop a page from opening, so a problem here only goes to the log.
+            'unansweredMessages' => fn () => $request->user()?->allowed('operations')
+                ? rescue(fn () => ContactRequest::query()->waiting()->count(), 0)
+                : 0,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

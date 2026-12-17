@@ -26,7 +26,7 @@ import {
 import { ContactLinks } from '@/components/customers/contact-links';
 import {
     BalanceLabel,
-    WhatsAppMark,
+    SourceMark,
 } from '@/components/customers/customer-marks';
 import {
     DiscountChips,
@@ -409,7 +409,7 @@ function CustomerRow({
                     className="flex min-w-0 items-center gap-2 rounded font-bold hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                     <span className="truncate">{customer.name}</span>
-                    {customer.source === 'whatsapp' && <WhatsAppMark />}
+                    <SourceMark source={customer.source} />
                 </Link>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     <bdi dir="ltr">{customer.phone_display}</bdi>

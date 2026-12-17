@@ -24,7 +24,7 @@ import {
     TypeBadge,
 } from '@/components/app';
 import { ContactLinks } from '@/components/customers/contact-links';
-import { WhatsAppMark } from '@/components/customers/customer-marks';
+import { SourceMark } from '@/components/customers/customer-marks';
 import { DiscountChips } from '@/components/customers/discount-chips';
 import { Panel } from '@/components/dashboard/panel';
 import { StatCard } from '@/components/dashboard/stat-card';
@@ -169,11 +169,11 @@ export default function CustomerShow({
                 </>
             }
         >
-            {(customer.source === 'whatsapp' ||
+            {(customer.source !== 'manual' ||
                 !customer.is_active ||
                 customer.over_limit) && (
                 <div className="-mt-2 flex flex-wrap items-center gap-2">
-                    {customer.source === 'whatsapp' && <WhatsAppMark />}
+                    <SourceMark source={customer.source} />
                     {!customer.is_active && (
                         <Pill tone="muted" icon={Ban}>
                             {t('Inactive')}
@@ -196,9 +196,13 @@ export default function CustomerShow({
                     <div className="min-w-0 flex-1 basis-56">
                         <p className="font-bold">{t('Needs checking')}</p>
                         <p className="text-sm text-muted-foreground">
-                            {t(
-                                'This customer was added from a WhatsApp order. Check the name and address.',
-                            )}
+                            {customer.source === 'website'
+                                ? t(
+                                      'This customer was added from a website order. Check the name and address.',
+                                  )
+                                : t(
+                                      'This customer was added from a WhatsApp order. Check the name and address.',
+                                  )}
                         </p>
                     </div>
                     {can.operations && (
@@ -477,7 +481,7 @@ function OrderRow({
                             {order.number}
                         </span>
                     )}
-                    {order.source === 'whatsapp' && <WhatsAppMark />}
+                    <SourceMark source={order.source} />
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                     {order.items.map((item) => (

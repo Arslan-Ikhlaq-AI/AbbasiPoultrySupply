@@ -172,9 +172,13 @@ export default function CustomerForm({ customer, sellingRates }: Props) {
                         <span className="font-bold">
                             {t('Needs checking')}.
                         </span>{' '}
-                        {t(
-                            'This customer came from WhatsApp. Check the name and address, then press Save.',
-                        )}
+                        {customer.source === 'website'
+                            ? t(
+                                  'This customer came from the website. Check the name and address, then press Save.',
+                              )
+                            : t(
+                                  'This customer came from WhatsApp. Check the name and address, then press Save.',
+                              )}
                     </p>
                 </div>
             )}

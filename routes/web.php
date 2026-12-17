@@ -4,6 +4,7 @@ use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AssignmentController;
 use App\Http\Controllers\BulkPurchaseController;
 use App\Http\Controllers\CollectionController;
+use App\Http\Controllers\ContactRequestController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DailyRateController;
 use App\Http\Controllers\DashboardController;
@@ -145,6 +146,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('whatsapp', [WhatsAppController::class, 'index'])->name('whatsapp.index');
         Route::post('whatsapp/test', [WhatsAppController::class, 'test'])->name('whatsapp.test');
         Route::post('whatsapp/messages/{message}/resolve', [WhatsAppController::class, 'resolve'])->name('whatsapp.resolve');
+
+        // Messages from the contact form on the public website
+        Route::get('contact-requests', [ContactRequestController::class, 'index'])->name('contact-requests.index');
+        Route::post('contact-requests/{contactRequest}/done', [ContactRequestController::class, 'done'])->name('contact-requests.done');
+        Route::post('contact-requests/{contactRequest}/reopen', [ContactRequestController::class, 'reopen'])->name('contact-requests.reopen');
     });
 
     // 5. Payment collection (accountant / Munshi). Customers are readable here so the

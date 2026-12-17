@@ -4,7 +4,7 @@ namespace App\Enums;
 
 enum OrderStatus: string
 {
-    /** Came from WhatsApp and a person must check it first. */
+    /** Came from WhatsApp or the website and a person must check it first. */
     case NeedsConfirmation = 'needs_confirmation';
     case Pending = 'pending';
     /** The birds for this order have been collected from the vendor. */
