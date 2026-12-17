@@ -33,7 +33,7 @@ class SellingRateController extends Controller
             $rate = $request->input("rates.{$type->value}");
 
             if (is_numeric($rate)) {
-                $rates[$type->value] = round((float) $rate, 2);
+                $rates[$type->value] = round((float) $rate, 4);
             }
         }
 

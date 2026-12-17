@@ -26,6 +26,8 @@ class CustomerResource extends JsonResource
             'contact_person' => $this->contact_person,
             'address' => $this->address,
             'area' => $this->area,
+            // Place on the usual delivery route (1 = visited first); null = not on it yet.
+            'route_position' => $this->route_position,
             'notes' => $this->notes,
             'opening_balance' => (float) $this->opening_balance,
             'credit_limit' => $this->credit_limit === null ? null : (float) $this->credit_limit,

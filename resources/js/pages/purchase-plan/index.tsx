@@ -24,6 +24,8 @@ import type {
     Pickup,
     PurchasePlan as Plan,
     Rate,
+    FleetDriver,
+    FleetVehicle,
     Trip,
     VendorOption,
 } from '@/types/app';
@@ -33,8 +35,10 @@ type Props = DateNavProps & {
     /** The day's vendor rates for every type, cheapest first. */
     rates: Rate[];
     vendors: VendorOption[];
-    /** Drivers (with their vehicle) working on this day. */
+    /** The trips going on this day (made on it or before, delivering on it or later). */
     trips: Trip[];
+    drivers: FleetDriver[];
+    vehicles: FleetVehicle[];
     needs: PlanNeed[];
     estimatedCost: number;
 };
@@ -50,6 +54,8 @@ export default function PurchasePlan({
     rates,
     vendors,
     trips,
+    drivers,
+    vehicles,
     needs,
     estimatedCost,
     ...nav
@@ -176,7 +182,6 @@ export default function PurchasePlan({
                         <PlanOverview
                             plan={plan}
                             items={items}
-                            trips={trips}
                             estimatedCost={estimatedCost}
                             onAdd={() => openAdd()}
                             onAssign={() => openAssign(unassignedIds)}
@@ -233,6 +238,10 @@ export default function PurchasePlan({
                 onOpenChange={(open) => setAssigning((a) => ({ ...a, open }))}
                 planId={plan.id}
                 trips={trips}
+                drivers={drivers}
+                vehicles={vehicles}
+                date={date}
+                today={nav.today}
                 items={items}
                 pickups={items.filter((i) => assigning.ids.includes(i.id))}
             />

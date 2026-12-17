@@ -1,7 +1,6 @@
 import {
     AlertTriangle,
     Clock,
-    Plus,
     Store,
     UserRoundCheck,
     Users,
@@ -10,42 +9,54 @@ import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
-import { OrderStatusPill, Pill, PostButton, TypeBadge } from '@/components/app';
+import { FormDialog, OrderStatusPill, Pill, TypeBadge } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import { t } from '@/lib/i18n';
-import { tripLabel } from '@/lib/trips';
 import { farmText, formatQtyLong } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
-import type { Order, Pickup, Trip } from '@/types/app';
+import type {
+    FleetDriver,
+    FleetVehicle,
+    Order,
+    Pickup,
+    Trip,
+} from '@/types/app';
+
+/** Who got the work: their trip, or the driver a new trip was made for. */
+export type GivenTo = { tripId?: number; driverId?: number };
 
 /**
- * Pickups and orders for the day that no driver has yet. Tick some, choose
- * a driver, press "Give".
+ * Pickups and orders for the day that no driver has yet. Tick some, then give
+ * them to a driver or a trip.
  */
 export function UnassignedPanel({
     orders,
     pickups,
     trips,
-    onAddTrip,
+    drivers,
+    vehicles,
+    date,
+    today,
+    onGiven,
 }: {
     orders: Order[];
     pickups: Pickup[];
+    /** The trips of this day, and those made on it that deliver later. */
     trips: Trip[];
-    /** Opens "Add driver for this day"; undefined when it cannot be used. */
-    onAddTrip?: () => void;
+    drivers: FleetDriver[];
+    vehicles: FleetVehicle[];
+    date: string;
+    today: string;
+    /** Orders were given away: time to look at the route of that trip. */
+    onGiven?: (target: GivenTo) => void;
 }) {
     const [orderIds, setOrderIds] = useState<number[]>([]);
     const [pickupIds, setPickupIds] = useState<number[]>([]);
-    const [tripId, setTripId] = useState('');
+    // The pop-up starts empty every time it opens.
+    const [giving, setGiving] = useState({ open: false, turn: 0 });
 
     // Orders made before the day's selling rate was set cannot go to a driver yet.
     const ready = orders.filter((o) => !o.rate_pending);
@@ -59,10 +70,6 @@ export function UnassignedPanel({
     );
     const count = chosenOrders.length + chosenPickups.length;
     const total = ready.length + pickups.length;
-
-    const trip =
-        trips.find((t) => String(t.id) === tripId) ??
-        (trips.length === 1 ? trips[0] : null);
 
     const toggle = (ids: number[], id: number) =>
         ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id];
@@ -84,7 +91,7 @@ export function UnassignedPanel({
                     </h2>
                     <p className="mt-0.5 text-xs font-medium text-muted-foreground">
                         {t(
-                            'Tick the work for one driver, choose the driver, then press Give.',
+                            'Tick the work, then give it to a driver or a trip.',
                         )}
                     </p>
                 </div>
@@ -108,72 +115,16 @@ export function UnassignedPanel({
                         : t('Select all')}
                 </label>
 
-                {trips.length === 0 ? (
-                    <div className="ms-auto flex flex-wrap items-center gap-3">
-                        <p className="text-sm font-medium text-muted-foreground">
-                            {t('First add a driver for this day.')}
-                        </p>
-                        {onAddTrip && (
-                            <Button
-                                onClick={onAddTrip}
-                                className="h-11 rounded-xl font-semibold"
-                            >
-                                <Plus />
-                                {t('Add driver')}
-                            </Button>
-                        )}
-                    </div>
-                ) : (
-                    <div className="flex w-full flex-wrap items-center gap-2 sm:ms-auto sm:w-auto">
-                        <Select
-                            value={trip ? String(trip.id) : ''}
-                            onValueChange={setTripId}
-                        >
-                            <SelectTrigger
-                                className="h-11 min-w-0 flex-1 rounded-xl bg-card font-semibold sm:w-64 sm:flex-none"
-                                aria-label={t('Give to which driver')}
-                            >
-                                <SelectValue placeholder={t('Give to...')} />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {trips.map((trip) => (
-                                    <SelectItem
-                                        key={trip.id}
-                                        value={String(trip.id)}
-                                        className="py-2.5"
-                                    >
-                                        {tripLabel(trip)}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                        {trip ? (
-                            <PostButton
-                                action={AssignmentController.assign.form(
-                                    trip.id,
-                                )}
-                                data={{
-                                    order_ids: chosenOrders,
-                                    pickup_ids: chosenPickups,
-                                }}
-                                disabled={count === 0}
-                                onDone={clear}
-                                className="h-11 rounded-xl font-semibold"
-                            >
-                                <UserRoundCheck />
-                                {t('Give')}
-                            </PostButton>
-                        ) : (
-                            <Button
-                                disabled
-                                className="h-11 rounded-xl font-semibold"
-                            >
-                                <UserRoundCheck />
-                                {t('Give')}
-                            </Button>
-                        )}
-                    </div>
-                )}
+                <Button
+                    disabled={count === 0}
+                    onClick={() =>
+                        setGiving((g) => ({ open: true, turn: g.turn + 1 }))
+                    }
+                    className="ms-auto h-11 rounded-xl px-5 font-semibold"
+                >
+                    <UserRoundCheck />
+                    {t('Give to driver or trip')}
+                </Button>
             </div>
 
             <div className="mt-4 grid grid-cols-1 border-t lg:grid-cols-2 lg:divide-x">
@@ -256,7 +207,109 @@ export function UnassignedPanel({
                     </Group>
                 )}
             </div>
+
+            <GiveDialog
+                key={giving.turn}
+                open={giving.open}
+                onOpenChange={(open) => setGiving((g) => ({ ...g, open }))}
+                orderIds={chosenOrders}
+                pickupIds={chosenPickups}
+                trips={
+                    // Vendors can be collected for a later delivery day too.
+                    chosenOrders.length > 0
+                        ? trips.filter((trip) => trip.date === date)
+                        : trips
+                }
+                drivers={drivers}
+                vehicles={vehicles}
+                date={date}
+                today={today}
+                onGiven={(target) => {
+                    clear();
+
+                    if (chosenOrders.length > 0) {
+                        onGiven?.(target);
+                    }
+                }}
+            />
         </Panel>
+    );
+}
+
+function GiveDialog({
+    open,
+    onOpenChange,
+    orderIds,
+    pickupIds,
+    trips,
+    drivers,
+    vehicles,
+    date,
+    today,
+    onGiven,
+}: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    orderIds: number[];
+    pickupIds: number[];
+    trips: Trip[];
+    drivers: FleetDriver[];
+    vehicles: FleetVehicle[];
+    date: string;
+    today: string;
+    onGiven: (target: GivenTo) => void;
+}) {
+    const state = useGiveTo({ trips, drivers, date });
+    const { trip, driver, ready } = state.target;
+
+    return (
+        <FormDialog
+            open={open}
+            onOpenChange={onOpenChange}
+            title={t('Give the work to')}
+            description={t(':orders order(s) and :pickups pickup(s).', {
+                orders: orderIds.length,
+                pickups: pickupIds.length,
+            })}
+            action={AssignmentController.give.form()}
+            submitLabel={t('Give')}
+            canSubmit={ready}
+            onSaved={() => {
+                onOpenChange(false);
+                onGiven({ tripId: trip?.id, driverId: driver?.id });
+            }}
+        >
+            {(errors) => (
+                <>
+                    <input type="hidden" name="date" value={date} />
+                    {orderIds.map((id, i) => (
+                        <input
+                            key={`order-${id}`}
+                            type="hidden"
+                            name={`order_ids[${i}]`}
+                            value={id}
+                        />
+                    ))}
+                    {pickupIds.map((id, i) => (
+                        <input
+                            key={`pickup-${id}`}
+                            type="hidden"
+                            name={`pickup_ids[${i}]`}
+                            value={id}
+                        />
+                    ))}
+                    <GiveTo
+                        state={state}
+                        trips={trips}
+                        drivers={drivers}
+                        vehicles={vehicles}
+                        date={date}
+                        today={today}
+                        errors={errors}
+                    />
+                </>
+            )}
+        </FormDialog>
     );
 }
 

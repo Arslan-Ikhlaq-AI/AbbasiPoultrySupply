@@ -442,11 +442,20 @@ function CustomerRow({
             </div>
 
             {/* Where (wide screens) */}
-            <p className="hidden min-w-0 truncate text-sm lg:block">
-                {customer.area ?? (
-                    <span className="text-muted-foreground">—</span>
+            <div className="hidden min-w-0 text-sm lg:block">
+                <p className="truncate">
+                    {customer.area ?? (
+                        <span className="text-muted-foreground">—</span>
+                    )}
+                </p>
+                {customer.route_position !== null && (
+                    <p className="truncate text-xs text-muted-foreground">
+                        {t('Stop :number on the route', {
+                            number: customer.route_position,
+                        })}
+                    </p>
                 )}
-            </p>
+            </div>
 
             {/* Usual discount */}
             <div className="min-w-0">

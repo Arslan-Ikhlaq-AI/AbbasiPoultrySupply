@@ -87,7 +87,9 @@ There are three poultry types. Quantities and rates are always **stored and retu
 | `layer`        | pieces    | piece         | `piece`                         |
 
 Wherever you send a `quantity` you may add `unit`; the server converts. `{"quantity": 5, "unit": "maund"}` is saved as
-200 kg. Rates may be sent per maund with `rate_unit: "maund"` where noted. A unit that does not fit the type
+200 kg. **A broiler quantity without `unit` is read as kg**, so always send `"unit": "maund"` when you mean maund.
+The business deals in broiler by the maund only: show `quantity / 40` maund and `rate * 40` per maund to people.
+Rates may be sent per maund with `rate_unit: "maund"` where noted. A unit that does not fit the type
 (maund for breeder, kg for layer) is a validation error.
 
 ## 3. Errors
@@ -110,6 +112,11 @@ Business-rule messages are written for the end user and can be shown as they are
 A driver sees a pickup only after the office has **sent the purchase plan**, and an order only after the
 office has **sent the order**. Everything is limited to the driver's own vehicle for the day.
 
+`deliveries` come in route order, numbered by `stop_number` (1, 2, 3...). The driver works on one stop at a
+time: the others have `locked: true`, and starting, delivering or failing a locked order answers `422` with a
+message naming the stop that comes first. Once a stop is delivered or failed, the next one is unlocked. Only
+the office can change the order (`PUT /trips/{id}/route`).
+
 ### `GET /driver/tasks?date=2026-12-03`
 
 `date` defaults to today.
@@ -121,6 +128,8 @@ office has **sent the order**. Everything is limited to the driver's own vehicle
         "trip": {
             "id": 7,
             "date": "2026-12-03",
+            "delivery_date": "2026-12-03",
+            "created_date": "2026-12-02",
             "status": "dispatched",
             "label": "Bilal Ahmed · LEA-1234",
             "driver": {
@@ -173,6 +182,8 @@ office has **sent the order**. Everything is limited to the driver's own vehicle
                 "status": "pending",
                 "status_label": "Pending",
                 "note": "Before 11am",
+                "stop_number": 1,
+                "locked": false,
                 "sent_at": "2026-12-03T07:55:00+05:00",
                 "estimated_amount": 83200,
                 "total_amount": 0,
@@ -209,6 +220,35 @@ office has **sent the order**. Everything is limited to the driver's own vehicle
                 ]
             }
         ],
+        "vehicle_stock": {
+            "types": [
+                {
+                    "poultry_type": "broiler",
+                    "unit": "kg",
+                    "collected": 400,
+                    "loaded": 100,
+                    "taken_over": 0,
+                    "delivered": 10,
+                    "returned": 0,
+                    "lost": 0,
+                    "handed_over": 0,
+                    "on_vehicle": 490,
+                    "to_collect": 0,
+                    "to_deliver": 120
+                }
+            ],
+            "steps": [
+                {
+                    "id": "order-30",
+                    "kind": "delivered",
+                    "name": "Karachi Foods",
+                    "order_id": 30,
+                    "at": "2026-12-03T09:40:00+05:00",
+                    "changes": [{ "poultry_type": "broiler", "quantity": -10 }],
+                    "left": [{ "poultry_type": "broiler", "quantity": 490 }]
+                }
+            ]
+        },
         "summary": {
             "pickups_total": 1,
             "pickups_done": 0,
@@ -220,20 +260,49 @@ office has **sent the order**. Everything is limited to the driver's own vehicle
 }
 ```
 
-With no vehicle assigned for the day, `trip` is `null` and the lists are empty.
+`trips` (left out above) has every trip that is open for the driver, the earliest first; each has its own `trip`, `pickups`,
+`deliveries`, `vehicle_stock` and `summary`. The first one is repeated at the top level for older versions of the app.
+
+What a trip shows depends on its two dates (and only what the office has **sent** shows at all):
+
+- **Pickups** show on the trip's `created_date` and on its `delivery_date`. On a day in between, only the pickups planned
+  for that very day show.
+- **Deliveries** show on the `delivery_date` only. Before it, `deliveries` is empty and `deliveries_later` is
+  `{"date": "2026-12-04", "count": 6}`; on the day itself it is `null`.
+
+So a trip made today that delivers tomorrow is on the app today, with its vendors to collect. A trip that was ended is never
+on the list, whatever its dates. A trip with several drivers is a separate trip for each: a driver gets only their own work.
+
+With no open trip, `trip` and `vehicle_stock` are `null` and the lists are empty; `trip_ended` is then `true` when that is
+because the day's trip was ended.
+
+`vehicle_stock` is what is on the vehicle right now:
+
+- `types` always has broiler, breeder and layer. What came on is `collected` (from vendors), `loaded` (from the warehouse)
+  and `taken_over` (from the last driver); what went off is `delivered`, `returned`, `lost` and `handed_over`. `on_vehicle`
+  is the difference. It is negative when more was delivered than was collected or loaded. `to_collect` and `to_deliver` are
+  the work still on the list.
+- `steps` is everything that changed it, first to last, with what was `left` after each. An order is one step, whatever it has
+  in it. `kind`: `collected`, `loaded`, `taken_over`, `delivered`, `returned`, `loss`, `handed_over`.
 
 Order `status` values: `needs_confirmation`, `pending`, `collected` (collected from vendor), `in_transit`,
 `delivered`, `partially_delivered`, `failed`, `cancelled`.
 
 ### Updates the driver sends
 
-| Endpoint                            | Body                                                                       | Result                                                                                                                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `POST /driver/pickups/{id}/collect` | `{"poultry_type": "broiler", "quantity": 298, "unit": "kg", "note": null}` | Pickup becomes `collected`; the purchase is recorded; the stock is on the vehicle. When all the driver's pickups are collected, their waiting orders become `collected`. |
-| `POST /driver/orders/{id}/start`    | none                                                                       | Order becomes `in_transit`                                                                                                                                               |
-| `POST /driver/orders/{id}/deliver`  | see below                                                                  | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
-| `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                            | Order becomes `failed`                                                                                                                                                   |
-| `POST /driver/returns`              | `{"poultry_type": "breeder", "quantity": 35, "note": "Unsold"}`            | Unsold stock moves from the vehicle to the warehouse                                                                                                                     |
+| Endpoint                            | Body                                                                          | Result                                                                                                                                                                   |
+| ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `POST /driver/pickups/{id}/collect` | `{"poultry_type": "broiler", "quantity": 298, "unit": "kg", "note": null}`    | Pickup becomes `collected`; the purchase is recorded; the stock is on the vehicle. When all the driver's pickups are collected, their waiting orders become `collected`. |
+| `POST /driver/orders/{id}/start`    | none                                                                          | Order becomes `in_transit`                                                                                                                                               |
+| `POST /driver/orders/{id}/deliver`  | see below                                                                     | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
+| `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                               | Order becomes `failed`                                                                                                                                                   |
+| `POST /driver/returns`              | `{"trip_id": 7, "poultry_type": "breeder", "quantity": 35, "note": "Unsold"}` | Unsold stock moves from the vehicle to the warehouse                                                                                                                     |
+| `POST /driver/trips/{id}/unload`    | `{"items": [{"poultry_type": "broiler", "quantity": 2, "unit": "maund"}]}`    | Everything is done: the vehicle is emptied in the warehouse. Give every type still on it (0 is allowed); what is missing is saved as a loss. Refused while work is open. |
+| `POST /driver/trips/{id}/end`       | none                                                                          | The trip leaves the app. Refused while a pickup or delivery is not finished, or while there is still stock in the vehicle: unload first.                                 |
+
+`trip_id` on a return may be left out: it is then the driver's first open trip. A return cannot be more than is on the vehicle.
+
+Delivering, unloading and ending are refused (`422`) before the trip's delivery date.
 
 **Deliver**
 
@@ -316,7 +385,7 @@ A plan is addressed by its date. It is created the first time you touch it.
 | `POST /purchase-plans/{date}/items`      | `vendor_id`, `poultry_type`, `quantity`, `unit`, `rate` (empty = the vendor's rate for the day), `trip_id`, `note` |
 | `PUT /purchase-plan-items/{id}`          | `poultry_type`, `quantity`, `unit`, `rate`, `note`, `trip_id`                                                      |
 | `DELETE /purchase-plan-items/{id}`       | Only while it is still pending                                                                                     |
-| `POST /purchase-plan-items/{id}/assign`  | `{"trip_id": 7}` or `{"trip_id": null}`                                                                            |
+| `POST /purchase-plan-items/{id}/assign`  | `{"trip_id": 7}`, `{"driver_id": 3}` (see [Giving work](#giving-work)) or `{"trip_id": null}` to take it back          |
 | `POST /purchase-plans/{date}/confirm`    | Needs at least one pickup, each with a rate                                                                        |
 | `POST /purchase-plans/{date}/send`       | Pushes the pickups to the drivers. Needs a confirmed plan and a driver on every pickup.                            |
 | `POST /purchase-plans/{date}/reopen`     | Back to draft                                                                                                      |
@@ -335,6 +404,15 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 | `GET /customers/{id}/orders`                                             | Order history (paginated)                                                                                                |
 | `GET /customers/{id}/payments`                                           | Payment history (paginated)                                                                                              |
 
+`route_position` (also accepted when creating or updating a customer) is the customer's place on the usual
+delivery route: 1 = visited first. The customers from there on move down one place; `null` takes the customer
+off the route, and leaving it out keeps the place.
+
+| Endpoint              | Notes                                                                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /delivery-route` | `stops` (customers in route order) and `waiting` (active customers without a place)                                                                     |
+| `PUT /delivery-route` | `{"customer_ids": [12, 4, 9], "removed_ids": [7]}`: the whole route, first stop first, and who is taken off it. Trips already made keep their own route |
+
 `needs_review: true` marks a customer created automatically from a WhatsApp or website order; saving the customer clears it.
 
 ## 8. Orders
@@ -346,7 +424,7 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 | `GET /orders/{id}` · `PUT /orders/{id}`                                          | Only orders not yet delivered can be changed                                                                                         |
 | `POST /orders/{id}/confirm`                                                      | A WhatsApp or website order needing a check becomes `pending`                                                                        |
 | `POST /orders/{id}/cancel` · `/start` · `/deliver` · `/fail` · `/reopen`         | Same bodies as the driver endpoints. `reopen` puts a finished order back to `pending` (not allowed once money was collected for it). |
-| `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` (`null` takes them back)                                                                     |
+| `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` or `driver_id` (see [Giving work](#giving-work)); neither takes them back                  |
 | `POST /orders/send`                                                              | `{"order_ids": [31, 32]}`: push to the drivers' app. Each order needs a driver first.                                                |
 | `GET /selling-rates?date=` · `POST /selling-rates`                               | The rate we sell at: `rate_date`, `poultry_type`, `rate`. New orders without a rate use it.                                          |
 
@@ -415,16 +493,28 @@ new and answers `200`.
 
 ## 9. Drivers, vehicles and daily assignment
 
-| Endpoint                                              | Notes                                                                                                                    |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `GET/POST /drivers`, `GET/PUT/DELETE /drivers/{id}`   | `name`, `phone`, `license_number`, `notes`, `is_active`. (Driver logins are created on the web Drivers & vehicles page.) |
-| `GET/POST /vehicles`, `GET/PUT/DELETE /vehicles/{id}` | `name`, `plate_number`, `capacity_kg`, `notes`, `is_active`                                                              |
-| `GET /trips?date=`                                    | A trip is one driver + one vehicle for one day                                                                           |
-| `POST /trips`                                         | `trip_date`, `driver_id`, `vehicle_id`, `note`. A driver has one vehicle per day, and a vehicle one driver.              |
-| `GET /trips/{id}`                                     | The trip with its `pickups` and `orders`                                                                                 |
-| `PUT /trips/{id}` · `DELETE /trips/{id}`              | Deleting hands its tasks back; not allowed once something was collected or delivered                                     |
-| `POST /trips/{id}/assign`                             | `{"order_ids": [...], "pickup_ids": [...]}`                                                                              |
-| `POST /trips/{id}/send`                               | Push this trip's orders to the driver's app                                                                              |
+| Endpoint                                              | Notes                                                                                                                                   |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET/POST /drivers`, `GET/PUT/DELETE /drivers/{id}`   | `name`, `phone`, `license_number`, `notes`, `is_active`. (Driver logins are created on the web Drivers & vehicles page.)                |
+| `GET/POST /vehicles`, `GET/PUT/DELETE /vehicles/{id}` | `name`, `plate_number`, `capacity_kg`, `notes`, `is_active`                                                                             |
+| `GET /trips?date=`                                    | The trips delivering on a day. One row per driver; rows with the same `trip_number` are one trip (one vehicle), `shift` is the driver's turn |
+| `POST /trips`                                         | `trip_date` (delivery date), `created_date` (default today), `vehicle_id`, `driver_id` or `driver_ids` (in the order they take the vehicle), `note`. A driver has one trip per delivery date |
+| `GET /trips/{id}`                                     | The trip with its `pickups` and `orders`                                                                                                |
+| `PUT /trips/{id}` · `DELETE /trips/{id}`              | Both dates are shared by all drivers of the trip; the delivery date can change only while it has no work or stock. Deleting hands its tasks back; not allowed once something was collected or delivered |
+| `POST /trips/{id}/assign`                             | `{"order_ids": [...], "pickup_ids": [...]}`                                                                                             |
+| `PUT /trips/{id}/route`                               | `{"order_ids": [...]}`: every order still to deliver, first stop first. For this trip only. New orders start in the usual route's order |
+| `POST /trips/{id}/unload`                             | `{"items": [{"poultry_type", "quantity", "unit"}]}`: empty the vehicle in the warehouse, as the driver does                             |
+| `POST /trips/{id}/end` · `POST /trips/{id}/reopen`    | End a finished trip: it leaves the driver's app. Refused while a pickup or delivery is open or the vehicle is not empty. Reopen puts it back |
+| `POST /trips/{id}/send`                               | Push this trip's pickups and orders to the driver's app. `waiting_pickups` = not sent: their plan is not confirmed or they have no rate |
+
+### Giving work
+
+Orders and pickups are given to a trip (`trip_id`) or to a driver (`driver_id`). With `driver_id` they go on the trip that
+driver has for the day. If there is none, send `vehicle_id` (and `created_date`, default today) as well and the trip is made;
+without it the answer is `422` with an error on `vehicle_id`.
+
+Orders fit only on a trip with the same delivery date. Pickups fit on a trip when the day they are planned for is from its
+created date up to its delivery date.
 
 ## 10. Payments
 
@@ -499,15 +589,15 @@ Stock is in one of two places: in the `warehouse`, or on a `vehicle` (out with a
 | Unsold stock returned         | vehicle -, warehouse +                           |
 | Loss, or a manual correction  | wherever it happened                             |
 
-| Endpoint                                       | Notes                                                                                                                          |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /stock`                                   | Per type: `warehouse`, `vehicle`, `unit_cost`, `value`                                                                         |
-| `GET /stock/movements?type=&from=&to=`         | Every change, with who and why                                                                                                 |
-| `POST /stock/returns`                          | `poultry_type`, `quantity`, `unit`, `trip_id` (optional), `note`                                                               |
-| `POST /stock/losses`                           | `poultry_type`, `quantity`, `unit`, `reason` (required), `trip_id` (optional)                                                  |
-| `POST /stock/adjustments`                      | `poultry_type`, `counted`, `reason`: sets the warehouse balance to the counted quantity. The user and the reason are recorded. |
-| `GET /bulk-purchases` · `POST /bulk-purchases` | Buy straight into the warehouse: `vendor_id`, `purchase_date`, `poultry_type`, `quantity`, `unit`, `rate`, `rate_unit`, `note` |
-| `DELETE /bulk-purchases/{id}`                  | Removes the purchase and its stock                                                                                             |
+| Endpoint                                       | Notes                                                                                                                                             |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /stock`                                   | Per type: `warehouse`, `vehicle`, `unit_cost`, `value`                                                                                            |
+| `GET /stock/movements?type=&from=&to=`         | Every change, with who and why                                                                                                                    |
+| `POST /stock/returns`                          | `poultry_type`, `quantity`, `unit`, `trip_id` (optional), `note`                                                                                  |
+| `POST /stock/losses`                           | `poultry_type`, `quantity`, `unit`, `reason` (required), `trip_id` (optional)                                                                     |
+| `POST /stock/adjustments`                      | `poultry_type`, `counted`, `unit` (optional), `reason`: sets the warehouse balance to the counted quantity. The user and the reason are recorded. |
+| `GET /bulk-purchases` · `POST /bulk-purchases` | Buy straight into the warehouse: `vendor_id`, `purchase_date`, `poultry_type`, `quantity`, `unit`, `rate`, `rate_unit`, `note`                    |
+| `DELETE /bulk-purchases/{id}`                  | Removes the purchase and its stock                                                                                                                |
 
 ## 12. Reports
 
@@ -633,8 +723,9 @@ A message without farm lines keeps the farm already saved for that rate. The dri
 **Customer order templates**
 
 ```
-ORDER BROILER 200 KG
 ORDER BROILER 5 MAUND    saved as 200 kg
+ORDER BROILER 5          the same: broiler without a unit is maund
+ORDER BROILER 200 KG     still understood
 ORDER BREEDER 50 KG
 ORDER LAYER 30           pieces
 ```

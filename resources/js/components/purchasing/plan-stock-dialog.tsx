@@ -190,7 +190,6 @@ function StockFields({
                         name="use"
                         unitName="use_unit"
                         defaultValue={need.stock_use}
-                        defaultUnit="kg"
                         onChange={setUse}
                         autoFocus
                     />
@@ -213,7 +212,6 @@ function StockFields({
                     unitName="extra_unit"
                     required={false}
                     defaultValue={need.for_stock > 0 ? need.for_stock : null}
-                    defaultUnit="kg"
                     onChange={setExtra}
                 />
             </Field>

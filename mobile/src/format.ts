@@ -1,4 +1,4 @@
-import type { OrderStatus, PoultryType, Unit } from './types';
+import type { OrderStatus, Pickup, PoultryType, Unit } from './types';
 
 export const KG_PER_MAUND = 40;
 
@@ -14,19 +14,19 @@ export const UNIT_LABEL: Record<Unit, string> = {
     piece: 'pcs',
 };
 
-/** Units a person may type for each type; the first is what the server stores. */
-export const UNITS: Record<PoultryType, Unit[]> = {
-    broiler: ['kg', 'maund'],
-    breeder: ['kg'],
-    layer: ['piece'],
+/** The unit each type is dealt in: broiler only in maund. The server converts to kg. */
+export const TRADE_UNIT: Record<PoultryType, Unit> = {
+    broiler: 'maund',
+    breeder: 'kg',
+    layer: 'piece',
 };
 
 /**
- * Units for a type. A type this build does not know (the server gained one
+ * The unit for a type. A type this build does not know (the server gained one
  * before the app was updated) falls back to kg instead of crashing the screen.
  */
-export function unitsFor(type: string): Unit[] {
-    return UNITS[type as PoultryType] ?? ['kg'];
+export function unitFor(type: string): Unit {
+    return TRADE_UNIT[type as PoultryType] ?? 'kg';
 }
 
 /** Label for a type, or the raw value for a type this build does not know. */
@@ -34,20 +34,27 @@ export function typeLabel(type: string): string {
     return TYPE_LABEL[type as PoultryType] ?? type;
 }
 
-const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+// 3 decimals: one kg is 0.025 maund.
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 
 export function rupees(amount: number): string {
     return `Rs ${number.format(Math.round(amount))}`;
 }
 
-/** "400 kg (10 maund)", "40 pcs" */
+/** A stored quantity the way people deal: "10 maund (400 kg)", "50 kg", "40 pcs" */
 export function quantity(type: PoultryType, value: number | null): string {
     const amount = value ?? 0;
-    const base = `${number.format(amount)} ${UNIT_LABEL[unitsFor(type)[0]]}`;
+    const unit = unitFor(type);
+    const text = `${number.format(fromBase(amount, unit))} ${UNIT_LABEL[unit]}`;
 
-    return type === 'broiler' && amount > 0
-        ? `${base} (${number.format(amount / KG_PER_MAUND)} maund)`
-        : base;
+    return unit === 'maund' && amount > 0
+        ? `${text} (${number.format(amount)} kg)`
+        : text;
+}
+
+/** A stored quantity (kg / pieces) in `unit`: 10 kg is 0.25 maund. */
+export function fromBase(value: number, unit: Unit): number {
+    return unit === 'maund' ? Number((value / KG_PER_MAUND).toFixed(5)) : value;
 }
 
 /** What a person typed ("1,200.5"), or null when it is not a number of zero or more. */
@@ -64,6 +71,14 @@ export function parseNumber(text: string): number | null {
 /** A typed quantity in kg / pieces. */
 export function toBase(value: number, unit: Unit): number {
     return unit === 'maund' ? value * KG_PER_MAUND : value;
+}
+
+/** Where to collect: the farm the vendor named, or else the vendor's own place. */
+export function pickupPlace({ farm, vendor }: Pickup): string {
+    return (
+        [farm?.name, farm?.address].filter(Boolean).join(', ') ||
+        (vendor.location ?? '')
+    );
 }
 
 export function isFinished(status: OrderStatus): boolean {
@@ -83,11 +98,38 @@ export function dayLabel(date: string): string {
     });
 }
 
+/** "2026-12-02T14:05:00+05:00" -> "2:05 pm" */
+export function timeLabel(at: string): string {
+    return new Date(at).toLocaleTimeString('en-GB', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+    });
+}
+
 /** A local date as "2026-12-02". */
 export function isoDate(date: Date): string {
     const pad = (n: number) => String(n).padStart(2, '0');
 
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** "Today", "Tomorrow", or "4 Dec" for any other day. */
+export function dayName(date: string, today: string): string {
+    if (date === today) {
+        return 'Today';
+    }
+
+    if (date === addDays(today, 1)) {
+        return 'Tomorrow';
+    }
+
+    const [y, m, d] = date.split('-').map(Number);
+
+    return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+    });
 }
 
 /** "2026-12-02" moved by a number of days. */

@@ -27,7 +27,7 @@ export function AppSidebarHeader({
     return (
         <header
             className={cn(
-                'sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b bg-card/85 px-3 backdrop-blur-md transition-shadow duration-300 sm:px-4 lg:px-6 print:hidden',
+                'sticky top-0 z-30 flex h-18 shrink-0 items-center gap-3 border-b bg-card/85 px-3 backdrop-blur-md transition-shadow duration-300 sm:px-4 lg:px-6 print:hidden',
                 scrolled && 'shadow-[0_8px_24px_-16px_rgba(11,21,48,0.35)]',
             )}
         >

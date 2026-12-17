@@ -6,16 +6,20 @@ use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\StockQuantityRequest;
+use App\Http\Requests\UnloadRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\StockMovementResource;
+use App\Http\Resources\TripResource;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
+use App\Models\Trip;
 use App\Models\User;
 use App\Services\DriverTaskService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
+use App\Services\TripService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -81,13 +85,33 @@ class DriverTaskController extends Controller
     /** POST /driver/returns: unsold stock brought back to the warehouse. */
     public function storeReturn(StockQuantityRequest $request, StockService $stock): JsonResponse
     {
-        $trip = $this->tasks->tripFor($this->user($request), today()->toDateString());
+        $trip = $this->tasks->returnTrip($this->user($request), $request->integer('trip_id') ?: null);
 
         abort_if($trip === null, 403, 'You have no vehicle assigned today.');
+
+        $stock->assertOnVehicle($trip, $request->poultryType(), $request->quantity());
 
         $movement = $stock->returnToWarehouse($request->poultryType(), $request->quantity(), $trip, $request->user(), $request->validated('note'));
 
         return response()->json(['data' => (new StockMovementResource($movement->load('trip.driver', 'trip.vehicle')))->resolve($request)], 201);
+    }
+
+    /** POST /driver/trips/{trip}/unload: the vehicle is emptied in the warehouse, then the trip can end. */
+    public function unload(UnloadRequest $request, Trip $trip, TripService $trips): JsonResponse
+    {
+        $this->tasks->authorizeTrip($this->user($request), $trip);
+
+        $result = $trips->unload($trip, $request->quantities(), $request->user());
+
+        return response()->json(['data' => ['returned' => (object) $result['returned'], 'lost' => (object) $result['lost']]]);
+    }
+
+    /** POST /driver/trips/{trip}/end: everything is done and the vehicle is empty, the trip leaves the app. */
+    public function endTrip(Request $request, Trip $trip, TripService $trips): JsonResponse
+    {
+        $this->tasks->authorizeTrip($this->user($request), $trip);
+
+        return response()->json(['data' => (new TripResource($trips->end($trip, $request->user())))->resolve($request)]);
     }
 
     private function order(Request $request, Order $order): JsonResponse

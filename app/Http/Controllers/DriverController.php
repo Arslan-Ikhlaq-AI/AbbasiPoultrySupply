@@ -5,13 +5,16 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\StockQuantityRequest;
+use App\Http\Requests\UnloadRequest;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
+use App\Models\Trip;
 use App\Models\User;
 use App\Services\DriverTaskService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
+use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -84,13 +87,37 @@ class DriverController extends Controller
     /** Unsold stock the driver has brought back. */
     public function storeReturn(StockQuantityRequest $request, DriverTaskService $tasks, StockService $stock): RedirectResponse
     {
-        $trip = $tasks->tripFor($this->user($request), today()->toDateString());
+        $trip = $tasks->returnTrip($this->user($request), $request->integer('trip_id') ?: null);
 
         abort_if($trip === null, 403, 'You have no vehicle assigned today.');
+
+        $stock->assertOnVehicle($trip, $request->poultryType(), $request->quantity());
 
         $stock->returnToWarehouse($request->poultryType(), $request->quantity(), $trip, $request->user(), $request->validated('note'));
 
         $this->toast(__('Return saved.'));
+
+        return to_route('driver.index');
+    }
+
+    /** Everything is done and the driver empties the vehicle in the warehouse. */
+    public function unload(UnloadRequest $request, Trip $trip, DriverTaskService $tasks, TripService $trips): RedirectResponse
+    {
+        $tasks->authorizeTrip($this->user($request), $trip);
+        $trips->unload($trip, $request->quantities(), $request->user());
+
+        $this->toast(__('Unloaded in the warehouse. You can end the trip now.'));
+
+        return to_route('driver.index');
+    }
+
+    /** Everything is delivered and the vehicle is empty: the trip leaves the driver's screen. */
+    public function endTrip(Request $request, Trip $trip, DriverTaskService $tasks, TripService $trips): RedirectResponse
+    {
+        $tasks->authorizeTrip($this->user($request), $trip);
+        $trips->end($trip, $request->user());
+
+        $this->toast(__('Trip ended. Well done!'));
 
         return to_route('driver.index');
     }

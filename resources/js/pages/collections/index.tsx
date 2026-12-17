@@ -29,9 +29,9 @@ import {
 } from '@/components/settlements/settlement-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { formatDayLong, formatRate, formatRupees } from '@/lib/format';
+import { formatDayLong, formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty } from '@/lib/poultry';
+import { formatQty, formatTradeRate } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { index as collectionsIndex } from '@/routes/collections';
@@ -714,7 +714,7 @@ function OrderRow({
                                 <TypeBadge type={item.poultry_type} iconOnly />
                                 {formatQty(item.poultry_type, item.quantity)}
                                 {item.rate !== null &&
-                                    ` × ${formatRate(item.rate)}`}
+                                    ` × ${formatTradeRate(item.poultry_type, item.rate)}`}
                             </span>
                         ))}
                         {line.driver && (

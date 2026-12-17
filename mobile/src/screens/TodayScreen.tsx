@@ -10,20 +10,31 @@ import {
     View,
 } from 'react-native';
 import { api } from '../api';
-import { dayLabel, isFinished, quantity, rupees } from '../format';
+import {
+    dayLabel,
+    dayName,
+    isFinished,
+    pickupPlace,
+    quantity,
+    rupees,
+} from '../format';
 import { CollectForm } from '../forms/CollectForm';
 import { DeliverForm } from '../forms/DeliverForm';
+import { EndTripForm } from '../forms/EndTripForm';
 import { FailForm } from '../forms/FailForm';
-import { ReturnForm } from '../forms/ReturnForm';
+import { stockLeft, UnloadForm } from '../forms/UnloadForm';
+import { RouteStrip } from '../RouteStrip';
 import { colors } from '../theme';
-import type { Order, Pickup, Tasks } from '../types';
-import { Button, ErrorNote, Icon, TypeBadge, useSave } from '../ui';
+import type { Order, Pickup, Tasks, TripWork } from '../types';
+import { Button, Choices, ErrorNote, Icon, TypeBadge, useSave } from '../ui';
+import { VehicleStockView } from './VehicleStock';
 
 type OpenForm =
     | { kind: 'collect'; pickup: Pickup }
     | { kind: 'deliver'; order: Order }
     | { kind: 'fail'; order: Order }
-    | { kind: 'return' }
+    | { kind: 'unload' }
+    | { kind: 'end' }
     | null;
 
 export function TodayScreen({ onLogout }: { onLogout: () => void }) {
@@ -31,6 +42,8 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
     const [error, setError] = useState<string | null>(null);
     const [refreshing, setRefreshing] = useState(false);
     const [form, setForm] = useState<OpenForm>(null);
+    const [tripId, setTripId] = useState<number | null>(null);
+    const [tab, setTab] = useState<'route' | 'stock'>('route');
 
     const load = useCallback(async () => {
         setRefreshing(true);
@@ -49,6 +62,19 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
         void load();
     }, [load]);
 
+    const trips = tasks ? openTrips(tasks) : [];
+    // The chosen trip, or the first one when it was ended meanwhile.
+    const work = trips.find((w) => w.trip.id === tripId) ?? trips[0] ?? null;
+    const total = work
+        ? work.summary.pickups_total + work.summary.deliveries_total
+        : 0;
+    // Before the delivery date only the vendors can be finished.
+    const allDone =
+        !!work &&
+        !work.deliveries_later &&
+        total > 0 &&
+        work.summary.pickups_done + work.summary.deliveries_done === total;
+
     const close = () => setForm(null);
     const saved = () => {
         close();
@@ -66,30 +92,85 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                     />
                 }
             >
-                <Header tasks={tasks} onRefresh={() => void load()} />
+                <Header
+                    date={work?.trip.date ?? tasks?.date ?? null}
+                    work={work}
+                    onRefresh={() => void load()}
+                />
+                {tasks && work && trips.length > 1 && (
+                    <Choices
+                        options={trips.map((w) => ({
+                            value: String(w.trip.id),
+                            label: dayName(w.trip.date, tasks.date),
+                        }))}
+                        value={String(work.trip.id)}
+                        onChange={(id) => setTripId(Number(id))}
+                    />
+                )}
                 <ErrorNote message={error} />
 
                 {tasks === null && !error && (
                     <ActivityIndicator size="large" color={colors.navy} />
                 )}
 
-                {tasks && !tasks.trip && (
+                {tasks && !work && (
                     <View style={[styles.card, styles.empty]}>
-                        <Icon name="truck-outline" size={48} color={colors.muted} />
+                        <Icon
+                            name={
+                                tasks.trip_ended
+                                    ? 'flag-checkered'
+                                    : 'truck-outline'
+                            }
+                            size={48}
+                            color={tasks.trip_ended ? colors.good : colors.muted}
+                        />
                         <Text style={styles.emptyTitle}>
-                            No vehicle given to you today
+                            {tasks.trip_ended
+                                ? 'Trip ended. Well done!'
+                                : 'No vehicle given to you today'}
                         </Text>
-                        <Text style={styles.muted}>Ask the office.</Text>
+                        <Text style={[styles.muted, { textAlign: 'center' }]}>
+                            {tasks.trip_ended
+                                ? 'Your next trip shows here when the office sends it.'
+                                : 'Ask the office.'}
+                        </Text>
                     </View>
                 )}
 
-                {tasks?.trip && (
+                {work && (
+                    <>
+                        <Choices
+                            options={[
+                                { value: 'route', label: 'Route' },
+                                { value: 'stock', label: 'In the vehicle' },
+                            ]}
+                            value={tab}
+                            onChange={setTab}
+                        />
+
+                        {allDone && (
+                            <FinishCard
+                                work={work}
+                                onUnload={() => setForm({ kind: 'unload' })}
+                                onEnd={() => setForm({ kind: 'end' })}
+                            />
+                        )}
+                    </>
+                )}
+
+                {work && tab === 'stock' && (
+                    <VehicleStockView
+                        stock={work.vehicle_stock ?? { types: [], steps: [] }}
+                    />
+                )}
+
+                {work && tab === 'route' && (
                     <>
                         <Section number={1} title="Collect from vendors" />
-                        {tasks.pickups.length === 0 && (
+                        {work.pickups.length === 0 && (
                             <Text style={styles.muted}>Nothing to collect.</Text>
                         )}
-                        {tasks.pickups.map((pickup) => (
+                        {work.pickups.map((pickup) => (
                             <PickupCard
                                 key={pickup.id}
                                 pickup={pickup}
@@ -100,11 +181,16 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                         ))}
 
                         <Section number={2} title="Deliver to customers" />
-                        {tasks.deliveries.length === 0 && (
-                            <Text style={styles.muted}>Nothing to deliver.</Text>
+                        {work.deliveries.length === 0 && (
+                            <Text style={styles.muted}>
+                                {deliveriesNote(work)}
+                            </Text>
                         )}
-                        {/* Work still to do comes first. */}
-                        {[...tasks.deliveries]
+                        {work.deliveries.length > 0 && (
+                            <RouteStrip orders={work.deliveries} />
+                        )}
+                        {/* Work still to do comes first, in route order. */}
+                        {[...work.deliveries]
                             .sort(
                                 (a, b) =>
                                     Number(isFinished(a.status)) -
@@ -122,13 +208,12 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                                 />
                             ))}
 
-                        <Section number={3} title="Bring back unsold stock" />
-                        <Button
-                            label="Bring back stock"
-                            icon="keyboard-return"
-                            tone="plain"
-                            onPress={() => setForm({ kind: 'return' })}
-                        />
+                        {!allDone && total > 0 && (
+                            <Text style={[styles.muted, styles.center]}>
+                                When every pickup and delivery is finished, you
+                                can unload the vehicle and end the trip here.
+                            </Text>
+                        )}
                     </>
                 )}
 
@@ -154,35 +239,113 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
             {form?.kind === 'fail' && (
                 <FailForm order={form.order} onClose={close} onSaved={saved} />
             )}
-            {form?.kind === 'return' && (
-                <ReturnForm onClose={close} onSaved={saved} />
+            {form?.kind === 'unload' && work && (
+                <UnloadForm work={work} onClose={close} onSaved={saved} />
+            )}
+            {form?.kind === 'end' && work && (
+                <EndTripForm work={work} onClose={close} onSaved={saved} />
             )}
         </>
     );
 }
 
+/** The trips still open. A server older than the app only knows one. */
+function openTrips(tasks: Tasks): TripWork[] {
+    if (tasks.trips) {
+        return tasks.trips;
+    }
+
+    return tasks.trip && tasks.summary
+        ? [{ ...tasks, trip: tasks.trip, summary: tasks.summary }]
+        : [];
+}
+
+/** Why there is nothing to deliver on the screen. */
+function deliveriesNote({ deliveries_later: later }: TripWork): string {
+    if (!later) {
+        return 'Nothing to deliver.';
+    }
+
+    return later.count > 0
+        ? `${later.count} order(s) will show here on ${dayLabel(later.date)}.`
+        : `The orders show here on ${dayLabel(later.date)}.`;
+}
+
+/** All work is done: first empty the vehicle in the warehouse, then end the trip. */
+function FinishCard({
+    work,
+    onUnload,
+    onEnd,
+}: {
+    work: TripWork;
+    onUnload: () => void;
+    onEnd: () => void;
+}) {
+    const left = stockLeft(work);
+
+    return (
+        <View style={[styles.card, styles.finish]}>
+            <View style={styles.line}>
+                <Icon name="check-circle" size={28} color={colors.good} />
+                <Text style={styles.finishTitle}>
+                    Everything is collected and delivered.
+                </Text>
+            </View>
+            {left.map((row) => (
+                <View key={row.poultry_type} style={styles.between}>
+                    <TypeBadge type={row.poultry_type} />
+                    <Text style={styles.amount}>
+                        {quantity(row.poultry_type, row.on_vehicle)}
+                    </Text>
+                </View>
+            ))}
+            <Text style={styles.muted}>
+                {left.length > 0
+                    ? 'This is still in the vehicle. Unload it in the warehouse, then you can end the trip.'
+                    : 'The vehicle is empty. End the trip to clear it from your screen.'}
+            </Text>
+            {left.length > 0 ? (
+                <Button
+                    label="Unload in the warehouse"
+                    icon="warehouse"
+                    onPress={onUnload}
+                />
+            ) : (
+                <Button
+                    label="End trip"
+                    icon="flag-checkered"
+                    tone="good"
+                    onPress={onEnd}
+                />
+            )}
+        </View>
+    );
+}
+
 function Header({
-    tasks,
+    date,
+    work,
     onRefresh,
 }: {
-    tasks: Tasks | null;
+    date: string | null;
+    work: TripWork | null;
     onRefresh: () => void;
 }) {
-    const summary = tasks?.summary;
+    const summary = work?.summary;
 
     return (
         <View style={styles.header}>
             <View style={styles.between}>
                 <View style={{ flex: 1 }}>
                     <Text style={styles.headerDay}>
-                        {tasks ? dayLabel(tasks.date) : 'Today'}
+                        {date ? dayLabel(date) : 'Today'}
                     </Text>
                     <Text style={styles.headerPlate}>
-                        {tasks?.trip?.vehicle.plate_number ?? 'My tasks'}
+                        {work?.trip.vehicle.plate_number ?? 'My tasks'}
                     </Text>
-                    {tasks?.trip && (
+                    {work && (
                         <Text style={styles.headerDay}>
-                            {tasks.trip.driver.name}
+                            {work.trip.driver.name}
                         </Text>
                     )}
                 </View>
@@ -254,7 +417,7 @@ function PickupCard({
     return (
         <View style={styles.card}>
             <Text style={styles.name}>{pickup.vendor.name}</Text>
-            <Place text={pickup.vendor.location ?? ''} />
+            <Place text={pickupPlace(pickup)} />
             <View style={styles.line}>
                 <TypeBadge type={pickup.poultry_type} />
                 <Text style={styles.amount}>
@@ -316,7 +479,7 @@ function DeliveryCard({
 
         return (
             <View style={styles.card}>
-                <Text style={styles.name}>{customer.name}</Text>
+                <StopName order={order} color={failed ? colors.bad : colors.good} />
                 <View
                     style={[
                         styles.done,
@@ -342,9 +505,42 @@ function DeliveryCard({
         );
     }
 
+    // A later stop opens when the ones before it are done.
+    if (order.locked) {
+        return (
+            <View style={[styles.card, styles.locked]}>
+                <View style={styles.between}>
+                    <StopName order={order} color="#8b95aa" />
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Call ${customer.name}`}
+                        onPress={() =>
+                            void Linking.openURL(`tel:+${customer.phone}`)
+                        }
+                        style={styles.call}
+                    >
+                        <Icon name="phone" />
+                    </Pressable>
+                    <Icon name="lock" color={colors.muted} />
+                </View>
+                <Text style={styles.muted}>
+                    {[
+                        customer.area ?? customer.address,
+                        ...order.items.map((item) =>
+                            quantity(item.poultry_type, item.quantity),
+                        ),
+                    ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                </Text>
+            </View>
+        );
+    }
+
     return (
-        <View style={styles.card}>
-            <Text style={styles.name}>{customer.name}</Text>
+        <View style={[styles.card, styles.next]}>
+            <Text style={styles.nextLabel}>YOUR NEXT STOP</Text>
+            <StopName order={order} color={colors.orange} />
             <Place
                 text={[customer.address, customer.area]
                     .filter(Boolean)
@@ -423,6 +619,24 @@ function DeliveryCard({
     );
 }
 
+/** The customer with their number on the route in front. */
+function StopName({ order, color }: { order: Order; color: string }) {
+    return (
+        <View style={styles.stopName}>
+            {order.stop_number != null && (
+                <View style={[styles.stopNumber, { backgroundColor: color }]}>
+                    <Text style={styles.sectionNumberText}>
+                        {order.stop_number}
+                    </Text>
+                </View>
+            )}
+            <Text style={[styles.name, { flexShrink: 1 }]}>
+                {order.customer.name}
+            </Text>
+        </View>
+    );
+}
+
 const styles = StyleSheet.create({
     body: {
         padding: 16,
@@ -485,6 +699,29 @@ const styles = StyleSheet.create({
         padding: 16,
         gap: 12,
     },
+    next: { borderWidth: 2, borderColor: colors.orange },
+    nextLabel: { fontSize: 13, fontWeight: '800', color: colors.orange },
+    locked: { backgroundColor: '#f8f9fc', paddingVertical: 12, gap: 6 },
+    call: {
+        padding: 10,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.card,
+    },
+    stopName: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+    },
+    stopNumber: {
+        width: 34,
+        height: 34,
+        borderRadius: 17,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     empty: { alignItems: 'center', paddingVertical: 36 },
     emptyTitle: {
         fontSize: 20,
@@ -493,6 +730,18 @@ const styles = StyleSheet.create({
         textAlign: 'center',
     },
     muted: { fontSize: 16, color: colors.muted },
+    center: { textAlign: 'center', marginTop: 8 },
+    finish: {
+        borderWidth: 2,
+        borderColor: colors.good,
+        backgroundColor: colors.goodSoft,
+    },
+    finishTitle: {
+        flex: 1,
+        fontSize: 19,
+        fontWeight: '800',
+        color: colors.good,
+    },
     name: { fontSize: 20, fontWeight: '800', color: colors.text },
     place: { flexDirection: 'row', gap: 6, alignItems: 'center', marginTop: -6 },
     placeText: { flex: 1, fontSize: 16, color: colors.muted },

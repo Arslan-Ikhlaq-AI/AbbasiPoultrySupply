@@ -7,6 +7,7 @@ import {
     Check,
     Info,
     NotebookPen,
+    Route,
     Sparkles,
     Store,
     Wallet,
@@ -23,6 +24,7 @@ import {
     Segmented,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { RoutePlacePicker } from '@/components/route/route-place-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -40,7 +42,12 @@ import {
     index as customersIndex,
     show,
 } from '@/routes/customers';
-import type { Customer, CustomerDiscount, DayRate } from '@/types/app';
+import type {
+    Customer,
+    CustomerDiscount,
+    DayRate,
+    RouteStop,
+} from '@/types/app';
 
 type Rates = Record<PoultryType, DayRate>;
 
@@ -49,6 +56,8 @@ type Props = {
     customer: Customer | null;
     /** Today's selling rates, to show what the customer pays. */
     sellingRates: Rates;
+    /** Everyone on the delivery route, first stop first. */
+    route: RouteStop[];
 };
 
 type DiscountUnit = CustomerDiscount['unit'];
@@ -98,7 +107,7 @@ function startDiscounts(customer: Customer | null): Discounts {
 
         return {
             amount: saved && saved.amount > 0 ? String(saved.amount) : '',
-            unit: saved?.unit ?? (type === 'layer' ? 'piece' : 'kg'),
+            unit: saved?.unit ?? POULTRY[type].tradeUnit,
         };
     };
 
@@ -122,7 +131,7 @@ function inUnit(baseRate: number, unit: DiscountUnit): number {
 }
 
 /** The page to add a customer, or change one. */
-export default function CustomerForm({ customer, sellingRates }: Props) {
+export default function CustomerForm({ customer, sellingRates, route }: Props) {
     const [discounts, setDiscounts] = useState<Discounts>(() =>
         startDiscounts(customer),
     );
@@ -134,6 +143,13 @@ export default function CustomerForm({ customer, sellingRates }: Props) {
             ...all,
             [type]: { ...all[type], ...patch },
         }));
+
+    const others = route.filter((stop) => stop.id !== customer?.id);
+    // New customers start at the end of the route, ready to be moved up.
+    const place =
+        customer && !customer.needs_review
+            ? customer.route_position
+            : (customer?.route_position ?? others.length + 1);
 
     const back = customer ? show(customer.id) : customersIndex();
 
@@ -293,9 +309,26 @@ export default function CustomerForm({ customer, sellingRates }: Props) {
                                 </div>
                             </Step>
 
-                            {/* 2. Usual discount */}
+                            {/* 2. Where they come on the route */}
                             <Step
                                 number={2}
+                                icon={Route}
+                                title={t('Place on the delivery route')}
+                                description={t(
+                                    'When does the driver reach them? Every new trip follows this order.',
+                                )}
+                            >
+                                <RoutePlacePicker
+                                    route={others}
+                                    name={name}
+                                    defaultPlace={place}
+                                    error={errors.route_position}
+                                />
+                            </Step>
+
+                            {/* 3. Usual discount */}
+                            <Step
+                                number={3}
                                 icon={BadgePercent}
                                 title={t('Usual discount')}
                                 description={t(
@@ -322,8 +355,8 @@ export default function CustomerForm({ customer, sellingRates }: Props) {
                                 </div>
                             </Step>
 
-                            {/* 3. Money */}
-                            <Step number={3} icon={Wallet} title={t('Money')}>
+                            {/* 4. Money */}
+                            <Step number={4} icon={Wallet} title={t('Money')}>
                                 <div className="grid gap-5 md:grid-cols-2">
                                     <Field
                                         label={t('Already owes us')}
@@ -381,9 +414,9 @@ export default function CustomerForm({ customer, sellingRates }: Props) {
                                 </div>
                             </Step>
 
-                            {/* 4. Notes */}
+                            {/* 5. Notes */}
                             <Step
-                                number={4}
+                                number={5}
                                 icon={NotebookPen}
                                 title={t('Notes')}
                             >
@@ -530,7 +563,7 @@ function DiscountCard({
     const amount = Number(discount.amount) || 0;
     const id = `${type}-discount`;
 
-    // "= Rs 1.25 per kg" when typed per maund, "= Rs 50 per maund" when per kg.
+    // "= Rs 1.25/kg" when typed per maund, "= Rs 50/maund" when per kg (breeder).
     const other =
         amount > 0 && type !== 'layer'
             ? discount.unit === 'maund'
@@ -593,9 +626,9 @@ function DiscountCard({
             </div>
 
             <div className="grid gap-3 p-4">
-                {type === 'layer' ? (
+                {type !== 'breeder' ? (
                     <p className="flex h-10 items-center rounded-xl bg-muted px-3 text-sm font-semibold text-muted-foreground">
-                        {t('Per piece')}
+                        {type === 'layer' ? t('Per piece') : t('Per maund')}
                     </p>
                 ) : (
                     <Segmented

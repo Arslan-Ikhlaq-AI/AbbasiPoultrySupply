@@ -1,16 +1,21 @@
 import { useState } from 'react';
 import { Input } from '@/components/ui/input';
-import { t } from '@/lib/i18n';
-import { formatQty, KG_PER_MAUND, POULTRY, UNIT_LABEL } from '@/lib/poultry';
-import type { PoultryType, Unit } from '@/lib/poultry';
+import {
+    formatBaseQty,
+    POULTRY,
+    toBase,
+    toTrade,
+    UNIT_LABEL,
+} from '@/lib/poultry';
+import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 
 /**
- * A quantity box with its unit. For broiler the person can switch between
- * kg and maund (and sees what it comes to in kg); layer is kg; piece is pcs.
+ * A quantity box with the unit the type is dealt in: broiler in maund (with
+ * what it comes to in kg under it), breeder in kg, layer in pieces.
  *
  * Submits two form fields: `name` (the number as typed) and `unitName`
- * (kg | maund | piece). The server converts to kg / pieces.
+ * (maund | kg | piece). The server converts to kg / pieces.
  */
 export function QuantityInput({
     type,
@@ -18,7 +23,6 @@ export function QuantityInput({
     unitName = 'unit',
     id,
     defaultValue,
-    defaultUnit,
     required = true,
     autoFocus = false,
     placeholder,
@@ -31,7 +35,6 @@ export function QuantityInput({
     id?: string;
     /** In the base unit (kg / pieces). */
     defaultValue?: number | null;
-    defaultUnit?: Unit;
     required?: boolean;
     autoFocus?: boolean;
     placeholder?: string;
@@ -39,41 +42,22 @@ export function QuantityInput({
     onChange?: (base: number | null) => void;
     className?: string;
 }) {
-    const info = POULTRY[type];
-    const [unit, setUnit] = useState<Unit>(
-        defaultUnit && info.units.includes(defaultUnit)
-            ? defaultUnit
-            : info.unit,
-    );
+    const unit = POULTRY[type].tradeUnit;
     const [value, setValue] = useState(
         defaultValue === null || defaultValue === undefined
             ? ''
-            : String(defaultValue),
+            : String(toTrade(type, defaultValue)),
     );
 
-    // The type can change while the form is open (type picker above the box).
-    const activeUnit = info.units.includes(unit) ? unit : info.unit;
-    const typed = Number(value);
-    const base =
-        value !== '' && Number.isFinite(typed)
-            ? activeUnit === 'maund'
-                ? typed * KG_PER_MAUND
-                : typed
+    const inBase = (text: string): number | null => {
+        const typed = Number(text);
+
+        return text !== '' && Number.isFinite(typed)
+            ? toBase(type, typed)
             : null;
-
-    const update = (nextValue: string, nextUnit: Unit) => {
-        setValue(nextValue);
-        setUnit(nextUnit);
-
-        const n = Number(nextValue);
-        onChange?.(
-            nextValue !== '' && Number.isFinite(n)
-                ? nextUnit === 'maund'
-                    ? n * KG_PER_MAUND
-                    : n
-                : null,
-        );
     };
+
+    const base = inBase(value);
 
     return (
         <div className={cn('grid gap-1.5', className)}>
@@ -83,49 +67,26 @@ export function QuantityInput({
                     name={name}
                     type="number"
                     inputMode="decimal"
-                    step={POULTRY[type].unit === 'piece' ? '1' : '0.01'}
+                    step={{ maund: 'any', kg: '0.01', piece: '1' }[unit]}
                     min="0"
                     required={required}
                     autoFocus={autoFocus}
                     value={value}
-                    onChange={(e) => update(e.target.value, activeUnit)}
+                    onChange={(e) => {
+                        setValue(e.target.value);
+                        onChange?.(inBase(e.target.value));
+                    }}
                     placeholder={placeholder ?? '0'}
                     className="h-12 min-w-0 flex-1 [appearance:textfield] text-lg font-bold tabular-nums md:text-lg [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 />
-                <input type="hidden" name={unitName} value={activeUnit} />
-                {info.units.length > 1 ? (
-                    <div
-                        role="radiogroup"
-                        aria-label={t('Unit')}
-                        className="flex h-12 shrink-0 overflow-hidden rounded-lg border"
-                    >
-                        {info.units.map((u) => (
-                            <button
-                                key={u}
-                                type="button"
-                                role="radio"
-                                aria-checked={u === activeUnit}
-                                onClick={() => update(value, u)}
-                                className={cn(
-                                    'h-full min-w-14 px-3 text-sm font-bold transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
-                                    u === activeUnit
-                                        ? 'bg-primary text-primary-foreground'
-                                        : 'bg-card text-muted-foreground hover:bg-muted',
-                                )}
-                            >
-                                {UNIT_LABEL[u]}
-                            </button>
-                        ))}
-                    </div>
-                ) : (
-                    <span className="flex h-12 min-w-16 shrink-0 items-center justify-center rounded-lg border bg-muted px-3 text-sm font-bold text-muted-foreground">
-                        {UNIT_LABEL[info.unit]}
-                    </span>
-                )}
+                <input type="hidden" name={unitName} value={unit} />
+                <span className="flex h-12 min-w-16 shrink-0 items-center justify-center rounded-lg border bg-muted px-3 text-sm font-bold text-muted-foreground">
+                    {UNIT_LABEL[unit]}
+                </span>
             </div>
-            {activeUnit === 'maund' && base !== null && base > 0 && (
+            {unit === 'maund' && base !== null && base > 0 && (
                 <p className="text-xs font-medium text-muted-foreground">
-                    = {formatQty(type, base)}
+                    = {formatBaseQty(type, base)}
                 </p>
             )}
         </div>

@@ -109,7 +109,7 @@ class StockReportService
             $all = $purchases->where('poultry_type', $type);
             $boughtQty = (float) $all->sum('quantity');
             // What a lost kg / piece cost: the average buying rate of these days, else the latest.
-            $rate = $boughtQty > 0 ? round((float) $all->sum('amount') / $boughtQty, 2) : $this->stock->unitCost($type);
+            $rate = $boughtQty > 0 ? round((float) $all->sum('amount') / $boughtQty, 4) : $this->stock->unitCost($type);
             $lostTotal = $flow['lost'] + $flow['lost_on_vehicles'];
             $cameIn = $flow['bought'] + $flow['drivers_collected'];
             $unitCost = $this->stock->unitCost($type);

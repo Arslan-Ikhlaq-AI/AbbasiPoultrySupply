@@ -1,6 +1,5 @@
 import { Link, router } from '@inertiajs/react';
 import {
-    CalendarDays,
     CheckCircle2,
     FileText,
     PackageCheck,
@@ -14,6 +13,7 @@ import { ContactLinks } from '@/components/customers/contact-links';
 import { Panel } from '@/components/dashboard/panel';
 import { daysAgoLabel, formatDate } from '@/components/payments/format';
 import {
+    DateBox,
     FilterChips,
     Pager,
     SearchBox,
@@ -23,7 +23,6 @@ import type { PaymentTarget } from '@/components/payments/payment-dialog';
 import { PaymentsNav } from '@/components/payments/payments-nav';
 import { BillStatusPill } from '@/components/payments/status';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -561,37 +560,6 @@ function Figure({
                 {value}
             </p>
         </div>
-    );
-}
-
-function DateBox({
-    label,
-    value,
-    min,
-    max,
-    onChange,
-}: {
-    label: string;
-    value: string | null;
-    min?: string;
-    max?: string;
-    onChange: (value: string | null) => void;
-}) {
-    return (
-        <label className="grid min-w-0 basis-40 gap-1 text-xs font-semibold text-muted-foreground">
-            <span className="flex items-center gap-1">
-                <CalendarDays className="size-3.5" aria-hidden="true" />
-                {label}
-            </span>
-            <Input
-                type="date"
-                value={value ?? ''}
-                min={min}
-                max={max}
-                onChange={(e) => onChange(e.target.value || null)}
-                className="h-11 rounded-xl text-foreground"
-            />
-        </label>
     );
 }
 

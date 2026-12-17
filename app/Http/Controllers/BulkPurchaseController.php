@@ -78,7 +78,7 @@ class BulkPurchaseController extends Controller
                         'received' => $received,
                         'short' => round($bought - $received, 2),
                         'amount' => $amount,
-                        'average_rate' => $bought > 0 ? round($amount / $bought, 2) : null,
+                        'average_rate' => $bought > 0 ? round($amount / $bought, 4) : null,
                     ];
                 })->values(),
             ],

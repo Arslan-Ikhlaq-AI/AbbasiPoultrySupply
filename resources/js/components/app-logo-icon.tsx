@@ -1,9 +1,29 @@
-import type { ImgHTMLAttributes } from 'react';
+import type { SVGAttributes } from 'react';
+import { logoBox, logoShapes } from '@/lib/logo';
 
-/** Square brand mark (the rooster from the Abbasi Poultry Supply logo). */
-export default function AppLogoIcon({
-    alt = '',
-    ...props
-}: ImgHTMLAttributes<HTMLImageElement>) {
-    return <img src="/images/logo-mark.png" alt={alt} {...props} />;
+const fills = {
+    pin: 'currentColor',
+    bird: 'var(--logo-bird, #fff)',
+    flame: 'var(--color-brand-orange)',
+    gold: 'var(--color-brand-gold)',
+};
+
+/** The rooster in its pin. The pin takes the text colour, and --logo-bird can change the rooster from white. */
+export default function AppLogoIcon(props: SVGAttributes<SVGElement>) {
+    return (
+        <svg
+            viewBox={`${logoBox.x} ${logoBox.y} ${logoBox.width} ${logoBox.height}`}
+            aria-hidden="true"
+            {...props}
+        >
+            {logoShapes.map((shape) => (
+                <path
+                    key={shape.d}
+                    d={shape.d}
+                    fill={fills[shape.part]}
+                    fillRule="evenodd"
+                />
+            ))}
+        </svg>
+    );
 }

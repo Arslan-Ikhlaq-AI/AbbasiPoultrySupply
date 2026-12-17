@@ -27,7 +27,7 @@ class OrderItem extends Model
         return [
             'poultry_type' => PoultryType::class,
             'quantity' => 'decimal:2',
-            'rate' => 'decimal:2',
+            'rate' => 'decimal:4',
             'discount' => 'decimal:4',
             'delivered_quantity' => 'decimal:2',
             'amount' => 'decimal:2',

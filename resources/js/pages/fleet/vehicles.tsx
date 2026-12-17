@@ -26,6 +26,7 @@ import { VehicleFormDialog } from "@/components/fleet/vehicle-form-dialog";
 import { Button } from "@/components/ui/button";
 import { formatNumber } from "@/lib/format";
 import { t } from "@/lib/i18n";
+import { formatQtyLong } from "@/lib/poultry";
 import { cn } from "@/lib/utils";
 import { index as assignmentsIndex } from "@/routes/assignments";
 import { index as vehiclesIndex } from "@/routes/vehicles";
@@ -105,7 +106,7 @@ export default function Vehicles({ vehicles }: { vehicles: VehicleRow[] }) {
                     },
                     {
                         label: t("Capacity in use"),
-                        value: t(":kg kg", { kg: formatNumber(capacity) }),
+                        value: formatQtyLong("broiler", capacity),
                         icon: Weight,
                         tone: "info",
                         hint: t("All vehicles in use together"),
@@ -200,10 +201,11 @@ export default function Vehicles({ vehicles }: { vehicles: VehicleRow[] }) {
                                             {vehicle.capacity_kg !== null && (
                                                 <Pill icon={Weight}>
                                                     {t(
-                                                        "Carries :capacity_kg kg",
+                                                        "Carries :capacity",
                                                         {
-                                                            capacity_kg:
-                                                                formatNumber(
+                                                            capacity:
+                                                                formatQtyLong(
+                                                                    "broiler",
                                                                     vehicle.capacity_kg,
                                                                 ),
                                                         },

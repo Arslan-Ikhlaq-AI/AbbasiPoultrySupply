@@ -4,7 +4,6 @@ namespace App\Services\WhatsApp;
 
 use App\Enums\OrderStatus;
 use App\Enums\RateSource;
-use App\Enums\Unit;
 use App\Enums\WhatsAppMessageStatus;
 use App\Models\Customer;
 use App\Models\DailyRate;
@@ -297,10 +296,9 @@ class InboundMessageHandler
 
         // Each rate the way vendors quote it: broiler per maund, breeder per kg, layer per piece.
         $lines = $rates->map(fn (DailyRate $rate) => sprintf(
-            '%s: Rs %s/%s%s',
+            '%s: %s%s',
             $rate->poultry_type->label(),
-            $this->number((float) $rate->rate * $rate->poultry_type->rateUnit()->factor()),
-            $rate->poultry_type->rateUnit() === Unit::Piece ? 'pc' : $rate->poultry_type->rateUnit()->value,
+            $rate->poultry_type->formatRate($rate->rate),
             $rate->quantity ? sprintf(' (%s available)', number_format($rate->quantity)) : '',
         ));
 
@@ -341,12 +339,6 @@ class InboundMessageHandler
         return $message->customer?->needs_review
             ? $reply."\n\nPlease send your name and delivery address so we can confirm your order."
             : $reply;
-    }
-
-    /** 520 -> "520", 518.5 -> "518.50" */
-    private function number(float $value): string
-    {
-        return rtrim(rtrim(number_format($value, 2), '0'), '.');
     }
 
     private function find(string $waMessageId): ?WhatsAppMessage

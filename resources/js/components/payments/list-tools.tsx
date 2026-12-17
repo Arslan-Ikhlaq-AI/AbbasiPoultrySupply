@@ -1,5 +1,11 @@
 import { Link, router } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react';
+import {
+    CalendarDays,
+    ChevronLeft,
+    ChevronRight,
+    Search,
+    X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { t } from '@/lib/i18n';
@@ -237,5 +243,37 @@ export function FilterChips<T extends string>({
                 );
             })}
         </div>
+    );
+}
+
+/** A date filter with its label; null = any date. */
+export function DateBox({
+    label,
+    value,
+    min,
+    max,
+    onChange,
+}: {
+    label: string;
+    value: string | null;
+    min?: string;
+    max?: string;
+    onChange: (value: string | null) => void;
+}) {
+    return (
+        <label className="grid min-w-0 basis-40 gap-1 text-xs font-semibold text-muted-foreground">
+            <span className="flex items-center gap-1">
+                <CalendarDays className="size-3.5" aria-hidden="true" />
+                {label}
+            </span>
+            <Input
+                type="date"
+                value={value ?? ''}
+                min={min}
+                max={max}
+                onChange={(e) => onChange(e.target.value || null)}
+                className="h-11 rounded-xl text-foreground"
+            />
+        </label>
     );
 }

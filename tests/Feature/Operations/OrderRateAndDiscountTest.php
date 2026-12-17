@@ -42,7 +42,7 @@ class OrderRateAndDiscountTest extends TestCase
 
         // Yesterday's rate is used for now, and the list marks the order.
         $order = Order::sole();
-        $this->assertSame('540.00', $order->items->sole()->rate);
+        $this->assertSame('540.0000', $order->items->sole()->rate);
         $this->assertTrue($order->ratePending());
 
         $this->get(route('orders.index'))->assertInertia(fn (Assert $page) => $page
@@ -62,7 +62,7 @@ class OrderRateAndDiscountTest extends TestCase
 
         // Once today's rate is set the order follows it and may be given out.
         $this->post(route('orders.selling-rate'), ['rate_date' => $today, 'poultry_type' => 'broiler', 'rate' => 560]);
-        $this->assertSame('560.00', $order->items()->sole()->rate);
+        $this->assertSame('560.0000', $order->items()->sole()->rate);
         $this->assertFalse($order->fresh()->ratePending());
 
         $this->post(route('orders.assign'), ['order_ids' => [$order->id], 'trip_id' => $trip->id])->assertRedirect();
@@ -172,5 +172,30 @@ class OrderRateAndDiscountTest extends TestCase
 
         $order->update(['status' => OrderStatus::Delivered]);
         $this->get(route('orders.edit', $order))->assertRedirect(route('orders.index', ['date' => $order->delivery_date]));
+    }
+
+    public function test_a_customer_with_an_order_made_today_is_not_offered_for_a_new_order(): void
+    {
+        $tomorrow = today()->addDay()->toDateString();
+        $madeToday = Customer::factory()->create(['name' => 'Al Medina Store']);
+        $madeYesterday = Customer::factory()->create(['name' => 'Bismillah Chicken']);
+        $cancelled = Customer::factory()->create(['name' => 'City Poultry']);
+        $none = Customer::factory()->create(['name' => 'Data Meat Shop']);
+
+        Order::factory()->for($madeToday)->create(['delivery_date' => $tomorrow]);
+        // Delivered today, but made yesterday: can order again.
+        Order::factory()->for($madeYesterday)->create(['delivery_date' => today()->toDateString(), 'created_at' => today()->subMinute()]);
+        Order::factory()->for($cancelled)->create(['delivery_date' => $tomorrow, 'status' => OrderStatus::Cancelled]);
+
+        $listed = fn (array $ids) => fn (Assert $page) => $page
+            ->where('customers', fn ($customers) => collect($customers)->pluck('id')->all() === $ids);
+
+        $this->get(route('orders.create'))
+            ->assertInertia($listed([$madeYesterday->id, $cancelled->id, $none->id]));
+
+        // The next day everyone is back.
+        $this->travel(1)->days();
+        $this->get(route('orders.create'))
+            ->assertInertia($listed([$madeToday->id, $madeYesterday->id, $cancelled->id, $none->id]));
     }
 }

@@ -56,11 +56,10 @@ import { useClipboard } from '@/hooks/use-clipboard';
 import {
     formatDayShort,
     formatNumber,
-    formatRate,
     formatTime,
 } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { rateSuffix } from '@/lib/poultry';
+import { formatTradeRate, rateSuffix } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { index as ordersIndex } from '@/routes/orders';
@@ -307,7 +306,7 @@ function Outcome({ message }: { message: Message }) {
                 <TypeBadge type={rate.poultry_type} />
                 <span className="tabular-nums">
                     {t(':rate:poultry_type for :date:quantity', {
-                        rate: formatRate(rate.rate),
+                        rate: formatTradeRate(rate.poultry_type, rate.rate),
                         poultry_type: rateSuffix(rate.poultry_type),
                         date: formatDayShort(rate.date),
                         quantity:
@@ -493,9 +492,9 @@ function StatusRow({
 type SenderKind = 'vendor' | 'customer' | 'other';
 
 const EXAMPLES: Record<SenderKind, string> = {
-    vendor: 'BROILER 520 QTY 1500',
-    customer: 'ORDER BROILER 200 KG',
-    other: 'ORDER BROILER 200 KG',
+    vendor: 'BROILER 20800 MAUND QTY 1500',
+    customer: 'ORDER BROILER 5 MAUND',
+    other: 'ORDER BROILER 5 MAUND',
 };
 
 const SENDER_HINTS: Record<SenderKind, string> = {
@@ -680,7 +679,7 @@ const setupSteps = [
     ),
     t('Under **Webhook fields**, subscribe to **messages**.'),
     t(
-        'Ask vendors to send `BROILER 520` and customers to send `ORDER BROILER 200 KG`, each from the number saved for them in the app.',
+        'Ask vendors to send `BROILER 20800 MAUND` and customers to send `ORDER BROILER 5 MAUND`, each from the number saved for them in the app.',
     ),
 ];
 

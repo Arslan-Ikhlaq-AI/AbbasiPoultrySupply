@@ -46,10 +46,10 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { formatDayShort, formatRate, formatRupees } from '@/lib/format';
+import { formatDayShort, formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { PoultryType } from '@/lib/poultry';
-import { rateSuffix } from '@/lib/poultry';
+import { formatTradeRate, rateSuffix } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { create, edit, index as vendorsIndex } from '@/routes/vendors';
 import type { Vendor } from '@/types/purchasing';
@@ -623,7 +623,7 @@ function RateValue({
         >
             <TypeBadge type={type} />
             <span>
-                {formatRate(rate)}
+                {formatTradeRate(type, rate)}
                 <span className="text-xs font-medium text-muted-foreground">
                     {rateSuffix(type)}
                 </span>

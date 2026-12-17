@@ -265,10 +265,10 @@ class DaySummaryService
                 'poultry_type' => $type->value,
                 'bought_quantity' => round($b['quantity'], 2),
                 'bought_amount' => round($b['amount'], 2),
-                'buy_rate' => round($buyRate, 2),
+                'buy_rate' => round($buyRate, 4),
                 'sold_quantity' => round($s['quantity'], 2),
                 'sold_amount' => round($s['amount'], 2),
-                'sell_rate' => $s['quantity'] > 0 ? round($s['amount'] / $s['quantity'], 2) : null,
+                'sell_rate' => $s['quantity'] > 0 ? round($s['amount'] / $s['quantity'], 4) : null,
                 'cost' => round($s['quantity'] * $buyRate, 2),
                 'profit' => round($s['amount'] - $s['quantity'] * $buyRate),
             ];

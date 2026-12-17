@@ -29,8 +29,12 @@ One app, two kinds of user. The role given on the web app's **Users & roles** pa
 
 | Role                    | Screen      | What they do                                                                                   |
 | ----------------------- | ----------- | ---------------------------------------------------------------------------------------------- |
-| Driver                  | Today       | Collect from vendors, deliver orders, take money at the door, bring back stock                 |
+| Driver                  | Today       | Collect from vendors, deliver orders, see the route and what is left in the vehicle, take money, unload the vehicle, end the trip |
 | Accountant (Munshi)     | Collection  | Yesterday's deliveries customer by customer, plus everyone else who owes; record payments      |
+
+The driver screen has two tabs: **Route** (vendors, then customers in route order) and **In the vehicle** (what is left
+now and after every order). Vendors show on the trip's created date and delivery date, customers on the delivery date.
+When all work is done the driver unloads the vehicle into the warehouse, and then can end the trip.
 
 Admins and managers are told to use the web app. A driver sees work only after the office has given it to them
 and pressed **Send**. To let someone use the app as Munshi, give them the **Accountant (Munshi)** role.
@@ -67,7 +71,7 @@ fine for installing on your own phones; the Play Store needs a proper release ke
 | `App.tsx` | Chooses the login or Today screen; remembers the login |
 | `src/api.ts` | Every call to the server |
 | `src/screens/` | Login, Today (driver), Collections (Munshi) |
-| `src/forms/` | Collected, Delivered, Not delivered, Bring back stock, Collect payment |
+| `src/forms/` | Collected, Delivered, Not delivered, Unload, End trip, Collect payment |
 | `src/ui.tsx` | Buttons, inputs, pop-up forms |
 
 Check the code with `npm run types:check`.

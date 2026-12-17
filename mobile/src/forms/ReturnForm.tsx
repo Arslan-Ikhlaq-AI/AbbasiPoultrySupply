@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { parseNumber, TYPE_LABEL, UNITS } from '../format';
+import { parseNumber, TRADE_UNIT, TYPE_LABEL } from '../format';
 import type { PoultryType, Unit } from '../types';
 import {
     Button,
@@ -13,9 +13,12 @@ import {
 } from '../ui';
 
 export function ReturnForm({
+    tripId,
     onClose,
     onSaved,
 }: {
+    /** The trip whose vehicle the birds come off. */
+    tripId: number;
     onClose: () => void;
     onSaved: () => void;
 }) {
@@ -23,7 +26,7 @@ export function ReturnForm({
     const [type, setType] = useState<PoultryType>('broiler');
     const [value, setValue] = useState<{ text: string; unit: Unit }>({
         text: '',
-        unit: 'kg',
+        unit: TRADE_UNIT.broiler,
     });
 
     const submit = () => {
@@ -36,6 +39,7 @@ export function ReturnForm({
         void save(
             () =>
                 api.returnStock({
+                    trip_id: tripId,
                     poultry_type: type,
                     quantity: amount,
                     unit: value.unit,
@@ -58,7 +62,7 @@ export function ReturnForm({
                 value={type}
                 onChange={(next) => {
                     setType(next);
-                    setValue({ text: '', unit: UNITS[next][0] });
+                    setValue({ text: '', unit: TRADE_UNIT[next] });
                 }}
             />
             <Label>How much?</Label>

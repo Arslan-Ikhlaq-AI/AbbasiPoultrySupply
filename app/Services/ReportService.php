@@ -105,7 +105,7 @@ class ReportService
                 'quantity' => round($byType[$t->value]['quantity'], 2),
                 'amount' => round($byType[$t->value]['amount'], 2),
                 'average_rate' => $byType[$t->value]['quantity'] > 0
-                    ? round($byType[$t->value]['amount'] / $byType[$t->value]['quantity'], 2)
+                    ? round($byType[$t->value]['amount'] / $byType[$t->value]['quantity'], 4)
                     : null,
             ])
             ->values()->all();
@@ -316,10 +316,10 @@ class ReportService
                 'poultry_type' => $type->value,
                 'bought_quantity' => round($boughtQty, 2),
                 'bought_amount' => round($boughtAmount, 2),
-                'buy_rate' => round($buyRate, 2),
+                'buy_rate' => round($buyRate, 4),
                 'sold_quantity' => round($soldQty, 2),
                 'sold_amount' => round($soldAmount, 2),
-                'sell_rate' => $soldQty > 0 ? round($soldAmount / $soldQty, 2) : null,
+                'sell_rate' => $soldQty > 0 ? round($soldAmount / $soldQty, 4) : null,
                 'lost_quantity' => round((float) ($lost[$type->value] ?? 0), 2),
                 'profit' => round($typeProfit),
             ];

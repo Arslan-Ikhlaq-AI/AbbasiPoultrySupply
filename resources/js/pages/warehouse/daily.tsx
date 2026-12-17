@@ -167,7 +167,7 @@ export default function DailyStock({
                 />
                 <p className="text-sm text-muted-foreground">
                     {t('All figures are in :unit.', {
-                        unit: UNIT_LABEL[POULTRY[type].unit],
+                        unit: UNIT_LABEL[POULTRY[type].tradeUnit],
                     })}
                 </p>
             </div>

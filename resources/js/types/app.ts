@@ -87,11 +87,16 @@ export type TripStatus = 'planned' | 'dispatched' | 'completed';
 /** A driver + a vehicle for one day. */
 export type Trip = {
     id: number;
+    /** The delivery date. */
     date: string;
+    /** The day the trip was made: its vendors can be collected from then on. */
+    created_date: string;
     status: TripStatus;
     note: string | null;
     dispatched_at: string | null;
     completed_at: string | null;
+    /** When it was ended and left the driver's app; null while it is running. */
+    ended_at: string | null;
     /** "Bilal Ahmed · LEA-1234" */
     label: string;
     /**
@@ -110,11 +115,19 @@ export type Trip = {
     orders_count?: number;
     pickups_count?: number;
     /**
-     * Assignments page only: the trip (one vehicle with all its drivers for
-     * the day) this driver is on, numbered 1, 2, 3...
+     * Office pages only: the trip (one vehicle with all its drivers for the
+     * delivery day) this driver is on, numbered 1, 2, 3...
      */
     trip_number?: number;
 };
+
+/** The active drivers and vehicles to choose from when work is given out. */
+export type FleetDriver = {
+    id: number;
+    name: string;
+    last_vehicle_id?: number | null;
+};
+export type FleetVehicle = { id: number; name: string; plate_number: string };
 
 export type PickupStatus = 'pending' | 'collected' | 'cancelled';
 
@@ -171,6 +184,8 @@ export type Customer = {
     contact_person: string | null;
     address: string | null;
     area: string | null;
+    /** Place on the usual delivery route (1 = visited first); null = not on it yet. */
+    route_position: number | null;
     notes: string | null;
     opening_balance: number;
     credit_limit: number | null;
@@ -184,6 +199,15 @@ export type Customer = {
     over_limit: boolean;
     orders_count?: number;
     created_at: string | null;
+};
+
+/** A customer as a stop on the usual delivery route. */
+export type RouteStop = {
+    id: number;
+    name: string;
+    area: string | null;
+    address: string | null;
+    route_position: number | null;
 };
 
 export type CustomerOption = {
@@ -240,6 +264,10 @@ export type Order = {
     source: 'manual' | 'whatsapp' | 'website';
     note: string | null;
     failure_reason: string | null;
+    /** Place on the trip's route: 1 = delivered first. */
+    stop_number: number | null;
+    /** Driver's screen only: an earlier stop has to be done first. */
+    locked?: boolean;
     /** When it was pushed to the driver's mobile app. */
     sent_at: string | null;
     delivered_at: string | null;
@@ -261,6 +289,8 @@ export type Order = {
         phone_display: string;
         address: string | null;
         area: string | null;
+        /** Place on the usual delivery route. */
+        route_position: number | null;
         needs_review: boolean;
     };
     items: OrderItem[];

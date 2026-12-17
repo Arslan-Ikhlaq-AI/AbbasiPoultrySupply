@@ -189,7 +189,7 @@ class OfficeApiTest extends TestCase
 
         $this->postJson('/api/v1/trips', ['trip_date' => $today, 'driver_id' => $driver->id, 'vehicle_id' => Vehicle::factory()->create()->id])
             ->assertUnprocessable()
-            ->assertJsonPath('message', "{$driver->name} already has a vehicle on this day.");
+            ->assertJsonPath('message', "{$driver->name} already has a trip for this day.");
 
         // A second driver takes the same vehicle over later in the day.
         $this->postJson('/api/v1/trips', ['trip_date' => $today, 'driver_id' => Driver::factory()->create()->id, 'vehicle_id' => $vehicle->id])

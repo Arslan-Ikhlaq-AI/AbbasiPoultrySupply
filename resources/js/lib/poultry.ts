@@ -1,14 +1,15 @@
 import type { LucideIcon } from 'lucide-react';
 import { Bird, Drumstick, Egg } from 'lucide-react';
+import { formatRate } from '@/lib/format';
 import { t } from '@/lib/i18n';
 
 /**
  * The three things the business buys and sells:
- *   broiler  quoted per maund (40 kg)
- *   breeder  per kg
- *   layer    per piece
+ *   broiler  dealt in maund (40 kg) only: 10 kg is 0.25 maund
+ *   breeder  in kg
+ *   layer    in pieces
  * Quantities and rates always travel in the base unit: kg for broiler and
- * breeder, pieces for layer. A maund is only a way of typing and showing broiler.
+ * breeder, pieces for layer. People type and read them in the trade unit.
  */
 export type PoultryType = 'broiler' | 'breeder' | 'layer';
 export type Unit = 'kg' | 'maund' | 'piece';
@@ -20,10 +21,8 @@ export type PoultryInfo = {
     label: string;
     /** Base unit quantities are stored in. */
     unit: Unit;
-    /** Units a person may type for this type. */
-    units: Unit[];
-    /** The unit vendors quote the rate in: maund, kg or piece. */
-    rateUnit: Unit;
+    /** The unit people deal in, for quantities and rates: maund, kg or piece. */
+    tradeUnit: Unit;
     icon: LucideIcon;
     /** Tailwind classes for the soft coloured chip. */
     chip: string;
@@ -38,8 +37,7 @@ export const POULTRY: Record<PoultryType, PoultryInfo> = {
         value: 'broiler',
         label: t('Broiler'),
         unit: 'kg',
-        units: ['kg', 'maund'],
-        rateUnit: 'maund',
+        tradeUnit: 'maund',
         icon: Drumstick,
         chip: 'bg-brand-orange/12 text-brand-orange',
         solid: 'bg-brand-orange text-white border-brand-orange',
@@ -49,8 +47,7 @@ export const POULTRY: Record<PoultryType, PoultryInfo> = {
         value: 'breeder',
         label: t('Breeder'),
         unit: 'kg',
-        units: ['kg'],
-        rateUnit: 'kg',
+        tradeUnit: 'kg',
         icon: Bird,
         chip: 'bg-brand-blue/12 text-brand-blue dark:text-blue-300',
         solid: 'bg-brand-blue text-white border-brand-blue',
@@ -60,8 +57,7 @@ export const POULTRY: Record<PoultryType, PoultryInfo> = {
         value: 'layer',
         label: t('Layer'),
         unit: 'piece',
-        units: ['piece'],
-        rateUnit: 'piece',
+        tradeUnit: 'piece',
         icon: Egg,
         chip: 'bg-emerald-600/12 text-emerald-700 dark:text-emerald-300',
         solid: 'bg-emerald-600 text-white border-emerald-600',
@@ -81,38 +77,48 @@ export const UNIT_LABEL: Record<Unit, string> = {
     piece: t('pcs'),
 };
 
-const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+// 3 decimals: one kg is 0.025 maund.
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 
-/** 400 -> "400 kg", 25 -> "25 pcs" */
-export function formatQty(type: PoultryType, quantity: number | null): string {
-    return `${number.format(quantity ?? 0)} ${UNIT_LABEL[POULTRY[type].unit]}`;
+/** How many base units (kg / pieces) one trade unit is. */
+function factor(type: PoultryType): number {
+    return POULTRY[type].tradeUnit === 'maund' ? KG_PER_MAUND : 1;
 }
 
-/** Broiler also shows maunds: "400 kg (10 maund)". */
+function round(value: number, decimals: number): number {
+    return Number(value.toFixed(decimals));
+}
+
+/** A stored quantity (kg / pieces) in the trade unit: 10 kg of broiler is 0.25 maund. */
+export function toTrade(type: PoultryType, quantity: number): number {
+    return round(quantity / factor(type), 5);
+}
+
+/** A quantity typed in the trade unit, as it is stored (kg / pieces). */
+export function toBase(type: PoultryType, quantity: number): number {
+    return round(quantity * factor(type), 2);
+}
+
+/** A stored quantity the way people deal: "10 maund" (broiler), "50 kg", "25 pcs". */
+export function formatQty(type: PoultryType, quantity: number | null): string {
+    return `${number.format(toTrade(type, quantity ?? 0))} ${UNIT_LABEL[POULTRY[type].tradeUnit]}`;
+}
+
+/** A stored quantity in kg / pieces: "400 kg", "25 pcs". */
+export function formatBaseQty(type: PoultryType, quantity: number): string {
+    return `${number.format(quantity)} ${UNIT_LABEL[POULTRY[type].unit]}`;
+}
+
+/** Broiler with its weight in kg beside it: "10 maund (400 kg)". */
 export function formatQtyLong(
     type: PoultryType,
     quantity: number | null,
 ): string {
-    const base = formatQty(type, quantity);
+    const text = formatQty(type, quantity);
 
-    if (type !== 'broiler' || !quantity) {
-        return base;
-    }
-
-    return t(':base (:quantity maund)', {
-        base,
-        quantity: number.format(quantity / KG_PER_MAUND),
-    });
-}
-
-/** A quantity typed in `unit`, converted to kg / pieces. */
-export function toBase(quantity: number, unit: Unit): number {
-    return unit === 'maund' ? quantity * KG_PER_MAUND : quantity;
-}
-
-/** "/kg" or "/pc": what a stored (base) rate is per. */
-export function rateSuffix(type: PoultryType): string {
-    return POULTRY[type].unit === 'piece' ? t('/pc') : t('/kg');
+    return factor(type) === 1 || !quantity
+        ? text
+        : `${text} (${formatBaseQty(type, quantity)})`;
 }
 
 /** "per maund", "per kg", "per piece": said under a type's name. */
@@ -128,16 +134,29 @@ const PER_UNIT: Record<Unit, string> = {
     piece: t('/pc'),
 };
 
-/** "/maund", "/kg" or "/pc": what vendors quote this type's rate per. */
-export function quoteSuffix(type: PoultryType): string {
-    return PER_UNIT[POULTRY[type].rateUnit];
+/** "/maund", "/kg" or "/pc": what this type's rate is per. */
+export function rateSuffix(type: PoultryType): string {
+    return PER_UNIT[POULTRY[type].tradeUnit];
 }
 
-/** A stored rate (per kg / per piece) the way vendors quote it: broiler per maund. */
-export function toQuote(type: PoultryType, baseRate: number): number {
-    return POULTRY[type].rateUnit === 'maund'
-        ? Math.round(baseRate * KG_PER_MAUND * 100) / 100
-        : baseRate;
+/** A stored rate (per kg / per piece) the way people deal: broiler per maund. */
+export function toTradeRate(type: PoultryType, baseRate: number): number {
+    return round(baseRate * factor(type), 2);
+}
+
+/** A rate typed per trade unit, as it is stored (per kg / per piece). */
+export function toBaseRate(type: PoultryType, rate: number): number {
+    return round(rate / factor(type), 4);
+}
+
+/** A stored rate as text, without what it is per: "Rs 20,800" for broiler at Rs 520 per kg. */
+export function formatTradeRate(type: PoultryType, baseRate: number): string {
+    return formatRate(toTradeRate(type, baseRate));
+}
+
+/** A stored rate with what it is per: "Rs 20,800/maund", "Rs 410/kg", "Rs 350/pc". */
+export function rateText(type: PoultryType, baseRate: number): string {
+    return formatTradeRate(type, baseRate) + rateSuffix(type);
 }
 
 /** "Al-Noor Farm, Sheikhupura Road": where a pickup is collected, in one line. */

@@ -38,7 +38,7 @@ class Purchase extends Model
             'kind' => PurchaseKind::class,
             'quantity' => 'decimal:2',
             'received_quantity' => 'decimal:2',
-            'rate' => 'decimal:2',
+            'rate' => 'decimal:4',
             'amount' => 'decimal:2',
         ];
     }

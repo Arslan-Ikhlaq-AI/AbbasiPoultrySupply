@@ -14,7 +14,7 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { KG_PER_MAUND, parseNumber, typeLabel, UNIT_LABEL, unitsFor } from './format';
+import { parseNumber, toBase, typeLabel, UNIT_LABEL } from './format';
 import { colors, typeColor } from './theme';
 import type { PoultryType, Unit } from './types';
 
@@ -169,7 +169,7 @@ export function Choices<T extends string>({
 
 export type Quantity = { text: string; unit: Unit };
 
-/** A quantity box; broiler can switch between kg and maund. */
+/** A quantity box with the type's unit; broiler is in maund, with the kg under it. */
 export function QuantityField({
     type,
     value,
@@ -179,55 +179,25 @@ export function QuantityField({
     value: Quantity;
     onChange: (value: Quantity) => void;
 }) {
-    const units = unitsFor(type);
-
-    // Changing the unit keeps the same weight: 300 kg becomes 7.5 maund.
-    const switchUnit = (unit: Unit) => {
-        const amount = parseNumber(value.text);
-
-        if (unit === value.unit) {
-            return;
-        }
-
-        onChange({
-            unit,
-            text:
-                amount === null
-                    ? value.text
-                    : String(
-                          Number(
-                              (unit === 'maund'
-                                  ? amount / KG_PER_MAUND
-                                  : amount * KG_PER_MAUND
-                              ).toFixed(4),
-                          ),
-                      ),
-        });
-    };
+    const amount = parseNumber(value.text);
 
     return (
-        <View style={styles.row}>
-            <Input
-                value={value.text}
-                onChangeText={(text) => onChange({ ...value, text })}
-                keyboardType="decimal-pad"
-                selectTextOnFocus
-                accessibilityLabel={`${typeLabel(type)} quantity`}
-                style={{ flex: 1, fontSize: 24, fontWeight: '700' }}
-            />
-            {units.length > 1 ? (
-                <View style={{ flex: 1 }}>
-                    <Choices
-                        options={units.map((u) => ({
-                            value: u,
-                            label: UNIT_LABEL[u],
-                        }))}
-                        value={value.unit}
-                        onChange={switchUnit}
-                    />
-                </View>
-            ) : (
-                <Text style={styles.unit}>{UNIT_LABEL[units[0]]}</Text>
+        <View style={{ gap: 4 }}>
+            <View style={styles.row}>
+                <Input
+                    value={value.text}
+                    onChangeText={(text) => onChange({ ...value, text })}
+                    keyboardType="decimal-pad"
+                    selectTextOnFocus
+                    accessibilityLabel={`${typeLabel(type)} quantity`}
+                    style={{ flex: 1, fontSize: 24, fontWeight: '700' }}
+                />
+                <Text style={styles.unit}>{UNIT_LABEL[value.unit]}</Text>
+            </View>
+            {value.unit === 'maund' && !!amount && (
+                <Text style={styles.inKg}>
+                    = {Number(toBase(amount, 'maund').toFixed(2))} kg
+                </Text>
             )}
         </View>
     );
@@ -377,6 +347,7 @@ const styles = StyleSheet.create({
     choiceText: { fontSize: 16, fontWeight: '700', color: colors.text },
     row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
     unit: { fontSize: 18, fontWeight: '700', color: colors.muted, minWidth: 44 },
+    inKg: { fontSize: 14, color: colors.muted },
     sheetHeader: {
         flexDirection: 'row',
         alignItems: 'flex-start',

@@ -38,6 +38,7 @@ class OrderService
         private readonly StockService $stock,
         private readonly PaymentService $payments,
         private readonly WebhookDispatcher $webhooks,
+        private readonly TripRouteService $routes,
     ) {}
 
     /**
@@ -98,16 +99,19 @@ class OrderService
         DB::transaction(function () use ($order, $date, $items, $note) {
             // A new day means a new driver has to be chosen.
             $moved = $order->delivery_date !== $date;
+            $oldTrip = $moved ? $order->trip : null;
 
             $order->update([
                 'delivery_date' => $date,
                 'note' => $note,
                 'trip_id' => $moved ? null : $order->trip_id,
+                'stop_number' => $moved ? null : $order->stop_number,
                 'sent_at' => $moved ? null : $order->sent_at,
             ]);
 
             $order->items()->delete();
             $this->writeItems($order, $items);
+            $this->routes->renumber($oldTrip);
         });
 
         return $order->load('customer', 'items');
@@ -127,7 +131,7 @@ class OrderService
                     continue;
                 }
 
-                $rate = round($rates[$item->id], 2);
+                $rate = round($rates[$item->id], 4);
                 $discount = round($discounts[$item->id] ?? (float) $item->discount, 4);
 
                 if ($discount > $rate) {
@@ -165,7 +169,9 @@ class OrderService
             throw new BusinessRuleException(__('Only orders that are not delivered yet can be cancelled.'));
         }
 
-        $order->update(['status' => OrderStatus::Cancelled, 'trip_id' => null, 'sent_at' => null]);
+        $trip = $order->trip;
+        $order->update(['status' => OrderStatus::Cancelled, 'trip_id' => null, 'stop_number' => null, 'sent_at' => null]);
+        $this->routes->renumber($trip);
 
         Activity::log('order.cancelled', "Cancelled order {$order->number()} for {$order->customer->name}", $order, user: $by);
 
@@ -173,15 +179,22 @@ class OrderService
     }
 
     /**
-     * Give orders to a driver and vehicle (or take them back with null).
+     * Give orders to a driver and vehicle (or take them back with null). They
+     * fall in line on the trip's route by the usual customer route.
      *
      * @param  iterable<Order>  $orders
+     * @param  bool  $keepSequence  the orders are already in the sequence to deliver them in
      */
-    public function assign(iterable $orders, ?Trip $trip, ?User $by = null): int
+    public function assign(iterable $orders, ?Trip $trip, ?User $by = null, bool $keepSequence = false): int
     {
+        $trip?->assertNotEnded();
+
         $assigned = collect();
 
-        DB::transaction(function () use ($orders, $trip, $assigned) {
+        DB::transaction(function () use ($orders, $trip, $assigned, $keepSequence) {
+            $new = collect();
+            $left = collect();
+
             foreach ($orders as $order) {
                 if (! $order->status->isOpen()) {
                     throw new BusinessRuleException(__('Order :number is already :status.', ['number' => $order->number(), 'status' => strtolower(__($order->status->label()))]));
@@ -196,13 +209,31 @@ class OrderService
                     throw new BusinessRuleException(__("Order :number is still on an earlier day's rate. Set today's selling rate first, then give it to a driver.", ['number' => $order->number()]));
                 }
 
+                // Given to the same driver again: it keeps its place on the route.
+                $stays = $trip && $order->trip_id === $trip->id && $order->stop_number !== null;
+
+                if ($order->trip_id !== null && $order->trip_id !== $trip?->id) {
+                    $left->push($order->trip_id);
+                }
+
                 $order->update([
                     'trip_id' => $trip?->id,
+                    'stop_number' => $stays ? $order->stop_number : null,
                     'sent_at' => $trip ? $order->sent_at : null,
                 ]);
 
                 $assigned->push($order);
+
+                if (! $stays) {
+                    $new->push($order);
+                }
             }
+
+            if ($trip) {
+                $this->routes->add($trip, $new, $keepSequence);
+            }
+
+            Trip::query()->findMany($left->unique())->each(fn (Trip $old) => $this->routes->renumber($old));
         });
 
         if ($trip && $assigned->isNotEmpty()) {
@@ -239,6 +270,8 @@ class OrderService
                 if ($order->trip_id === null) {
                     throw new BusinessRuleException(__('Choose a driver for order :number before sending it.', ['number' => $order->number()]));
                 }
+
+                $order->trip?->assertNotEnded();
 
                 $order->update(['sent_at' => now()]);
                 $sent->push($order);
@@ -404,6 +437,7 @@ class OrderService
         $moved = 0.0;
 
         DB::transaction(function () use ($order, &$moved) {
+            $trip = $order->trip;
             $payments = Payment::query()->withBounced()->where('order_id', $order->id)->orderBy('id')->get();
 
             // Bounced payments no longer count: just unhook them from the order.
@@ -430,6 +464,7 @@ class OrderService
 
             // Items cascade, and their stock movements cascade with them.
             $order->delete();
+            $this->routes->renumber($trip);
         });
 
         Activity::log(
@@ -559,6 +594,7 @@ class OrderService
      */
     private function saveSellingRate(PoultryType $type, string $date, float $rate, ?User $by): array
     {
+        $rate = round($rate, 4);
         $previous = SellingRate::rateFor($type, $date);
         $existing = SellingRate::query()->where('rate_date', $date)->where('poultry_type', $type)->first();
 
@@ -570,7 +606,7 @@ class OrderService
         if ($existing === null || (float) $existing->rate !== $rate) {
             Activity::log(
                 'selling_rate.set',
-                "Set the {$type->label()} selling rate for {$date} to Rs {$rate}".($previous !== null && $previous !== $rate ? " (was Rs {$previous})" : ''),
+                "Set the {$type->label()} selling rate for {$date} to {$type->formatRate($rate)}".($previous !== null && $previous !== $rate ? " (was {$type->formatRate($previous)})" : ''),
                 $record,
                 ['poultry_type' => $type->value, 'date' => $date, 'rate' => $rate, 'previous' => $previous],
                 $by,

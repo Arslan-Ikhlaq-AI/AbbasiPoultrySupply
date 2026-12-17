@@ -1,0 +1,294 @@
+import { StyleSheet, Text, View } from 'react-native';
+import {
+    fromBase,
+    quantity,
+    timeLabel,
+    typeLabel,
+    UNIT_LABEL,
+    unitFor,
+} from '../format';
+import { colors, typeColor } from '../theme';
+import type {
+    PoultryType,
+    StockStep,
+    TypeStock,
+    VehicleStock as Stock,
+} from '../types';
+import { ErrorNote, Icon, TypeBadge } from '../ui';
+import type { IconName } from '../ui';
+
+const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+
+const SHORT_MESSAGE =
+    'More was delivered than was collected or loaded. Tell the office.';
+
+/** What is in the vehicle now, how each type adds up, and what was left after every order. */
+export function VehicleStockView({ stock }: { stock: Stock }) {
+    const rows = stock.types.filter(
+        (row) =>
+            row.to_collect > 0 ||
+            row.to_deliver > 0 ||
+            stock.steps.some((step) =>
+                step.left.some((l) => l.poultry_type === row.poultry_type),
+            ),
+    );
+
+    return (
+        <>
+            <View style={styles.card}>
+                <View style={styles.titleRow}>
+                    <Icon name="truck" size={26} color={colors.orange} />
+                    <Text style={styles.title}>In your vehicle now</Text>
+                </View>
+                <View style={styles.tiles}>
+                    {stock.types.map((row) => (
+                        <Tile key={row.poultry_type} row={row} />
+                    ))}
+                </View>
+                {rows.length === 0 && (
+                    <Text style={styles.muted}>Nothing in the vehicle yet.</Text>
+                )}
+            </View>
+
+            {rows.map((row) => (
+                <TypeTotals key={row.poultry_type} row={row} />
+            ))}
+
+            {stock.steps.length > 0 && (
+                <Text style={styles.heading}>Left after every order</Text>
+            )}
+            {stock.steps.map((step) => (
+                <Step key={step.id} step={step} />
+            ))}
+        </>
+    );
+}
+
+function Tile({ row }: { row: TypeStock }) {
+    const unit = unitFor(row.poultry_type);
+    const tone = typeColor(row.poultry_type);
+    const short = row.on_vehicle < 0;
+
+    return (
+        <View
+            style={[
+                styles.tile,
+                { backgroundColor: short ? colors.badSoft : tone.soft },
+            ]}
+        >
+            <TypeName type={row.poultry_type} short={short} />
+            <Text
+                style={[styles.tileValue, short && { color: colors.bad }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+            >
+                {number.format(fromBase(row.on_vehicle, unit))}
+            </Text>
+            <Text style={styles.tileUnit}>{UNIT_LABEL[unit]}</Text>
+            {unit === 'maund' && row.on_vehicle !== 0 && (
+                <Text style={styles.tileUnit}>
+                    {number.format(row.on_vehicle)} kg
+                </Text>
+            )}
+        </View>
+    );
+}
+
+function TypeName({ type, short }: { type: PoultryType; short: boolean }) {
+    return (
+        <Text
+            style={[
+                styles.tileName,
+                { color: short ? colors.bad : typeColor(type).text },
+            ]}
+        >
+            {typeLabel(type)}
+        </Text>
+    );
+}
+
+function TypeTotals({ row }: { row: TypeStock }) {
+    const type = row.poultry_type;
+    const short = row.on_vehicle < 0;
+
+    return (
+        <View style={styles.box}>
+            <View style={styles.titleRow}>
+                <TypeBadge type={type} />
+            </View>
+            <Line label="Collected from vendors" type={type} sign="+" value={row.collected} always />
+            <Line label="Loaded from warehouse" type={type} sign="+" value={row.loaded} always />
+            <Line label="Taken over from last driver" type={type} sign="+" value={row.taken_over} />
+            <Line label="Delivered" type={type} sign="−" value={row.delivered} always />
+            <Line label="Brought back to warehouse" type={type} sign="−" value={row.returned} />
+            <Line label="Lost" type={type} sign="−" value={row.lost} />
+            <Line label="Handed to next driver" type={type} sign="−" value={row.handed_over} />
+            <View style={[styles.between, styles.total]}>
+                <Text style={styles.totalText}>Left in vehicle</Text>
+                <Text style={[styles.totalText, short && { color: colors.bad }]}>
+                    {quantity(type, row.on_vehicle)}
+                </Text>
+            </View>
+            <Line label="Still to collect" type={type} value={row.to_collect} />
+            <Line label="Still to deliver" type={type} value={row.to_deliver} />
+            {short && <ErrorNote message={SHORT_MESSAGE} />}
+        </View>
+    );
+}
+
+/** One figure; left out when it is zero, unless it is always worth saying. */
+function Line({
+    label,
+    type,
+    value,
+    sign = '',
+    always = false,
+}: {
+    label: string;
+    type: PoultryType;
+    value: number;
+    sign?: '+' | '−' | '';
+    always?: boolean;
+}) {
+    if (value === 0 && !always) {
+        return null;
+    }
+
+    return (
+        <View style={styles.between}>
+            <Text style={styles.lineLabel}>{label}</Text>
+            <Text style={styles.lineValue}>
+                {value === 0 ? '' : sign && `${sign} `}
+                {quantity(type, value)}
+            </Text>
+        </View>
+    );
+}
+
+const STEPS: Record<StockStep['kind'], { label: string; icon: IconName }> = {
+    collected: { label: 'Collected', icon: 'store' },
+    loaded: { label: 'Loaded from warehouse', icon: 'warehouse' },
+    taken_over: { label: 'Taken over from last driver', icon: 'account-switch' },
+    delivered: { label: 'Delivered', icon: 'check-circle' },
+    returned: { label: 'Brought back to warehouse', icon: 'keyboard-return' },
+    loss: { label: 'Lost', icon: 'alert-circle' },
+    handed_over: { label: 'Handed to next driver', icon: 'account-switch' },
+};
+
+function Step({ step }: { step: StockStep }) {
+    // A kind this build does not know yet is shown by its own name.
+    const { label, icon } = STEPS[step.kind] ?? {
+        label: step.kind,
+        icon: 'circle-medium' as const,
+    };
+
+    return (
+        <View style={styles.box}>
+            <View style={styles.stepTop}>
+                <Icon
+                    name={icon}
+                    color={step.kind === 'delivered' ? colors.good : colors.navy}
+                />
+                <View style={{ flex: 1 }}>
+                    <Text style={styles.stepName}>{step.name ?? label}</Text>
+                    <Text style={styles.muted}>
+                        {[step.name && label, step.at && timeLabel(step.at)]
+                            .filter(Boolean)
+                            .join(' · ')}
+                    </Text>
+                </View>
+            </View>
+            {step.changes.map((change, i) => (
+                <View key={i} style={styles.between}>
+                    <TypeBadge type={change.poultry_type} />
+                    <Text
+                        style={[
+                            styles.change,
+                            {
+                                color:
+                                    change.quantity < 0
+                                        ? colors.bad
+                                        : colors.good,
+                            },
+                        ]}
+                    >
+                        {change.quantity < 0 ? '−' : '+'}{' '}
+                        {quantity(
+                            change.poultry_type,
+                            Math.abs(change.quantity),
+                        )}
+                    </Text>
+                </View>
+            ))}
+            <View style={styles.left}>
+                <Text style={styles.leftTitle}>Left in vehicle</Text>
+                {step.left.map((left) => (
+                    <Line
+                        key={left.poultry_type}
+                        label={typeLabel(left.poultry_type)}
+                        type={left.poultry_type}
+                        value={left.quantity}
+                        always
+                    />
+                ))}
+            </View>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    card: {
+        backgroundColor: colors.card,
+        borderRadius: 16,
+        borderWidth: 1.5,
+        borderColor: colors.orange,
+        padding: 16,
+        gap: 12,
+    },
+    between: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 10,
+    },
+    titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+    title: { fontSize: 20, fontWeight: '800', color: colors.text },
+    tiles: { flexDirection: 'row', gap: 8 },
+    tile: { flex: 1, borderRadius: 12, padding: 10, minWidth: 0 },
+    tileName: { fontSize: 14, fontWeight: '700' },
+    tileValue: { fontSize: 24, fontWeight: '800', color: colors.text },
+    tileUnit: { fontSize: 14, fontWeight: '600', color: colors.muted },
+    muted: { fontSize: 15, color: colors.muted },
+    heading: {
+        fontSize: 20,
+        fontWeight: '800',
+        color: colors.text,
+        marginTop: 6,
+    },
+    box: {
+        backgroundColor: colors.card,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: colors.border,
+        padding: 14,
+        gap: 10,
+    },
+    lineLabel: { fontSize: 16, color: colors.muted, flexShrink: 1 },
+    lineValue: { fontSize: 16, fontWeight: '700', color: colors.text },
+    total: {
+        borderTopWidth: 1,
+        borderTopColor: colors.border,
+        paddingTop: 10,
+    },
+    totalText: { fontSize: 17, fontWeight: '800', color: colors.text },
+    stepTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    stepName: { fontSize: 18, fontWeight: '800', color: colors.text },
+    change: { fontSize: 17, fontWeight: '800' },
+    left: {
+        backgroundColor: colors.background,
+        borderRadius: 12,
+        padding: 12,
+        gap: 6,
+    },
+    leftTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
+});

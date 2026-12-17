@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\PoultryType;
 use App\Enums\PurchaseKind;
+use App\Enums\Unit;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BulkPurchaseRequest;
 use App\Http\Requests\StockQuantityRequest;
@@ -81,16 +82,18 @@ class StockController extends Controller
         ));
     }
 
-    /** POST /stock/adjustments  {poultry_type, counted, reason}  Set the warehouse balance to a counted quantity. */
+    /** POST /stock/adjustments  {poultry_type, counted, unit?, reason}  Set the warehouse balance to a counted quantity. */
     public function storeAdjustment(Request $request): JsonResponse
     {
         $data = $request->validate([
             'poultry_type' => ['required', Rule::enum(PoultryType::class)],
             'counted' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'unit' => ['nullable', Rule::in(array_column(PoultryType::tryFrom((string) $request->input('poultry_type'))?->units() ?? [], 'value'))],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
-        $movement = $this->stock->adjustTo(PoultryType::from($data['poultry_type']), (float) $data['counted'], $data['reason'], $request->user());
+        $type = PoultryType::from($data['poultry_type']);
+        $movement = $this->stock->adjustTo($type, $type->toBase((float) $data['counted'], Unit::tryFrom((string) ($data['unit'] ?? ''))), $data['reason'], $request->user());
 
         return $movement ? $this->created($movement) : response()->json(['message' => 'The count already matches.']);
     }

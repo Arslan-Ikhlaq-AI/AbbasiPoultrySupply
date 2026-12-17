@@ -6,6 +6,7 @@ use App\Enums\ClearanceStatus;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
+use App\Http\Controllers\Concerns\PaginatesLists;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\PaymentRequest;
 use App\Http\Resources\CustomerResource;
@@ -18,7 +19,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -35,6 +35,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class PaymentController extends Controller
 {
+    use PaginatesLists;
     use WorksWithDates;
 
     /** A delivery not fully paid after this many days is overdue. */
@@ -581,28 +582,6 @@ class PaymentController extends Controller
         $value = $request->query($key);
 
         return is_string($value) && $value !== '' ? $this->dateFrom($request, $key) : null;
-    }
-
-    /**
-     * @param  LengthAwarePaginator<int, mixed>  $page
-     * @return array{meta: array{current_page: int, last_page: int, per_page: int, total: int, from: int|null, to: int|null}, links: array{prev: string|null, next: string|null}}
-     */
-    private function pageMeta(LengthAwarePaginator $page): array
-    {
-        return [
-            'meta' => [
-                'current_page' => $page->currentPage(),
-                'last_page' => $page->lastPage(),
-                'per_page' => $page->perPage(),
-                'total' => $page->total(),
-                'from' => $page->firstItem(),
-                'to' => $page->lastItem(),
-            ],
-            'links' => [
-                'prev' => $page->previousPageUrl(),
-                'next' => $page->nextPageUrl(),
-            ],
-        ];
     }
 
     /** @return Collection<int, array{value: string, label: string}> */

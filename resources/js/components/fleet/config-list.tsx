@@ -1,11 +1,11 @@
-import type { LucideIcon } from "lucide-react";
-import { CheckCircle2, CircleOff, Pencil, Search, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
-import { Pill } from "@/components/app";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { t } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import type { LucideIcon } from 'lucide-react';
+import { CheckCircle2, CircleOff, Pencil, Search, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { Pill } from '@/components/app';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 
 /*
 | Building blocks shared by the Configuration lists (drivers, vehicles):
@@ -17,21 +17,21 @@ export type Stat = {
     value: string | number;
     icon: LucideIcon;
     hint?: string;
-    tone?: "brand" | "good" | "info" | "warning";
+    tone?: 'brand' | 'good' | 'info' | 'warning';
 };
 
-const statTones: Record<NonNullable<Stat["tone"]>, string> = {
-    brand: "bg-brand-orange/10 text-brand-orange",
-    good: "bg-status-good/12 text-status-good-text",
-    info: "bg-brand-blue/10 text-brand-blue dark:text-blue-300",
-    warning: "bg-status-warning/15 text-status-warning-text",
+const statTones: Record<NonNullable<Stat['tone']>, string> = {
+    brand: 'bg-brand-orange/10 text-brand-orange',
+    good: 'bg-status-good/12 text-status-good-text',
+    info: 'bg-brand-blue/10 text-brand-blue dark:text-blue-300',
+    warning: 'bg-status-warning/15 text-status-warning-text',
 };
 
 /** Headline numbers in one band of cards. */
 export function StatStrip({ stats }: { stats: Stat[] }) {
     return (
         <section
-            aria-label={t("Summary")}
+            aria-label={t('Summary')}
             className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-border shadow-card lg:grid-cols-4"
         >
             {stats.map((stat) => (
@@ -41,8 +41,8 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
                 >
                     <span
                         className={cn(
-                            "flex size-11 shrink-0 items-center justify-center rounded-xl",
-                            statTones[stat.tone ?? "brand"],
+                            'flex size-11 shrink-0 items-center justify-center rounded-xl',
+                            statTones[stat.tone ?? 'brand'],
                         )}
                     >
                         <stat.icon className="size-5" aria-hidden="true" />
@@ -100,7 +100,7 @@ export function ListToolbar<T extends string>({
             </div>
             <div
                 role="radiogroup"
-                aria-label={t("Show")}
+                aria-label={t('Show')}
                 className="flex h-10 items-center gap-0.5 overflow-x-auto rounded-xl bg-muted p-1"
             >
                 {filters.map((f) => {
@@ -114,10 +114,10 @@ export function ListToolbar<T extends string>({
                             aria-checked={selected}
                             onClick={() => onFilter(f.value)}
                             className={cn(
-                                "flex h-full items-center gap-1.5 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-all focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+                                'flex h-full items-center gap-1.5 rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-all focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
                                 selected
-                                    ? "bg-card text-foreground shadow-sm"
-                                    : "text-muted-foreground hover:text-foreground",
+                                    ? 'bg-card text-foreground shadow-sm'
+                                    : 'text-muted-foreground hover:text-foreground',
                             )}
                         >
                             {f.label}
@@ -159,10 +159,10 @@ export function RowIcon({
     return (
         <span
             className={cn(
-                "flex size-11 shrink-0 items-center justify-center rounded-xl",
+                'flex size-11 shrink-0 items-center justify-center rounded-xl',
                 active
-                    ? "bg-brand-orange/10 text-brand-orange"
-                    : "bg-muted text-muted-foreground",
+                    ? 'bg-brand-orange/10 text-brand-orange'
+                    : 'bg-muted text-muted-foreground',
             )}
         >
             <Icon className="size-5" aria-hidden="true" />
@@ -205,18 +205,18 @@ export function RowActions({
                 variant="outline"
                 onClick={onEdit}
                 className="h-10 rounded-xl px-3 font-semibold"
-                aria-label={t("Change :name", { name })}
+                aria-label={t('Change :name', { name })}
             >
                 <Pencil />
-                {t("Change")}
+                {t('Change')}
             </Button>
             <Button
                 variant="outline"
                 size="icon"
                 onClick={onDelete}
                 className="size-10 rounded-xl text-destructive hover:text-destructive"
-                aria-label={t("Delete :name", { name })}
-                title={t("Delete")}
+                aria-label={t('Delete :name', { name })}
+                title={t('Delete')}
             >
                 <Trash2 />
             </Button>
@@ -232,16 +232,16 @@ export function NoMatches({ onClear }: { onClear: () => void }) {
                 className="size-8 text-muted-foreground/60"
                 aria-hidden="true"
             />
-            <p className="mt-3 font-bold">{t("Nothing matches")}</p>
+            <p className="mt-3 font-bold">{t('Nothing matches')}</p>
             <p className="mt-1 text-sm text-muted-foreground">
-                {t("Try another name, or show everything.")}
+                {t('Try another name, or show everything.')}
             </p>
             <Button
                 variant="outline"
                 onClick={onClear}
                 className="mt-4 h-10 rounded-xl"
             >
-                {t("Show all")}
+                {t('Show all')}
             </Button>
         </div>
     );
@@ -254,5 +254,5 @@ export function matches(
 ) {
     const q = query.trim().toLowerCase();
 
-    return q === "" || fields.some((f) => (f ?? "").toLowerCase().includes(q));
+    return q === '' || fields.some((f) => (f ?? '').toLowerCase().includes(q));
 }

@@ -6,8 +6,10 @@ use App\Http\Requests\CustomerRequest;
 use App\Http\Resources\CustomerResource;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PaymentResource;
+use App\Http\Resources\RouteStopResource;
 use App\Models\Customer;
 use App\Models\SellingRate;
+use App\Services\CustomerRouteService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -61,26 +63,28 @@ class CustomerController extends Controller
         return $this->form($request, $customer);
     }
 
-    public function store(CustomerRequest $request): RedirectResponse
+    public function store(CustomerRequest $request, CustomerRouteService $route): RedirectResponse
     {
         $customer = Customer::create($request->validated());
+        $route->follow($customer, $request->validated());
 
         $this->toast(__(':name added.', ['name' => $customer->name]));
 
         return to_route('customers.show', $customer);
     }
 
-    public function update(CustomerRequest $request, Customer $customer): RedirectResponse
+    public function update(CustomerRequest $request, Customer $customer, CustomerRouteService $route): RedirectResponse
     {
         // Saving the form means a person has checked a customer that came from WhatsApp.
         $customer->update([...$request->validated(), 'needs_review' => false]);
+        $route->follow($customer, $request->validated());
 
         $this->toast(__(':name updated.', ['name' => $customer->name]));
 
         return to_route('customers.show', $customer);
     }
 
-    public function destroy(Customer $customer): RedirectResponse
+    public function destroy(Customer $customer, CustomerRouteService $route): RedirectResponse
     {
         if ($customer->orders()->exists() || $customer->payments()->exists()) {
             $this->toast(__(':name has orders or payments, so it cannot be deleted. Mark it inactive instead.', ['name' => $customer->name]), 'error');
@@ -88,6 +92,7 @@ class CustomerController extends Controller
             return back();
         }
 
+        $route->place($customer, null);
         $customer->delete();
 
         $this->toast(__(':name deleted.', ['name' => $customer->name]));
@@ -103,6 +108,8 @@ class CustomerController extends Controller
             'customer' => $customer ? (new CustomerResource($customer))->resolve($request) : null,
             // Today's rates, to show what the customer pays after the discount.
             'sellingRates' => SellingRate::forDay($today),
+            // The usual delivery route, to choose where this customer comes on it.
+            'route' => RouteStopResource::collection(app(CustomerRouteService::class)->stops())->resolve($request),
         ]);
     }
 }

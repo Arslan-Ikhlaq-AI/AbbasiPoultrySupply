@@ -39,7 +39,7 @@ trait ReadsQuantities
             $unit = Unit::tryFrom((string) $value);
 
             if ($type && $unit && ! $type->allows($unit)) {
-                $fail(__(':type is measured in :base_unit.', ['type' => __($type->label()), 'base_unit' => $type->baseUnit()->short()]));
+                $fail(__(':type is measured in :base_unit.', ['type' => __($type->label()), 'base_unit' => __($type->tradeUnit()->short())]));
             }
         };
     }

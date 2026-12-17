@@ -50,7 +50,7 @@ class RateController extends Controller
                     'unit' => $type->baseUnit()->value,
                     'lowest' => $values->min(),
                     'highest' => $values->max(),
-                    'average' => $values->isEmpty() ? null : round((float) $values->avg(), 2),
+                    'average' => $values->isEmpty() ? null : round((float) $values->avg(), 4),
                     'rates' => RateResource::collection($ofType)->resolve($request),
                 ];
             }),

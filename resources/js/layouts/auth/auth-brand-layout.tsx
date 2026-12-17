@@ -1,5 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import { Drumstick, ShieldCheck, Truck } from 'lucide-react';
+import AppLogo from '@/components/app-logo';
 import { LanguageSwitch } from '@/components/language-switch';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { t } from '@/lib/i18n';
@@ -24,7 +25,7 @@ const highlights = [
     },
 ];
 
-/** Orange and gold "speed streaks" that echo the swooshes in the logo. */
+/** Orange and gold "speed streaks" that echo the delivery lines in the logo. */
 function SpeedStreaks() {
     return (
         <svg
@@ -95,10 +96,9 @@ export default function AuthBrandLayout({
                     <div className="mx-auto flex w-full max-w-xl flex-col items-center text-center">
                         <div className="relative">
                             <div className="absolute inset-6 rounded-full bg-brand-blue/40 blur-3xl" />
-                            <img
-                                src="/images/logo.png"
-                                alt={name}
-                                className="relative w-full max-w-[420px] drop-shadow-[0_18px_40px_rgba(0,0,0,0.45)]"
+                            <AppLogo
+                                tone="white"
+                                className="relative text-[3.4rem] xl:text-[4rem]"
                             />
                         </div>
                         <h2 className="mt-8 text-3xl leading-tight font-bold text-balance xl:text-4xl">
@@ -154,9 +154,9 @@ export default function AuthBrandLayout({
                     <div className="w-full max-w-[400px]">
                         <Link
                             href={home()}
-                            className="mx-auto mb-10 block w-52 lg:hidden"
+                            className="mb-10 flex justify-center lg:hidden"
                         >
-                            <img src="/images/logo.png" alt={name} />
+                            <AppLogo className="text-[2rem]" />
                         </Link>
 
                         <div className="mb-8">

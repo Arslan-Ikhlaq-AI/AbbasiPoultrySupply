@@ -9,8 +9,9 @@ use App\Enums\Unit;
  * Reads a customer's order from a WhatsApp message.
  *
  * One line per poultry type (case-insensitive, extra words are fine):
- *   ORDER BROILER 200 KG
  *   ORDER BROILER 5 MAUND     stored as 200 kg
+ *   ORDER BROILER 5           the same: broiler is dealt in maund
+ *   ORDER BROILER 200 KG      still understood, and shown as 5 maund
  *   ORDER BREEDER 50 KG
  *   ORDER LAYER 30            pieces
  *
@@ -21,7 +22,7 @@ class OrderMessageParser
 {
     public const MAX_QUANTITY = 100000;
 
-    public const EXAMPLE = "ORDER BROILER 200 KG\nORDER BREEDER 50 KG\nORDER LAYER 30";
+    public const EXAMPLE = "ORDER BROILER 5 MAUND\nORDER BREEDER 50 KG\nORDER LAYER 30";
 
     private const ORDER_WORDS = '(?<!\p{L})(?:orders?|آرڈر|ارڈر|booking|chahiye|chahie|چاہیے|چاہئے)(?!\p{L})';
 
@@ -102,11 +103,11 @@ class OrderMessageParser
         $unit = match (true) {
             (bool) preg_match('/'.MessageText::MAUND.'/iu', $part) => Unit::Maund,
             (bool) preg_match('/(?<!\p{L})(?:kg|kgs|kilo|کلو)(?!\p{L})|\dkg/iu', $part) => Unit::Kg,
-            default => $type->baseUnit(),
+            default => $type->tradeUnit(),
         };
 
         if (! $type->allows($unit)) {
-            throw new InvalidOrderMessage("{$type->label()} is ordered in {$type->baseUnit()->short()}.");
+            throw new InvalidOrderMessage("{$type->label()} is ordered in {$type->tradeUnit()->short()}.");
         }
 
         return $unit;

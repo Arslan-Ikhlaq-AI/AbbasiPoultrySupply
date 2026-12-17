@@ -30,9 +30,9 @@ import { StatCard } from "@/components/dashboard/stat-card";
 import { TodaySetup } from "@/components/dashboard/today-setup";
 import type { Setup } from "@/components/dashboard/today-setup";
 import { Button } from "@/components/ui/button";
-import { formatDayLong, formatRate, formatRupees } from "@/lib/format";
+import { formatDayLong, formatRupees } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { formatQty, POULTRY, rateSuffix } from "@/lib/poultry";
+import { formatQty, formatTradeRate, POULTRY, rateSuffix } from "@/lib/poultry";
 import type { PoultryType } from "@/lib/poultry";
 import { cn } from "@/lib/utils";
 import { dashboard } from "@/routes";
@@ -192,11 +192,10 @@ export default function Dashboard({
                 )
             }
         >
-            {/* Start the day: today's selling rate and today's drivers */}
+            {/* Start the day: today's selling rate and today's trips */}
             <TodaySetup
                 date={date}
                 setup={setup}
-                trips={trips}
                 canEdit={canWork}
                 onShowHistory={() => setShowHistory(true)}
             />
@@ -401,7 +400,7 @@ export default function Dashboard({
                                     {rate.best ? (
                                         <>
                                             <p className="text-base leading-tight font-bold tabular-nums">
-                                                {formatRate(rate.best.rate)}
+                                                {formatTradeRate(rate.poultry_type, rate.best.rate)}
                                                 <span className="text-xs font-medium text-muted-foreground">
                                                     {rateSuffix(
                                                         rate.poultry_type,
@@ -441,7 +440,7 @@ export default function Dashboard({
                                     <p className="text-sm font-bold tabular-nums">
                                         {rate.selling_rate === null
                                             ? t("Not set")
-                                            : formatRate(rate.selling_rate)}
+                                            : formatTradeRate(rate.poultry_type, rate.selling_rate)}
                                     </p>
                                 </div>
                             </li>

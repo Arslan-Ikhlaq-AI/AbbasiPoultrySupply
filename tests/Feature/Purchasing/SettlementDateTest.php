@@ -32,7 +32,7 @@ class SettlementDateTest extends TestCase
 
         // ... but on the settlement day.
         $item = $plans->addItem($plans->forDate('2026-12-18'), $vendor, PoultryType::Broiler, 100);
-        $this->assertSame('520.00', (string) $item->rate);
+        $this->assertSame('520.0000', (string) $item->rate);
 
         $plans->collect($item, 100);
 

@@ -47,6 +47,12 @@ class StockMovement extends Model
         return $this->belongsTo(Trip::class);
     }
 
+    /** @return BelongsTo<OrderItem, $this> */
+    public function orderItem(): BelongsTo
+    {
+        return $this->belongsTo(OrderItem::class);
+    }
+
     /** @return BelongsTo<User, $this> */
     public function creator(): BelongsTo
     {

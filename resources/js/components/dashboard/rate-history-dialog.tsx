@@ -15,9 +15,14 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
-import { formatDayMedium, formatNumber, formatRate } from '@/lib/format';
+import { formatDayMedium, formatNumber } from '@/lib/format';
 import { dateLocale, t } from '@/lib/i18n';
-import { POULTRY_TYPES, rateSuffix } from '@/lib/poultry';
+import {
+    formatTradeRate,
+    POULTRY_TYPES,
+    rateSuffix,
+    toTradeRate,
+} from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -214,7 +219,8 @@ export function RateHistoryDialog({
                                                                     : 'text-muted-foreground',
                                                             )}
                                                         >
-                                                            {formatRate(
+                                                            {formatTradeRate(
+                                                                type.value,
                                                                 cell.rate,
                                                             )}
                                                         </span>
@@ -222,9 +228,10 @@ export function RateHistoryDialog({
                                                     {cell.change !== null &&
                                                         cell.change !== 0 && (
                                                             <Change
-                                                                value={
-                                                                    cell.change
-                                                                }
+                                                                value={toTradeRate(
+                                                                    type.value,
+                                                                    cell.change,
+                                                                )}
                                                             />
                                                         )}
                                                 </td>

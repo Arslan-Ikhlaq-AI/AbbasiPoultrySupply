@@ -139,7 +139,7 @@ class ReportController extends Controller
 
         foreach ($report['types'] as $line) {
             $kind = PoultryType::from($line['poultry_type']);
-            $rows[] = [$kind->label(), $line['quantity'], $kind->baseUnit()->short(), $line['amount'], $line['average_rate'], $line['orders']];
+            $rows[] = [$kind->label(), $kind->toTrade($line['quantity']), $kind->tradeUnit()->short(), $line['amount'], $kind->rateToTrade($line['average_rate']), $line['orders']];
         }
 
         $rows[] = [];
@@ -155,8 +155,8 @@ class ReportController extends Controller
                 // Order-level money is only printed on the first line of an order.
                 $rows[] = [
                     substr((string) $row['delivery_date'], 0, 10), $row['number'], $row['status_label'], $kind->label(),
-                    $item['ordered_quantity'], $item['delivered_quantity'], $kind->baseUnit()->short(),
-                    $item['rate'], $item['discount'], $item['net_rate'], $item['amount'],
+                    $kind->toTrade($item['ordered_quantity']), $kind->toTrade($item['delivered_quantity']), $kind->tradeUnit()->short(),
+                    $kind->rateToTrade($item['rate']), $kind->rateToTrade($item['discount']), $kind->rateToTrade($item['net_rate']), $item['amount'],
                     $i === 0 ? $row['amount'] : '',
                     $i === 0 ? $row['paid'] : '',
                     $i === 0 ? $row['owed'] : '',

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
+use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\OrderRequest;
@@ -14,8 +15,10 @@ use App\Models\Order;
 use App\Models\SellingRate;
 use App\Models\Trip;
 use App\Services\OrderService;
+use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -26,9 +29,10 @@ use Inertia\Response;
  */
 class OrderController extends Controller
 {
+    use GivesWork;
     use WorksWithDates;
 
-    public function index(Request $request, OrderService $service): Response
+    public function index(Request $request, OrderService $service, TripService $trips): Response
     {
         $date = $this->dateFrom($request);
 
@@ -47,9 +51,10 @@ class OrderController extends Controller
         return Inertia::render('orders/index', [
             ...$this->dateNav($date),
             'orders' => OrderResource::collection($orders)->resolve($request),
-            'trips' => TripResource::collection(
-                Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->get(),
-            )->resolve($request),
+            'trips' => TripResource::collection($trips->number(
+                Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->orderBy('id')->get(),
+            ))->resolve($request),
+            ...$this->fleetOptions(),
             // The rate we sell at on this day, per type, and whether it was set for this day.
             'sellingRates' => SellingRate::forDay($date),
             'summary' => [
@@ -238,17 +243,24 @@ class OrderController extends Controller
         return back();
     }
 
-    /** Give the selected orders to a driver, or take them back (no trip_id). */
+    /**
+     * Give the selected orders to a trip, or to a driver (their trip for the day,
+     * made now when there is none). With neither they are taken back.
+     */
     public function assign(Request $request, OrderService $service): RedirectResponse
     {
         $data = $request->validate([
             'order_ids' => ['required', 'array', 'min:1'],
             'order_ids.*' => ['integer', 'exists:orders,id'],
-            'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
+            ...$this->targetRules(),
         ]);
 
-        $trip = $this->maybe(Trip::class, $data['trip_id'] ?? null)?->load('driver', 'vehicle');
-        $count = $service->assign(Order::query()->findMany($data['order_ids']), $trip, $request->user());
+        [$trip, $count] = DB::transaction(function () use ($data, $request, $service): array {
+            $orders = Order::query()->findMany($data['order_ids']);
+            $trip = $this->targetTrip($data, (string) $orders->first()?->delivery_date, $request->user());
+
+            return [$trip, $service->assign($orders, $trip, $request->user())];
+        });
 
         $this->toast($trip ? __(':count order(s) given to :name.', ['count' => $count, 'name' => $trip->driver->name]) : __(':count order(s) taken back from the driver.', ['count' => $count]));
 
@@ -271,13 +283,24 @@ class OrderController extends Controller
     }
 
     /**
-     * Active customers for the customer picker.
+     * Active customers for the customer picker, without those who already had an
+     * order made today (a cancelled order does not count). It is the day the order
+     * was made that matters, not its delivery day: that is usually tomorrow.
      *
      * @return list<array{id: int, name: string, phone_display: string, area: string|null}>
      */
     private function customerOptions(): array
     {
-        return Customer::query()->active()->orderBy('name')->get()->map(fn (Customer $c) => [
+        $customers = Customer::query()
+            ->active()
+            ->whereDoesntHave('orders', fn ($q) => $q
+                ->where('created_at', '>=', today())
+                ->where('created_at', '<', today()->addDay())
+                ->where('status', '!=', OrderStatus::Cancelled))
+            ->orderBy('name')
+            ->get();
+
+        return $customers->map(fn (Customer $c) => [
             'id' => $c->id,
             'name' => $c->name,
             'phone_display' => $c->phoneDisplay(),

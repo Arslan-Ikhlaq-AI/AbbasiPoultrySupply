@@ -54,15 +54,15 @@ class StockReportController extends Controller
         foreach (PoultryType::cases() as $type) {
             $report = $reports->daily($type, $from, $to);
             $rows[] = [];
-            $rows[] = [strtoupper($type->label()).' ('.$type->baseUnit()->short().')'];
+            $rows[] = [strtoupper($type->label()).' ('.$type->tradeUnit()->short().')'];
             $rows[] = ['Date', 'Opening', 'Bought in', 'Returned', 'Sent out', 'Lost', 'Corrected', 'Closing', 'Collected by drivers', 'Delivered to customers'];
 
             foreach ($report['days'] as $d) {
-                $rows[] = [$d['date'], $d['opening'], $d['bought'], $d['returned'], $d['sent_out'], $d['lost'], $d['corrected'], $d['closing'], $d['drivers_collected'], $d['delivered']];
+                $rows[] = [$d['date'], ...$this->inTrade($type, [$d['opening'], $d['bought'], $d['returned'], $d['sent_out'], $d['lost'], $d['corrected'], $d['closing'], $d['drivers_collected'], $d['delivered']])];
             }
 
             $t = $report['totals'];
-            $rows[] = ['TOTAL', $report['opening'], $t['bought'], $t['returned'], $t['sent_out'], $t['lost'], $t['corrected'], $report['closing'], $t['drivers_collected'], $t['delivered']];
+            $rows[] = ['TOTAL', ...$this->inTrade($type, [$report['opening'], $t['bought'], $t['returned'], $t['sent_out'], $t['lost'], $t['corrected'], $report['closing'], $t['drivers_collected'], $t['delivered']])];
         }
 
         return $this->csv("stock-daily-{$from}-to-{$to}.csv", $rows);
@@ -96,36 +96,40 @@ class StockReportController extends Controller
 
         foreach ($r['types'] as $t) {
             $type = PoultryType::from($t['poultry_type']);
-            $rows[] = [$type->label(), $type->baseUnit()->short(), $t['opening'], $t['bought'], $t['returned'], $t['sent_out'], $t['lost'], $t['corrected'], $t['closing']];
+            $rows[] = [$type->label(), $type->tradeUnit()->short(), ...$this->inTrade($type, [$t['opening'], $t['bought'], $t['returned'], $t['sent_out'], $t['lost'], $t['corrected'], $t['closing']])];
         }
 
         $rows[] = [];
         $rows[] = ['WITH THE DRIVERS'];
-        $rows[] = ['Type', 'Collected from vendors', 'Delivered to customers', 'Lost on vehicles'];
+        $rows[] = ['Type', 'Unit', 'Collected from vendors', 'Delivered to customers', 'Lost on vehicles'];
         foreach ($r['types'] as $t) {
-            $rows[] = [PoultryType::from($t['poultry_type'])->label(), $t['drivers_collected'], $t['delivered'], $t['lost_on_vehicles']];
+            $type = PoultryType::from($t['poultry_type']);
+            $rows[] = [$type->label(), $type->tradeUnit()->short(), ...$this->inTrade($type, [$t['drivers_collected'], $t['delivered'], $t['lost_on_vehicles']])];
         }
 
         $rows[] = [];
         $rows[] = ['LOSSES', 'Estimated value', $r['loss_value']];
-        $rows[] = ['Type', 'Lost in total', 'Loss rate %', 'Estimated value'];
+        $rows[] = ['Type', 'Unit', 'Lost in total', 'Loss rate %', 'Estimated value'];
         foreach ($r['types'] as $t) {
-            $rows[] = [PoultryType::from($t['poultry_type'])->label(), $t['lost_total'], $t['loss_rate'], $t['loss_value']];
+            $type = PoultryType::from($t['poultry_type']);
+            $rows[] = [$type->label(), $type->tradeUnit()->short(), $type->toTrade($t['lost_total']), $t['loss_rate'], $t['loss_value']];
         }
-        $rows[] = ['Reason', 'Entries', ...array_map(fn (PoultryType $t) => $t->label(), PoultryType::cases())];
+        $rows[] = ['Reason', 'Entries', ...array_map(fn (PoultryType $t) => $t->label().' ('.$t->tradeUnit()->short().')', PoultryType::cases())];
         foreach ($r['reasons'] as $reason) {
-            $rows[] = [$reason['reason'], $reason['entries'], ...array_values($reason['types'])];
+            $rows[] = [$reason['reason'], $reason['entries'], ...array_map(fn (PoultryType $t) => $t->toTrade($reason['types'][$t->value] ?? 0), PoultryType::cases())];
         }
-        $rows[] = ['Date', 'Type', 'Quantity', 'Where', 'Reason', 'By'];
+        $rows[] = ['Date', 'Type', 'Quantity', 'Unit', 'Where', 'Reason', 'By'];
         foreach ($r['losses'] as $m) {
-            $rows[] = [substr((string) $m['date'], 0, 10), $m['poultry_type'], $m['quantity'], $m['trip']['label'] ?? 'Warehouse', $m['reason'], $m['created_by']['name'] ?? ''];
+            $type = PoultryType::from($m['poultry_type']);
+            $rows[] = [substr((string) $m['date'], 0, 10), $m['poultry_type'], $type->toTrade($m['quantity']), $type->tradeUnit()->short(), $m['trip']['label'] ?? 'Warehouse', $m['reason'], $m['created_by']['name'] ?? ''];
         }
 
         $rows[] = [];
         $rows[] = ['CORRECTIONS (stock counted and fixed)'];
-        $rows[] = ['Date', 'Type', 'Change', 'Reason', 'By'];
+        $rows[] = ['Date', 'Type', 'Change', 'Unit', 'Reason', 'By'];
         foreach ($r['corrections'] as $m) {
-            $rows[] = [substr((string) $m['date'], 0, 10), $m['poultry_type'], $m['warehouse_change'], $m['reason'], $m['created_by']['name'] ?? ''];
+            $type = PoultryType::from($m['poultry_type']);
+            $rows[] = [substr((string) $m['date'], 0, 10), $m['poultry_type'], $type->toTrade($m['warehouse_change']), $type->tradeUnit()->short(), $m['reason'], $m['created_by']['name'] ?? ''];
         }
 
         $rows[] = [];
@@ -137,12 +141,24 @@ class StockReportController extends Controller
 
         $rows[] = [];
         $rows[] = ['STOCK NOW', 'Value', $r['value_now']];
-        $rows[] = ['Type', 'In warehouse', 'Out with drivers', 'Unit cost', 'Value'];
+        $rows[] = ['Type', 'Unit', 'In warehouse', 'Out with drivers', 'Unit cost', 'Value'];
         foreach ($r['types'] as $t) {
-            $rows[] = [PoultryType::from($t['poultry_type'])->label(), $t['now']['warehouse'], $t['now']['vehicle'], $t['now']['unit_cost'], $t['now']['value']];
+            $type = PoultryType::from($t['poultry_type']);
+            $rows[] = [$type->label(), $type->tradeUnit()->short(), ...$this->inTrade($type, [$t['now']['warehouse'], $t['now']['vehicle']]), $type->rateToTrade($t['now']['unit_cost']), $t['now']['value']];
         }
 
         return $this->csv("stock-report-{$from}-to-{$to}.csv", $rows);
+    }
+
+    /**
+     * Quantities in the unit the type is dealt in (broiler in maund).
+     *
+     * @param  list<float|null>  $quantities
+     * @return list<float|null>
+     */
+    private function inTrade(PoultryType $type, array $quantities): array
+    {
+        return array_map(fn (?float $quantity) => $type->toTrade($quantity), $quantities);
     }
 
     /**
@@ -157,7 +173,7 @@ class StockReportController extends Controller
 
         return [
             'trips' => TripResource::collection(
-                Trip::query()->with('driver', 'vehicle')->where('trip_date', today()->toDateString())->get(),
+                Trip::query()->with('driver', 'vehicle')->goingOn(today()->toDateString())->orderBy('trip_date')->orderBy('id')->get(),
             )->resolve($request),
             'balances' => collect($balances)->map(fn (array $b) => $b['warehouse'])->all(),
         ];

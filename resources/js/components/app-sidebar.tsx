@@ -29,6 +29,7 @@ import { index as bulkPurchasesIndex } from '@/routes/bulk-purchases';
 import { index as collectionsIndex } from '@/routes/collections';
 import { index as contactRequestsIndex } from '@/routes/contact-requests';
 import { index as customersIndex } from '@/routes/customers';
+import { index as deliveryRouteIndex } from '@/routes/delivery-route';
 import { index as driverIndex } from '@/routes/driver';
 import {
     create as expenseCreate,
@@ -53,6 +54,7 @@ import {
     drivers as driverSettlement,
     trips as tripsIndex,
 } from '@/routes/settlements';
+import { index as allTripsIndex } from '@/routes/trips';
 import { index as usersIndex } from '@/routes/users';
 import { index as vendorPaymentsIndex } from '@/routes/vendor-payments';
 import { index as vehiclesIndex } from '@/routes/vehicles';
@@ -119,7 +121,11 @@ export function AppSidebar() {
             },
             // Who drives what today, and sending the orders out.
             { title: t('Trips & drivers'), href: assignmentsIndex() },
+            // Every trip of every day: running or ended.
+            { title: t('All trips'), href: allTripsIndex() },
             customers,
+            // Which customer is visited first, second, third...
+            { title: t('Delivery route'), href: deliveryRouteIndex() },
         ],
     };
 
@@ -198,7 +204,7 @@ export function AppSidebar() {
                 href: reportsIndex(),
                 isActive: isCurrentUrl(reportsIndex()),
             },
-            { title: t('All trips'), href: tripsIndex() },
+            { title: t('Trip report'), href: tripsIndex() },
             { title: t('Driver settlement'), href: driverSettlement() },
             { title: t('Account settlement'), href: accountSettlement() },
         ],
@@ -237,13 +243,13 @@ export function AppSidebar() {
             side={isRtl ? 'right' : 'left'}
             className="border-none!"
         >
-            <SidebarHeader className="h-16 justify-center border-b border-white/[0.1] px-3 group-data-[collapsible=icon]:px-2">
+            <SidebarHeader className="h-18 justify-center border-b border-white/[0.1] px-3 py-0 group-data-[collapsible=icon]:px-1">
                 <Link
                     href={home}
                     prefetch
-                    className="flex items-center gap-3 overflow-hidden rounded-xl p-1.5 transition-colors duration-200 outline-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0.5 hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                    className="flex shrink-0 items-center overflow-hidden rounded-xl p-1.5 transition-colors duration-200 outline-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0.5 hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-sidebar-ring"
                 >
-                    <AppLogo />
+                    <AppLogo tone="white" className="text-[1.2rem]" />
                 </Link>
             </SidebarHeader>
 

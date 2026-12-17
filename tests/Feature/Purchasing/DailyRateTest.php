@@ -71,7 +71,7 @@ class DailyRateTest extends TestCase
             ->assertRedirect(route('rates.index', ['date' => '2026-11-29']));
 
         $rate = DailyRate::sole();
-        $this->assertSame('518.50', $rate->rate);
+        $this->assertSame('518.5000', $rate->rate);
         // Given on the 29th, so it settles (we buy at it) on the 30th.
         $this->assertSame('2026-11-30', $rate->settlement_date);
         $this->assertSame(1200, $rate->quantity);
@@ -92,7 +92,7 @@ class DailyRateTest extends TestCase
             ]);
 
         $rate = DailyRate::sole();
-        $this->assertSame('525.00', $rate->rate);
+        $this->assertSame('525.0000', $rate->rate);
         $this->assertSame(RateSource::Manual, $rate->source);
     }
 
@@ -150,7 +150,7 @@ class DailyRateTest extends TestCase
 
         $moved = DailyRate::sole();
         $this->assertSame('2026-12-01', $moved->settlement_date);
-        $this->assertSame('522.00', $moved->rate);
+        $this->assertSame('522.0000', $moved->rate);
         $this->assertTrue($moved->is_selected);
     }
 

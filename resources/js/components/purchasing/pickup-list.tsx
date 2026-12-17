@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import {
     AlertTriangle,
     ClipboardList,
@@ -55,20 +55,20 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { formatRate, formatRupees, formatTime } from '@/lib/format';
+import { formatRupees, formatTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { shiftLabel, tripLabel } from '@/lib/trips';
 import {
     farmText,
     formatQty,
     formatQtyLong,
+    formatTradeRate,
     POULTRY,
     POULTRY_TYPES,
     rateSuffix,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
-import { index as assignmentsIndex } from '@/routes/assignments';
 import type { Pickup, Rate, Trip } from '@/types/app';
 
 /** 'unsent': still to collect and not on a driver's phone yet. */
@@ -112,6 +112,7 @@ export function PickupList({
 }: {
     items: Pickup[];
     trips: Trip[];
+    /** The day of the plan. */
     date: string;
     /** The plan has gone to the drivers at least once. */
     planSent: boolean;
@@ -216,6 +217,7 @@ export function PickupList({
         trips,
         date,
         planSent,
+        onAssign: (item: Pickup) => onAssign([item.id]),
         onCollect,
         onEdit,
         onRemove,
@@ -298,7 +300,7 @@ export function PickupList({
                                 aria-hidden="true"
                             />
                             <span className="text-muted-foreground tabular-nums">
-                                {formatRate(r.rate)}
+                                {formatTradeRate(r.poultry_type, r.rate)}
                                 {rateSuffix(r.poultry_type)}
                             </span>
                         </button>
@@ -557,7 +559,6 @@ function DriverGroups({
                         items={unassigned}
                         warn
                         action={
-                            trips.length > 0 &&
                             pendingIds.length > 0 && (
                                 <Button
                                     size="sm"
@@ -565,7 +566,7 @@ function DriverGroups({
                                     className="h-9 rounded-lg font-semibold"
                                 >
                                     <UserRound />
-                                    {t('Assign driver')}
+                                    {t('Give to driver or trip')}
                                 </Button>
                             )
                         }
@@ -662,6 +663,7 @@ function PickupRow({
     trips,
     date,
     planSent,
+    onAssign,
     onCollect,
     onEdit,
     onRemove,
@@ -670,6 +672,8 @@ function PickupRow({
     trips: Trip[];
     date: string;
     planSent: boolean;
+    /** Opens "Give to driver or trip" for this one. */
+    onAssign: (item: Pickup) => void;
     onCollect: (item: Pickup) => void;
     onEdit: (item: Pickup) => void;
     onRemove: (item: Pickup) => void;
@@ -687,6 +691,8 @@ function PickupRow({
             { trip_id: value === 'none' ? null : Number(value) },
             { preserveScroll: true },
         );
+    const choose = (value: string) =>
+        value === 'other' ? onAssign(item) : assign(value);
 
     return (
         <li
@@ -807,7 +813,7 @@ function PickupRow({
                                 {formatRupees(Math.round(amountOf(item)))}
                             </p>
                             <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                                {formatRate(item.rate)}
+                                {formatTradeRate(item.poultry_type, item.rate)}
                                 {rateSuffix(item.poultry_type)}
                                 {isPending && ` · ${t('expected')}`}
                             </p>
@@ -821,11 +827,11 @@ function PickupRow({
                         trips.length > 0 ? (
                             <Select
                                 value={item.trip ? String(item.trip.id) : ''}
-                                onValueChange={assign}
+                                onValueChange={choose}
                             >
                                 <SelectTrigger
                                     className={cn(
-                                        'w-full rounded-xl data-[size=default]:h-10',
+                                        'w-full min-w-0 rounded-xl data-[size=default]:h-10',
                                         item.trip === null &&
                                             'border-dashed border-status-warning/70 bg-status-warning/[0.06]',
                                     )}
@@ -838,9 +844,13 @@ function PickupRow({
                                             className="size-4 shrink-0"
                                             aria-hidden="true"
                                         />
-                                        <SelectValue
-                                            placeholder={t('Choose a driver')}
-                                        />
+                                        <span className="truncate">
+                                            <SelectValue
+                                                placeholder={t(
+                                                    'Choose a driver',
+                                                )}
+                                            />
+                                        </span>
                                     </span>
                                 </SelectTrigger>
                                 <SelectContent>
@@ -849,27 +859,29 @@ function PickupRow({
                                             key={trip.id}
                                             value={String(trip.id)}
                                         >
-                                            {tripLabel(trip)}
+                                            {tripLabel(trip, date)}
                                         </SelectItem>
                                     ))}
+                                    <SelectSeparator />
+                                    <SelectItem value="other">
+                                        {t('Another driver or trip…')}
+                                    </SelectItem>
                                     {item.trip && (
-                                        <>
-                                            <SelectSeparator />
-                                            <SelectItem value="none">
-                                                {t('No driver')}
-                                            </SelectItem>
-                                        </>
+                                        <SelectItem value="none">
+                                            {t('No driver')}
+                                        </SelectItem>
                                     )}
                                 </SelectContent>
                             </Select>
                         ) : (
-                            <Link
-                                href={assignmentsIndex.url({ query: { date } })}
-                                className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
+                            <button
+                                type="button"
+                                onClick={() => onAssign(item)}
+                                className="inline-flex min-h-10 items-center gap-1.5 text-sm font-semibold text-primary underline-offset-4 hover:underline"
                             >
                                 <Truck className="size-4" aria-hidden="true" />
-                                {t("Choose the day's drivers")}
-                            </Link>
+                                {t('Give to driver or trip')}
+                            </button>
                         )
                     ) : item.trip ? (
                         <p className="flex min-w-0 items-center gap-2 text-sm">
@@ -878,7 +890,7 @@ function PickupRow({
                                 aria-hidden="true"
                             />
                             <span className="truncate">
-                                {tripLabel(item.trip)}
+                                {tripLabel(item.trip, date)}
                             </span>
                         </p>
                     ) : (

@@ -95,7 +95,7 @@ class SettlementService
                 'driver:id,name,phone',
                 'vehicle:id,name,plate_number',
                 'pickups' => fn ($q) => $q->where('status', '!=', PickupStatus::Cancelled)->with('vendor:id,name', 'purchase')->orderBy('id'),
-                'orders' => fn ($q) => $q->where('status', '!=', OrderStatus::Cancelled)->with('customer:id,name,area', 'items')->orderBy('id'),
+                'orders' => fn ($q) => $q->where('status', '!=', OrderStatus::Cancelled)->with('customer:id,name,area', 'items')->orderBy('stop_number')->orderBy('id'),
             ])
             ->orderBy('trip_date')
             ->orderBy('vehicle_id')

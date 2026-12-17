@@ -4,11 +4,12 @@ import {
     AlertTriangle,
     ArrowRightLeft,
     CheckCircle2,
-    Clock,
-    Info,
+    Flag,
     PackageCheck,
     Pencil,
     Phone,
+    RotateCcw,
+    Route,
     Send,
     Store,
     Trash2,
@@ -28,18 +29,25 @@ import {
     TypeBadge,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
-import { RichText } from '@/components/rich-text';
+import { TripStatusPill } from '@/components/fleet/trip-status-pill';
+import type { LeftOver } from '@/components/fleet/end-trip-dialog';
+import { RouteRoad } from '@/components/route/route-road';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { farmText, formatQty, formatQtyLong } from '@/lib/poultry';
+import { tripStops, truckPlace } from '@/lib/trip-route';
 import { shiftLabel } from '@/lib/trips';
 import { index as ordersIndex } from '@/routes/orders';
-import { index as purchasePlanIndex } from '@/routes/purchase-plan';
 import type { Order, Pickup, Trip } from '@/types/app';
 import type { RouteFormDefinition } from '@/wayfinder';
 
 /** A driver + vehicle for the day, with the work they were given. */
-export type TripWithTasks = Trip & { orders: Order[]; pickups: Pickup[] };
+export type TripWithTasks = Trip & {
+    orders: Order[];
+    pickups: Pickup[];
+    /** Still on the vehicle, per type. */
+    left: LeftOver[];
+};
 
 const OPEN = ['needs_confirmation', 'pending', 'collected', 'in_transit'];
 const SENDABLE = ['pending', 'collected', 'in_transit'];
@@ -54,6 +62,8 @@ export function TripCard({
     onEdit,
     onRemove,
     onHandOver,
+    onRoute,
+    onEnd,
 }: {
     trip: TripWithTasks;
     /** The driver who has this vehicle before this one today (shared vehicle). */
@@ -63,12 +73,20 @@ export function TripCard({
     onEdit: () => void;
     onRemove: () => void;
     onHandOver?: () => void;
+    /** Opens this trip's route, to look at it or change it. */
+    onRoute: () => void;
+    /** Asks to end the trip: it leaves the driver's app. */
+    onEnd: () => void;
 }) {
     const { orders, pickups } = trip;
     const collected = pickups.filter((p) => p.status === 'collected').length;
     const delivered = orders.filter(isDelivered).length;
     const sendable = orders.filter((o) => SENDABLE.includes(o.status));
-    const notSent = sendable.filter((o) => !o.sent_at).length;
+    const toCollect = pickups.filter((p) => p.status === 'pending');
+    const notSent =
+        sendable.filter((o) => !o.sent_at).length +
+        toCollect.filter((p) => !p.sent_at).length;
+    const canSend = sendable.length + toCollect.length > 0;
     const needChecking = orders.filter(
         (o) => o.status === 'needs_confirmation',
     ).length;
@@ -115,7 +133,7 @@ export function TripCard({
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    <TripStatusPill status={trip.status} />
+                    <TripStatusPill trip={trip} />
                     <Button
                         variant="outline"
                         size="icon"
@@ -192,7 +210,13 @@ export function TripCard({
                                   )
                                 : null
                         }
-                        pills={<PickupStatusPill status={pickup.status} />}
+                        pills={
+                            pickup.status === 'pending' ? (
+                                <SentPill sent={pickup.sent_at !== null} />
+                            ) : (
+                                <PickupStatusPill status={pickup.status} />
+                            )
+                        }
                     >
                         <span className="inline-flex items-center gap-2 text-sm font-semibold">
                             <TypeBadge type={pickup.poultry_type} />
@@ -217,19 +241,58 @@ export function TripCard({
                 ))}
             </TaskList>
 
-            {/* Deliveries */}
+            {/* The route: the same numbers as in the list below */}
+            {orders.length > 0 && (
+                <section className="mt-4 border-t px-4 pt-3.5 sm:px-5">
+                    <div className="flex items-center justify-between gap-3">
+                        <h3 className="flex items-center gap-2 text-sm font-bold">
+                            <Route
+                                className="size-4 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            {t('Route')}
+                        </h3>
+                        <Button
+                            variant="outline"
+                            onClick={onRoute}
+                            className="h-10 rounded-xl px-3.5 font-semibold"
+                        >
+                            <Route />
+                            {orders.some((o) => OPEN.includes(o.status))
+                                ? t('Change route')
+                                : t('See route')}
+                        </Button>
+                    </div>
+                    <div className="route-ground mt-3 rounded-xl border pt-1">
+                        <RouteRoad
+                            compact
+                            stops={tripStops(orders)}
+                            truckAt={truckPlace(orders)}
+                            moving={orders.some(
+                                (o) => o.status === 'in_transit',
+                            )}
+                            label={t('Route with :count stops', {
+                                count: orders.length,
+                            })}
+                        />
+                    </div>
+                </section>
+            )}
+
+            {/* Deliveries, in route order */}
             <TaskList
                 icon={Users}
                 title={t('Deliver to customers')}
                 empty={t('No deliveries yet.')}
                 count={orders.length}
             >
-                {orders.map((order) => {
+                {orders.map((order, index) => {
                     const open = OPEN.includes(order.status);
 
                     return (
                         <TaskRow
                             key={order.id}
+                            number={index + 1}
                             title={order.customer?.name ?? order.number}
                             subtitle={
                                 order.customer?.area ??
@@ -243,16 +306,11 @@ export function TripCard({
                             pills={
                                 <>
                                     <OrderStatusPill status={order.status} />
-                                    {open &&
-                                        (order.sent_at ? (
-                                            <Pill tone="good" icon={Send}>
-                                                {t('Sent to driver')}
-                                            </Pill>
-                                        ) : (
-                                            <Pill tone="warning" icon={Send}>
-                                                {t('Not sent yet')}
-                                            </Pill>
-                                        ))}
+                                    {open && (
+                                        <SentPill
+                                            sent={order.sent_at !== null}
+                                        />
+                                    )}
                                 </>
                             }
                         >
@@ -289,67 +347,63 @@ export function TripCard({
             </TaskList>
 
             {/* Hints */}
-            {(needChecking > 0 || pickups.length > 0) && (
-                <div className="mt-4 grid gap-2 px-4 sm:px-5">
-                    {needChecking > 0 && (
-                        <Hint icon={AlertTriangle} warning>
-                            {needChecking === 1
-                                ? t(
-                                      '1 order needs checking before it can be sent.',
-                                  )
-                                : t(
-                                      ':need_checking orders need checking before they can be sent.',
-                                      { need_checking: needChecking },
-                                  )}{' '}
-                            <Link
-                                href={ordersIndex.url({
-                                    query: { date: trip.date },
-                                })}
-                                className="font-semibold underline underline-offset-2"
-                            >
-                                {t('Open Orders')}
-                            </Link>
-                        </Hint>
-                    )}
-                    {pickups.length > 0 && (
-                        <Hint icon={Info}>
-                            <RichText
-                                text={t(
-                                    'Pickups are sent to the driver from the [Purchase plan] page.',
-                                )}
-                                link={(label) => (
-                                    <Link
-                                        href={purchasePlanIndex.url({
-                                            query: { date: trip.date },
-                                        })}
-                                        className="font-semibold underline underline-offset-2"
-                                    >
-                                        {label}
-                                    </Link>
-                                )}
-                            />
-                        </Hint>
-                    )}
+            {needChecking > 0 && (
+                <div className="mt-4 px-4 sm:px-5">
+                    <Hint icon={AlertTriangle}>
+                        {needChecking === 1
+                            ? t('1 order needs checking before it can be sent.')
+                            : t(
+                                  ':need_checking orders need checking before they can be sent.',
+                                  { need_checking: needChecking },
+                              )}{' '}
+                        <Link
+                            href={ordersIndex.url({
+                                query: { date: trip.date },
+                            })}
+                            className="font-semibold underline underline-offset-2"
+                        >
+                            {t('Open Orders')}
+                        </Link>
+                    </Hint>
                 </div>
             )}
 
             {/* Actions */}
             <footer className="mt-4 flex flex-wrap items-center gap-2 border-t p-4 sm:p-5">
-                <PostButton
-                    action={AssignmentController.send.form(trip.id)}
-                    variant={
-                        notSent > 0 || sendable.length === 0
-                            ? 'default'
-                            : 'outline'
-                    }
-                    disabled={sendable.length === 0}
-                    className="h-12 min-w-0 flex-1 basis-52 rounded-xl text-base font-bold"
-                >
-                    <Send />
-                    {sendable.length > 0 && notSent === 0
-                        ? t('Send again')
-                        : t('Send to driver app')}
-                </PostButton>
+                {trip.ended_at ? (
+                    <PostButton
+                        action={AssignmentController.reopen.form(trip.id)}
+                        variant="outline"
+                        className="h-12 min-w-0 flex-1 basis-52 rounded-xl text-base font-bold"
+                    >
+                        <RotateCcw />
+                        {t('Reopen trip')}
+                    </PostButton>
+                ) : (
+                    <>
+                        <PostButton
+                            action={AssignmentController.send.form(trip.id)}
+                            variant={
+                                notSent > 0 || !canSend ? 'default' : 'outline'
+                            }
+                            disabled={!canSend}
+                            className="h-12 min-w-0 flex-1 basis-52 rounded-xl text-base font-bold"
+                        >
+                            <Send />
+                            {canSend && notSent === 0
+                                ? t('Send again')
+                                : t('Send to driver app')}
+                        </PostButton>
+                        <Button
+                            variant="outline"
+                            onClick={onEnd}
+                            className="h-12 rounded-xl px-4 font-semibold"
+                        >
+                            <Flag />
+                            {t('End trip')}
+                        </Button>
+                    </>
+                )}
                 {next && onHandOver && (
                     <Button
                         variant="outline"
@@ -382,22 +436,6 @@ export function TripCard({
                 </Button>
             </footer>
         </Panel>
-    );
-}
-
-function TripStatusPill({ status }: { status: Trip['status'] }) {
-    return status === 'completed' ? (
-        <Pill tone="good" icon={CheckCircle2}>
-            {t('Done')}
-        </Pill>
-    ) : status === 'dispatched' ? (
-        <Pill tone="info" icon={Send}>
-            {t('Sent')}
-        </Pill>
-    ) : (
-        <Pill tone="muted" icon={Clock}>
-            {t('Planned')}
-        </Pill>
     );
 }
 
@@ -435,6 +473,7 @@ function TaskList({
 }
 
 function TaskRow({
+    number,
     title,
     subtitle,
     pills,
@@ -442,6 +481,8 @@ function TaskRow({
     takeBackData,
     children,
 }: {
+    /** Stop on the route. */
+    number?: number;
     title: string;
     subtitle: string | null;
     pills: ReactNode;
@@ -452,6 +493,11 @@ function TaskRow({
 }) {
     return (
         <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
+            {number !== undefined && (
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand-blue text-xs font-extrabold text-white tabular-nums">
+                    {number}
+                </span>
+            )}
             <div className="min-w-0 flex-1 basis-48">
                 <p className="truncate font-semibold">{title}</p>
                 {subtitle && (
@@ -482,29 +528,29 @@ function TaskRow({
     );
 }
 
+function SentPill({ sent }: { sent: boolean }) {
+    return sent ? (
+        <Pill tone="good" icon={Send}>
+            {t('Sent to driver')}
+        </Pill>
+    ) : (
+        <Pill tone="warning" icon={Send}>
+            {t('Not sent yet')}
+        </Pill>
+    );
+}
+
 function Hint({
     icon: Icon,
-    warning = false,
     children,
 }: {
     icon: LucideIcon;
-    warning?: boolean;
     children: ReactNode;
 }) {
     return (
-        <p
-            className={
-                warning
-                    ? 'flex items-start gap-2 rounded-xl bg-status-warning/15 px-3 py-2.5 text-xs font-medium'
-                    : 'flex items-start gap-2 rounded-xl bg-muted/60 px-3 py-2.5 text-xs font-medium text-muted-foreground'
-            }
-        >
+        <p className="flex items-start gap-2 rounded-xl bg-status-warning/15 px-3 py-2.5 text-xs font-medium">
             <Icon
-                className={
-                    warning
-                        ? 'mt-px size-4 shrink-0 text-status-warning-text'
-                        : 'mt-px size-4 shrink-0'
-                }
+                className="mt-px size-4 shrink-0 text-status-warning-text"
                 aria-hidden="true"
             />
             <span>{children}</span>

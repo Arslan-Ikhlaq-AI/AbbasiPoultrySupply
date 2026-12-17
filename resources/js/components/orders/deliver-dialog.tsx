@@ -15,9 +15,9 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, rateSuffix } from '@/lib/poultry';
+import { formatQty, rateText } from '@/lib/poultry';
 import type { Order } from '@/types/app';
 import type { RouteFormDefinition } from '@/wayfinder';
 
@@ -107,7 +107,7 @@ function DeliverFields({
                                     rate:
                                         item.net_rate === null
                                             ? ''
-                                            : ` · ${formatRate(item.net_rate)}${rateSuffix(item.poultry_type)}`,
+                                            : ` · ${rateText(item.poultry_type, item.net_rate)}`,
                                 })}
                             </span>
                         </div>

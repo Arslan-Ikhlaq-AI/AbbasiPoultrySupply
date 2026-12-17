@@ -30,7 +30,6 @@ import { UpdateStockButtons } from '@/components/warehouse/update-stock';
 import {
     formatDayLong,
     formatDayShort,
-    formatRate,
     formatRupees,
 } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -39,7 +38,7 @@ import {
     formatQtyLong,
     POULTRY,
     POULTRY_TYPES,
-    rateSuffix,
+    rateText,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
@@ -269,7 +268,7 @@ function NowCards({ types }: { types: StockTypeSummary[] }) {
                                 </dt>
                                 <dd
                                     className={cn(
-                                        'mt-0.5 text-xl font-bold tabular-nums',
+                                        'mt-0.5 text-lg font-bold tabular-nums',
                                         row.now.warehouse < 0 &&
                                             'text-status-critical-text',
                                     )}
@@ -288,7 +287,7 @@ function NowCards({ types }: { types: StockTypeSummary[] }) {
                                     />
                                     {t('Out with drivers')}
                                 </dt>
-                                <dd className="mt-0.5 text-xl font-bold tabular-nums">
+                                <dd className="mt-0.5 text-lg font-bold tabular-nums">
                                     {formatQty(
                                         row.poultry_type,
                                         row.now.vehicle,
@@ -300,7 +299,10 @@ function NowCards({ types }: { types: StockTypeSummary[] }) {
                                     {row.now.unit_cost === null
                                         ? t('Value (no buying price yet)')
                                         : t('Value at :rate', {
-                                              rate: `${formatRate(row.now.unit_cost)}${rateSuffix(row.poultry_type)}`,
+                                              rate: rateText(
+                                                  row.poultry_type,
+                                                  row.now.unit_cost,
+                                              ),
                                           })}
                                 </dt>
                                 <dd className="font-bold tabular-nums">

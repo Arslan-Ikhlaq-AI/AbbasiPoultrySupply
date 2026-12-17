@@ -184,6 +184,7 @@ class PurchasePlanService
 
         $firstTime = $plan->sent_at === null;
         $tripIds = (clone $toSend)->distinct()->pluck('trip_id');
+        Trip::query()->findMany($tripIds)->each(fn (Trip $trip) => $trip->assertNotEnded());
 
         DB::transaction(function () use ($plan, $toSend, $tripIds) {
             $toSend->update(['sent_at' => now()]);
@@ -207,6 +208,43 @@ class PurchasePlanService
         $this->webhooks->dispatch(WebhookEvent::PurchasePlanSent, ['plan' => $this->payload($plan)]);
 
         return $plan;
+    }
+
+    /**
+     * Push the pickups of one trip that are not on the driver's phone yet (see
+     * TripService::send). Those of a plan still in draft, or without a rate, wait.
+     *
+     * @return array{sent: int, waiting: int}
+     */
+    public function sendTrip(Trip $trip, ?User $by = null): array
+    {
+        $trip->assertNotEnded();
+
+        [$ready, $waiting] = $trip->pickups()
+            ->with('plan')
+            ->where('status', PickupStatus::Pending)
+            ->whereNull('sent_at')
+            ->get()
+            ->partition(fn (PurchasePlanItem $item) => $item->plan->isConfirmed() && $item->rate !== null);
+
+        if ($ready->isNotEmpty()) {
+            DB::transaction(function () use ($ready, $trip) {
+                PurchasePlanItem::query()->whereKey($ready->modelKeys())->update(['sent_at' => now()]);
+                PurchasePlan::query()->whereKey($ready->pluck('purchase_plan_id')->unique())->update(['sent_at' => now()]);
+
+                if ($trip->status === TripStatus::Planned) {
+                    $trip->update(['status' => TripStatus::Dispatched, 'dispatched_at' => now()]);
+                }
+            });
+
+            Activity::log('plan.sent', "Sent {$ready->count()} pickup(s) to {$trip->loadMissing('driver', 'vehicle')->label()}", $trip, user: $by);
+
+            foreach ($ready->pluck('plan')->unique('id') as $plan) {
+                $this->webhooks->dispatch(WebhookEvent::PurchasePlanSent, ['plan' => $this->payload($plan->refresh())]);
+            }
+        }
+
+        return ['sent' => $ready->count(), 'waiting' => $waiting->count()];
     }
 
     /**
@@ -427,10 +465,13 @@ class PurchasePlanService
         }
     }
 
+    /** A trip collects from the day it is made up to its delivery day. */
     private function assertTripDate(PurchasePlan $plan, ?Trip $trip): void
     {
-        if ($trip && $trip->trip_date !== $plan->plan_date) {
-            throw new BusinessRuleException(__('This driver is assigned for a different day.'));
+        if ($trip && ($plan->plan_date < $trip->created_date || $plan->plan_date > $trip->trip_date)) {
+            throw new BusinessRuleException(__('This trip is for a different day.'));
         }
+
+        $trip?->assertNotEnded();
     }
 }

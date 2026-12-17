@@ -185,7 +185,14 @@ export const api = {
             '/payments',
             data,
         ),
+    /** Empty the vehicle in the warehouse; the trip can end after this. */
+    unload: (
+        id: number,
+        items: { poultry_type: PoultryType; quantity: number; unit: Unit }[],
+    ) => request('POST', `/driver/trips/${id}/unload`, { items }),
+    endTrip: (id: number) => request('POST', `/driver/trips/${id}/end`),
     returnStock: (data: {
+        trip_id: number;
         poultry_type: PoultryType;
         quantity: number;
         unit: Unit;

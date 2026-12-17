@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
     },
     logoTap: { alignSelf: 'center' },
-    logo: { width: 96, height: 96 },
+    logo: { width: 127, height: 110 },
     title: {
         fontSize: 26,
         fontWeight: '800',

@@ -93,6 +93,10 @@ export default function CustomerShow({
         customer.contact_person,
         customer.area,
         customer.address,
+        customer.route_position !== null &&
+            t('Stop :number on the route', {
+                number: customer.route_position,
+            }),
     ]
         .filter(Boolean)
         .join(' · ');

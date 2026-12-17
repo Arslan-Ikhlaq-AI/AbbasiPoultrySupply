@@ -5,10 +5,10 @@ import {
     Undo2,
     UserPlus,
     Warehouse,
-} from "lucide-react";
-import type { ReactNode } from "react";
-import { useState } from "react";
-import AssignmentController from "@/actions/App/Http/Controllers/AssignmentController";
+} from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useState } from 'react';
+import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
 import {
     Field,
     FormDialog,
@@ -17,20 +17,21 @@ import {
     QuantityInput,
     TypeBadge,
     TypePicker,
-} from "@/components/app";
-import { Input } from "@/components/ui/input";
+} from '@/components/app';
+import { TripDates } from '@/components/fleet/trip-dates';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { t } from "@/lib/i18n";
-import { formatQty, formatQtyLong, POULTRY_TYPES } from "@/lib/poultry";
-import type { PoultryType } from "@/lib/poultry";
-import type { TripWithTasks } from "./trip-card";
+} from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
+import { formatQty, formatQtyLong, POULTRY_TYPES } from '@/lib/poultry';
+import type { PoultryType } from '@/lib/poultry';
+import type { TripWithTasks } from './trip-card';
 
 /** Birds taken from the warehouse onto a driver's vehicle. */
 export type WarehouseLoad = {
@@ -49,7 +50,7 @@ export type TripDriver = TripWithTasks & {
 export type WarehouseStock = Partial<Record<PoultryType, number>>;
 
 const isDelivered = (status: string) =>
-    status === "delivered" || status === "partially_delivered";
+    status === 'delivered' || status === 'partially_delivered';
 
 /**
  * The driver who has the vehicle now: the first one not done yet (or the
@@ -58,7 +59,7 @@ const isDelivered = (status: string) =>
  */
 export function currentHolder(drivers: TripDriver[]): TripDriver {
     return (
-        drivers.find((d) => d.status !== "completed") ??
+        drivers.find((d) => d.status !== 'completed') ??
         drivers[drivers.length - 1]
     );
 }
@@ -97,7 +98,7 @@ export function TripGroup({
                 </span>
                 <div className="min-w-0 flex-1 basis-48">
                     <h2 className="text-xl leading-tight font-bold">
-                        {t("Trip :number", { number: first.trip_number })}
+                        {t('Trip :number', { number: first.trip_number })}
                         <span className="ms-2 rounded-md border bg-card px-2 py-0.5 align-middle text-sm tracking-wide tabular-nums">
                             {first.vehicle.plate_number}
                         </span>
@@ -124,21 +125,22 @@ export function TripGroup({
                         ))}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
+                        <TripDates trip={first} />
                         <Pill
                             tone={
                                 orders.length > 0 && delivered === orders.length
-                                    ? "good"
-                                    : "muted"
+                                    ? 'good'
+                                    : 'muted'
                             }
                         >
-                            {t(":delivered of :count delivered", {
+                            {t(':delivered of :count delivered', {
                                 delivered,
                                 count: orders.length,
                             })}
                         </Pill>
                         {pickups.length > 0 && (
                             <Pill tone="muted">
-                                {t(":count vendor pickups", {
+                                {t(':count vendor pickups', {
                                     count: pickups.length,
                                 })}
                             </Pill>
@@ -152,7 +154,7 @@ export function TripGroup({
                         className="h-11 rounded-xl bg-card px-4 font-semibold"
                     >
                         <PackagePlus />
-                        {t("Load from warehouse")}
+                        {t('Load from warehouse')}
                     </Button>
                     <Button
                         variant="outline"
@@ -160,7 +162,7 @@ export function TripGroup({
                         className="h-11 rounded-xl bg-card px-4 font-semibold"
                     >
                         <UserPlus />
-                        {t("Add driver to this trip")}
+                        {t('Add driver to this trip')}
                     </Button>
                 </div>
             </header>
@@ -173,7 +175,7 @@ export function TripGroup({
                             className="size-4 text-muted-foreground"
                             aria-hidden="true"
                         />
-                        {t("From the warehouse")}
+                        {t('From the warehouse')}
                     </h3>
                     <ul className="divide-y">
                         {loads.map((load) => (
@@ -190,7 +192,7 @@ export function TripGroup({
                                 </span>
                                 {drivers.length > 1 && (
                                     <span className="text-muted-foreground">
-                                        {t("with :name", {
+                                        {t('with :name', {
                                             name: load.trip.driver.name,
                                         })}
                                     </span>
@@ -208,11 +210,11 @@ export function TripGroup({
                                     variant="ghost"
                                     className="ms-auto h-9 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground"
                                     title={t(
-                                        "Entered by mistake: put it back in the warehouse",
+                                        'Entered by mistake: put it back in the warehouse',
                                     )}
                                 >
                                     <Undo2 />
-                                    {t("Take back")}
+                                    {t('Take back')}
                                 </PostButton>
                             </li>
                         ))}
@@ -250,7 +252,7 @@ function LoadDialog({
         (type) => (warehouse[type] ?? 0) > 0,
     );
     const holder = currentHolder(drivers);
-    const [type, setType] = useState<PoultryType>(inStock[0] ?? "broiler");
+    const [type, setType] = useState<PoultryType>(inStock[0] ?? 'broiler');
     const [tripId, setTripId] = useState(String(holder.id));
     const [openedFor, setOpenedFor] = useState(open);
 
@@ -259,7 +261,7 @@ function LoadDialog({
         setOpenedFor(open);
 
         if (open) {
-            setType(inStock[0] ?? "broiler");
+            setType(inStock[0] ?? 'broiler');
             setTripId(String(holder.id));
         }
     }
@@ -270,23 +272,23 @@ function LoadDialog({
         <FormDialog
             open={open}
             onOpenChange={onOpenChange}
-            title={t("Load from warehouse")}
+            title={t('Load from warehouse')}
             description={t(
-                "Birds we already have in the warehouse, put on :plate_number for this trip. They are taken off the warehouse stock.",
+                'Birds we already have in the warehouse, put on :plate_number for this trip. They are taken off the warehouse stock.',
                 { plate_number: drivers[0].vehicle.plate_number },
             )}
             action={AssignmentController.load.form(Number(tripId))}
-            submitLabel={t("Load on vehicle")}
+            submitLabel={t('Load on vehicle')}
             canSubmit={inStock.length > 0}
         >
             {(errors) =>
                 inStock.length === 0 ? (
                     <p className="rounded-xl bg-muted p-4 text-sm font-medium text-muted-foreground">
-                        {t("The warehouse is empty right now.")}
+                        {t('The warehouse is empty right now.')}
                     </p>
                 ) : (
                     <>
-                        <Field label={t("What?")} error={errors.poultry_type}>
+                        <Field label={t('What?')} error={errors.poultry_type}>
                             <TypePicker
                                 name="poultry_type"
                                 value={type}
@@ -296,10 +298,10 @@ function LoadDialog({
                         </Field>
 
                         <Field
-                            label={t("How much?")}
+                            label={t('How much?')}
                             htmlFor="load-quantity"
                             error={errors.quantity ?? errors.unit}
-                            hint={t("The warehouse has :quantity.", {
+                            hint={t('The warehouse has :quantity.', {
                                 quantity: formatQty(type, available),
                             })}
                         >
@@ -313,9 +315,9 @@ function LoadDialog({
 
                         {drivers.length > 1 && (
                             <Field
-                                label={t("Which driver takes it?")}
+                                label={t('Which driver takes it?')}
                                 hint={t(
-                                    "Usually the driver who has the vehicle now.",
+                                    'Usually the driver who has the vehicle now.',
                                 )}
                             >
                                 <Select
@@ -341,7 +343,7 @@ function LoadDialog({
                         )}
 
                         <Field
-                            label={t("Note")}
+                            label={t('Note')}
                             htmlFor="load-note"
                             optional
                             error={errors.note}

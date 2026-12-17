@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
+use App\Exceptions\BusinessRuleException;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\TripResource;
@@ -12,6 +13,9 @@ use App\Models\PurchasePlanItem;
 use App\Models\Trip;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
 
 /**
  * What a driver sees and may touch: only their own trip, and only the
@@ -19,53 +23,144 @@ use Illuminate\Auth\Access\AuthorizationException;
  */
 class DriverTaskService
 {
-    public function tripFor(User $user, string $date): ?Trip
+    public function __construct(
+        private readonly TripRouteService $routes,
+        private readonly VehicleStockService $vehicleStock,
+    ) {}
+
+    /**
+     * The trips on the driver's app on a day: the one that delivers that day, and
+     * any later one with vendors to collect from already (see pickupsFor). An
+     * ended trip is never shown again, whatever its dates.
+     *
+     * @return Collection<int, Trip>
+     */
+    public function tripsFor(User $user, string $date): Collection
     {
         $driver = $user->driver;
 
         if ($driver === null) {
-            return null;
+            return new Collection;
         }
 
-        return Trip::query()->with('driver', 'vehicle')->where('driver_id', $driver->id)->where('trip_date', $date)->first();
+        return Trip::query()
+            ->with('driver', 'vehicle')
+            ->where('driver_id', $driver->id)
+            ->whereNull('ended_at')
+            ->where(fn ($q) => $q
+                ->where('trip_date', $date)
+                ->orWhere(fn ($made) => $made
+                    ->whereHas('pickups', fn ($p) => $this->onPhone($p))
+                    ->where('created_date', $date))
+                ->orWhereHas('pickups', fn ($p) => $this->onPhone($p->whereHas('plan', fn ($plan) => $plan->where('plan_date', $date)))))
+            ->orderBy('trip_date')
+            ->get();
+    }
+
+    /**
+     * The trip a driver brings stock back from: the one they chose, or their first
+     * one today. Null when it is not on their app.
+     */
+    public function returnTrip(User $user, ?int $tripId = null): ?Trip
+    {
+        $trips = $this->tripsFor($user, today()->toDateString());
+
+        return $tripId === null ? $trips->first() : $trips->find($tripId);
     }
 
     /**
      * The driver's task list for a day, ready for the mobile app.
      *
+     * "trips" has every trip still open, the earliest first. The first one is
+     * repeated beside it for app versions that only know one trip.
+     *
      * @return array<string, mixed>
      */
     public function tasks(User $user, string $date): array
     {
-        $trip = $this->tripFor($user, $date);
+        $trips = $this->tripsFor($user, $date);
+        $work = $trips->map(fn (Trip $trip) => $this->tripTasks($trip, $date))->values()->all();
 
-        if ($trip === null) {
-            return ['date' => $date, 'trip' => null, 'pickups' => [], 'deliveries' => [], 'summary' => null];
-        }
+        return [
+            'date' => $date,
+            ...($work[0] ?? ['trip' => null, 'pickups' => [], 'deliveries' => [], 'vehicle_stock' => null, 'summary' => null]),
+            'trips' => $work,
+            // Nothing left because the day's trip was ended, not because there never was one.
+            'trip_ended' => $trips->isEmpty() && $user->driver !== null && Trip::query()
+                ->where('driver_id', $user->driver->id)
+                ->whereNotNull('ended_at')
+                ->where(fn ($q) => $q->where('trip_date', $date)->orWhereDate('ended_at', $date))
+                ->exists(),
+        ];
+    }
 
-        $pickups = PurchasePlanItem::query()
+    /**
+     * @param  Builder<PurchasePlanItem>  $pickups
+     * @return Builder<PurchasePlanItem>
+     */
+    private function onPhone(Builder $pickups): Builder
+    {
+        return $pickups->whereNotNull('sent_at')->where('status', '!=', PickupStatus::Cancelled);
+    }
+
+    /**
+     * Vendors show on the day the trip was made and on its delivery day. On a day
+     * in between only those planned (settling) for that very day.
+     *
+     * @return Collection<int, PurchasePlanItem>
+     */
+    private function pickupsFor(Trip $trip, string $date): Collection
+    {
+        return $this->onPhone(PurchasePlanItem::query())
             ->with('vendor')
             ->where('trip_id', $trip->id)
-            ->where('status', '!=', PickupStatus::Cancelled)
-            ->whereNotNull('sent_at')
+            ->when(
+                $date !== $trip->created_date && $date !== $trip->trip_date,
+                fn ($q) => $q->whereHas('plan', fn ($plan) => $plan->where('plan_date', $date)),
+            )
             ->orderBy('id')
             ->get();
+    }
 
-        $orders = Order::query()
+    /**
+     * One trip with what was sent to the driver for it.
+     *
+     * @return array<string, mixed>
+     */
+    private function tripTasks(Trip $trip, string $date): array
+    {
+        $pickups = $this->pickupsFor($trip, $date);
+
+        $sent = Order::query()
             ->with('customer', 'items')
             ->where('trip_id', $trip->id)
             ->whereNotNull('sent_at')
             ->where('status', '!=', OrderStatus::Cancelled)
-            ->orderBy('id')
+            ->inRouteOrder()
             ->get();
 
+        // Customers show on the delivery day only; before it the driver just knows how many wait.
+        $delivering = $date === $trip->trip_date;
+        $orders = $delivering ? $sent : $sent->take(0);
+
+        $next = $this->routes->nextStop($trip);
+
         return [
-            'date' => $date,
             'trip' => (new TripResource($trip))->resolve(),
             // Step 1: collect from these vendors.
             'pickups' => PickupResource::collection($pickups)->resolve(),
-            // Step 2: deliver to these customers.
-            'deliveries' => OrderResource::collection($orders)->resolve(),
+            // Step 2: deliver to these customers, in this order.
+            'deliveries' => $orders->values()->map(fn (Order $order, int $i) => [
+                ...(new OrderResource($order))->resolve(),
+                // Numbered as the driver sees them: an order not sent yet leaves no gap.
+                'stop_number' => $i + 1,
+                // Still to do, but an earlier stop comes first.
+                'locked' => $order->status->isOpen() && $order->id !== $next?->id,
+            ])->all(),
+            // Before the delivery day: when the deliveries show, and how many there are so far.
+            'deliveries_later' => $delivering ? null : ['date' => $trip->trip_date, 'count' => $sent->count()],
+            // What is on the vehicle now, and what was left after every order.
+            'vehicle_stock' => $this->vehicleStock->forTrip($trip, $pickups, $orders),
             'summary' => [
                 'pickups_total' => $pickups->count(),
                 'pickups_done' => $pickups->where('status', PickupStatus::Collected)->count(),
@@ -92,23 +187,73 @@ class DriverTaskService
         if (! $mine) {
             throw new AuthorizationException('This pickup is not on your list.');
         }
+
+        $this->assertRunning($pickup->trip);
     }
 
     /**
+     * The order is on this driver's list and it is its turn on the route. The
+     * office may record any delivery, in any order.
+     *
      * @throws AuthorizationException
+     * @throws BusinessRuleException
      */
     public function authorizeOrder(User $user, Order $order): void
     {
+        $mine = $user->driver !== null
+            && $order->trip?->driver_id === $user->driver->id
+            && $order->sent_at !== null;
+
+        if ($mine) {
+            $this->assertRunning($order->trip);
+            $this->assertDeliveryDay($order->trip);
+            $this->routes->assertTurn($order);
+
+            return;
+        }
+
+        if (! $user->allowed('operations')) {
+            throw new AuthorizationException('This delivery is not on your list.');
+        }
+    }
+
+    /**
+     * Drivers may only finish (unload, end) their own trip, and not before its
+     * delivery day; the office any trip.
+     *
+     * @throws AuthorizationException
+     * @throws BusinessRuleException
+     */
+    public function authorizeTrip(User $user, Trip $trip): void
+    {
+        $mine = $user->driver !== null && $trip->driver_id === $user->driver->id;
+
         if ($user->allowed('operations')) {
             return;
         }
 
-        $mine = $order->trip_id !== null
-            && $order->trip?->driver_id === $user->driver?->id
-            && $order->sent_at !== null;
-
         if (! $mine) {
-            throw new AuthorizationException('This delivery is not on your list.');
+            throw new AuthorizationException('This trip is not yours.');
+        }
+
+        $this->assertDeliveryDay($trip);
+    }
+
+    /** The vendors of a later trip may be collected already, its customers have to wait for their day. */
+    private function assertDeliveryDay(?Trip $trip): void
+    {
+        if ($trip !== null && $trip->trip_date > today()->toDateString()) {
+            throw new BusinessRuleException(__('This trip delivers on :date. You can only collect from the vendors before that.', [
+                'date' => Carbon::parse($trip->trip_date)->translatedFormat('j M Y'),
+            ]));
+        }
+    }
+
+    /** A phone that still shows an ended trip cannot change it any more. */
+    private function assertRunning(?Trip $trip): void
+    {
+        if ($trip?->isEnded()) {
+            throw new BusinessRuleException(__('This trip has ended. Ask the office if something has to be changed.'));
         }
     }
 }

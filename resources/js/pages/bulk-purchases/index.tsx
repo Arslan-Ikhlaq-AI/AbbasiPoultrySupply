@@ -42,14 +42,14 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { formatDayShort, formatRate, formatRupees } from '@/lib/format';
+import { formatDayShort, formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
     formatQty,
     formatQtyLong,
     POULTRY,
     POULTRY_TYPES,
-    rateSuffix,
+    rateText,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
@@ -340,7 +340,7 @@ export default function BulkPurchases({
                                             <td className={cn(td, num)}>
                                                 {row.average_rate === null
                                                     ? '—'
-                                                    : `${formatRate(row.average_rate)}${rateSuffix(row.poultry_type)}`}
+                                                    : `${rateText(row.poultry_type, row.average_rate)}`}
                                             </td>
                                             <td
                                                 className={cn(
@@ -609,10 +609,7 @@ function PurchaseRow({
                     </span>
                 )}
             </td>
-            <td className={cn(td, num)}>
-                {formatRate(purchase.rate)}
-                {rateSuffix(type)}
-            </td>
+            <td className={cn(td, num)}>{rateText(type, purchase.rate)}</td>
             <td className={cn(td, num, 'font-bold')}>
                 {formatRupees(Math.round(purchase.amount))}
             </td>
@@ -766,7 +763,6 @@ function PurchaseFields({
                         id="bulk-quantity"
                         type={type}
                         defaultValue={original ? purchase.quantity : null}
-                        defaultUnit={original ? 'kg' : undefined}
                         onChange={setQuantity}
                     />
                 </Field>
@@ -822,7 +818,6 @@ function PurchaseFields({
                                     ? purchase.received
                                     : null
                             }
-                            defaultUnit={original ? 'kg' : undefined}
                             onChange={setReceived}
                         />
                         <p className="text-xs text-muted-foreground">

@@ -40,9 +40,10 @@ import {
     formatQty,
     POULTRY,
     POULTRY_TYPES,
-    quoteSuffix,
     rateSuffix,
-    toQuote,
+    rateText,
+    toBaseRate,
+    toTradeRate,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
@@ -75,10 +76,11 @@ type Props = {
 type Line = {
     /** kg / pieces */
     quantity: number | null;
+    /** As typed: Rs per maund (broiler), kg or piece. */
     rate: string;
     /** Typed by hand: stays put when the day (and so the standard rate) changes. */
     rateTouched: boolean;
-    /** Rs off per kg / piece. */
+    /** Rs off, per the same unit as the rate. */
     discount: string;
     /** Typed by hand: stays put when another customer is picked. */
     discountTouched: boolean;
@@ -111,13 +113,15 @@ const ACCENT: Record<
     },
 };
 
-const rateText = (rate: number | null) => (rate === null ? '' : String(rate));
+/** A stored rate or discount as it goes in the box: broiler per maund ("" = none). */
+const boxText = (type: PoultryType, rate: number | null) =>
+    rate === null ? '' : String(toTradeRate(type, rate));
 
 /** The customer's usual discount for a type, as it goes in the box ("" = none). */
 function usualText(usual: CustomerDiscounts | null, type: PoultryType): string {
     const perBase = usual?.[type].per_base ?? 0;
 
-    return perBase > 0 ? String(perBase) : '';
+    return perBase > 0 ? boxText(type, perBase) : '';
 }
 
 function newLine(
@@ -127,7 +131,7 @@ function newLine(
 ): Line {
     return {
         quantity: null,
-        rate: rateText(rates[type].rate),
+        rate: boxText(type, rates[type].rate),
         rateTouched: false,
         discount: usualText(usual, type),
         discountTouched: false,
@@ -150,11 +154,14 @@ function startLines(
     for (const item of order.items) {
         lines[item.poultry_type] = {
             quantity: item.quantity,
-            rate: rateText(item.rate),
+            rate: boxText(item.poultry_type, item.rate),
             rateTouched:
                 item.rate !== null &&
                 item.rate !== rates[item.poultry_type].rate,
-            discount: item.discount > 0 ? String(item.discount) : '',
+            discount:
+                item.discount > 0
+                    ? boxText(item.poultry_type, item.discount)
+                    : '',
             discountTouched: true,
         };
     }
@@ -162,11 +169,18 @@ function startLines(
     return lines;
 }
 
-/** What one line comes to. The discount never takes the rate below zero. */
-function work(line: Line) {
+/**
+ * What one line comes to. The quantity is in kg / pieces, so the rates are
+ * worked out per kg / piece too. The discount never takes the rate
+ * below zero.
+ */
+function work(type: PoultryType, line: Line) {
     const quantity = line.quantity ?? 0;
-    const rate = Number(line.rate) || 0;
-    const discount = Math.min(Number(line.discount) || 0, rate);
+    const rate = toBaseRate(type, Number(line.rate) || 0);
+    const discount = Math.min(
+        toBaseRate(type, Number(line.discount) || 0),
+        rate,
+    );
 
     return {
         rate,
@@ -236,8 +250,8 @@ export default function OrderForm({
         (p) => ({ type: p.value, line: lines[p.value] as Line }),
     );
     const totals = active.reduce(
-        (sum, { line }) => {
-            const w = work(line);
+        (sum, { type, line }) => {
+            const w = work(type, line);
 
             return {
                 gross: sum.gross + w.gross,
@@ -284,7 +298,7 @@ export default function OrderForm({
                             if (line && !line.rateTouched) {
                                 next[p.value] = {
                                     ...line,
-                                    rate: rateText(rates[p.value].rate),
+                                    rate: boxText(p.value, rates[p.value].rate),
                                 };
                             }
                         }
@@ -324,7 +338,7 @@ export default function OrderForm({
         const key = Object.keys(errors)[0];
         const input = key
             ? document.querySelector<HTMLElement>(
-                  `[name="${fieldName(key)}"]:not([type="hidden"])`,
+                  `[name="${fieldName(key)}"]:not([type="hidden"]), [data-field="${key}"]`,
               )
             : null;
 
@@ -431,6 +445,9 @@ export default function OrderForm({
                                             customers={customers}
                                             defaultId={customerId ?? undefined}
                                             onChange={pickCustomer}
+                                            emptyText={t(
+                                                'No customer found. Customers who already have an order made today are not listed.',
+                                            )}
                                         />
                                     </Field>
                                 )}
@@ -442,7 +459,7 @@ export default function OrderForm({
                                 icon={ShoppingBasket}
                                 title={t('What do they need?')}
                                 description={t(
-                                    'Tap a type to add it. A discount is taken off every kg or piece.',
+                                    'Tap a type to add it. A discount is taken off every maund, kg or piece.',
                                 )}
                             >
                                 <div className="grid gap-4">
@@ -694,7 +711,7 @@ function AddType({
                 <span className="block text-xs text-muted-foreground">
                     {dayRate.rate === null
                         ? t('No selling rate yet')
-                        : `${formatRate(dayRate.rate)}${rateSuffix(type)}${
+                        : `${rateText(type, dayRate.rate)}${
                               dayRate.is_set ? '' : ` · ${t('old rate')}`
                           }`}
                 </span>
@@ -729,15 +746,16 @@ function TypeLine({
     const info = POULTRY[type];
     const Icon = info.icon;
     const accent = ACCENT[type];
-    const w = work(line);
+    const w = work(type, line);
     const unit = rateSuffix(type).slice(1);
     const tooMuch =
         line.rate !== '' && (Number(line.discount) || 0) > Number(line.rate);
-    const standard = line.rate !== '' && Number(line.rate) === dayRate.rate;
+    const standard =
+        line.rate !== '' && line.rate === boxText(type, dayRate.rate);
     const usingUsual =
         usual !== null &&
         usual.per_base > 0 &&
-        Math.abs((Number(line.discount) || 0) - usual.per_base) < 0.00005;
+        line.discount === boxText(type, usual.per_base);
 
     return (
         <div
@@ -774,13 +792,13 @@ function TypeLine({
                             ? t('No selling rate set yet')
                             : dayRate.is_set
                               ? t("Day's rate :rate", {
-                                    rate: `${formatRate(dayRate.rate)}${rateSuffix(type)}`,
+                                    rate: rateText(type, dayRate.rate),
                                 })
                               : t('Rate of :day: :rate', {
                                     day: formatDayShort(
                                         dayRate.rate_date ?? '',
                                     ),
-                                    rate: `${formatRate(dayRate.rate)}${rateSuffix(type)}`,
+                                    rate: rateText(type, dayRate.rate),
                                 })}
                     </p>
                 </div>
@@ -815,7 +833,7 @@ function TypeLine({
                     error={errors[`items.${index}.rate`]}
                     hint={
                         type === 'broiler' && w.rate > 0
-                            ? `= ${formatRate(toQuote(type, w.rate))}${quoteSuffix(type)}`
+                            ? t('= :base per kg', { base: formatRate(w.rate) })
                             : standard
                               ? t('Standard rate')
                               : line.rate === ''
@@ -825,8 +843,15 @@ function TypeLine({
                 >
                     <div className="relative">
                         <RupeePrefix />
-                        <Input
+                        {/* Saved per kg / per piece. */}
+                        <input
+                            type="hidden"
                             name={`items[${index}][rate]`}
+                            value={line.rate === '' ? '' : w.rate}
+                        />
+                        <Input
+                            data-field={`items.${index}.rate`}
+                            aria-label={t('Rate (:value)', { value: unit })}
                             type="number"
                             inputMode="decimal"
                             step="0.01"
@@ -854,15 +879,27 @@ function TypeLine({
                     hint={
                         w.discount > 0
                             ? t('Customer pays :rate', {
-                                  rate: `${formatRate(w.net)}${rateSuffix(type)}`,
+                                  rate: rateText(type, w.net),
                               })
                             : t('Optional')
                     }
                 >
                     <div className="relative">
                         <BadgePercent className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-status-good" />
-                        <Input
+                        <input
+                            type="hidden"
                             name={`items[${index}][discount]`}
+                            value={
+                                line.discount === ''
+                                    ? ''
+                                    : toBaseRate(type, Number(line.discount))
+                            }
+                        />
+                        <Input
+                            data-field={`items.${index}.discount`}
+                            aria-label={t('Discount (Rs per :value)', {
+                                value: unit,
+                            })}
                             type="number"
                             inputMode="decimal"
                             step="any"
@@ -923,7 +960,7 @@ function TypeLine({
                             type="button"
                             onClick={() =>
                                 onChange({
-                                    discount: String(usual.per_base),
+                                    discount: boxText(type, usual.per_base),
                                     discountTouched: false,
                                 })
                             }
@@ -940,7 +977,8 @@ function TypeLine({
             {(line.quantity ?? 0) > 0 && w.rate > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-4 py-2.5 text-sm">
                     <span className="text-muted-foreground tabular-nums">
-                        {formatQty(type, line.quantity)} × {formatRate(w.net)}
+                        {formatQty(type, line.quantity)} ×{' '}
+                        {rateText(type, w.net)}
                     </span>
                     {w.saved > 0 && (
                         <span className="rounded-full bg-status-good/12 px-2 py-0.5 text-xs font-bold text-status-good-text tabular-nums">
@@ -1016,7 +1054,7 @@ function Summary({
             ) : (
                 <ul className="divide-y">
                     {active.map(({ type, line }) => {
-                        const w = work(line);
+                        const w = work(type, line);
 
                         return (
                             <li
@@ -1036,7 +1074,7 @@ function Summary({
                                     <span className="block text-xs text-muted-foreground tabular-nums">
                                         {formatQty(type, line.quantity)}
                                         {w.rate > 0 &&
-                                            ` × ${formatRate(w.net)}`}
+                                            ` × ${rateText(type, w.net)}`}
                                     </span>
                                 </span>
                                 <span className="text-sm font-bold tabular-nums">
@@ -1115,7 +1153,10 @@ function RateWarning({
                                 {rates[type].rate === null
                                     ? t('no rate at all')
                                     : t('using :rate from :day', {
-                                          rate: `${formatRate(rates[type].rate)}${rateSuffix(type)}`,
+                                          rate: rateText(
+                                              type,
+                                              rates[type].rate,
+                                          ),
                                           day: formatDayShort(
                                               rates[type].rate_date ?? '',
                                           ),

@@ -26,6 +26,8 @@ class OrderResource extends JsonResource
             'source' => $this->source,
             'note' => $this->note,
             'failure_reason' => $this->failure_reason,
+            // Place on the trip's route (1 = delivered first); null while it has no driver.
+            'stop_number' => $this->stop_number,
             'sent_at' => $this->sent_at?->toIso8601String(),
             'delivered_at' => $this->delivered_at?->toIso8601String(),
             // Ordered quantity x rate: what the order should be worth.
@@ -46,6 +48,8 @@ class OrderResource extends JsonResource
                 'phone_display' => $this->customer->phoneDisplay(),
                 'address' => $this->customer->address,
                 'area' => $this->customer->area,
+                // Place on the usual delivery route.
+                'route_position' => $this->customer->route_position,
                 'needs_review' => $this->customer->needs_review,
             ]),
             'items' => $this->items->map(fn (OrderItem $item) => [

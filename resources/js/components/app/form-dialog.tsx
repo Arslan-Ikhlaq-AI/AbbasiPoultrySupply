@@ -36,6 +36,7 @@ export function FormDialog({
     formKey,
     wide = false,
     canSubmit = true,
+    onSaved,
     children,
 }: {
     open: boolean;
@@ -51,6 +52,8 @@ export function FormDialog({
     formKey?: string | number;
     wide?: boolean;
     canSubmit?: boolean;
+    /** Called when the save worked, instead of closing the pop-up. */
+    onSaved?: () => void;
     children?: ReactNode | ((errors: Errors) => ReactNode);
 }) {
     return (
@@ -73,7 +76,9 @@ export function FormDialog({
                         key={`${formKey ?? 'form'}-${open}`}
                         {...action}
                         options={{ preserveScroll: true }}
-                        onSuccess={() => onOpenChange(false)}
+                        onSuccess={() =>
+                            onSaved ? onSaved() : onOpenChange(false)
+                        }
                         className="grid gap-5"
                     >
                         {({ processing, errors }) => (

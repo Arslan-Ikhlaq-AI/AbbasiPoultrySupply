@@ -21,7 +21,7 @@ class SellingRate extends Model
     {
         return [
             'poultry_type' => PoultryType::class,
-            'rate' => 'decimal:2',
+            'rate' => 'decimal:4',
         ];
     }
 

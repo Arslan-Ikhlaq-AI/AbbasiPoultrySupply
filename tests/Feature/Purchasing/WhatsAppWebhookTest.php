@@ -87,7 +87,7 @@ class WhatsAppWebhookTest extends TestCase
         $rate = DailyRate::sole();
         $this->assertSame($vendor->id, $rate->vendor_id);
         $this->assertSame(today()->toDateString(), $rate->rate_date);
-        $this->assertSame('518.50', $rate->rate);
+        $this->assertSame('518.5000', $rate->rate);
         $this->assertSame(1200, $rate->quantity);
         $this->assertSame(RateSource::WhatsApp, $rate->source);
 
@@ -115,7 +115,7 @@ class WhatsAppWebhookTest extends TestCase
         $this->postJson('/webhooks/whatsapp', $this->payload('923001234567', 'RATE 530', 'wamid.A'));
         $this->postJson('/webhooks/whatsapp', $this->payload('923001234567', 'rate 524', 'wamid.B'));
 
-        $this->assertSame('524.00', DailyRate::sole()->rate);
+        $this->assertSame('524.0000', DailyRate::sole()->rate);
         $this->assertSame(2, WhatsAppMessage::count());
     }
 
@@ -255,7 +255,7 @@ class WhatsAppWebhookTest extends TestCase
             ->post(route('whatsapp.test'), ['phone' => '0300 1234567', 'message' => 'Rate: Rs 512'])
             ->assertRedirect(route('whatsapp.index'));
 
-        $this->assertSame('512.00', DailyRate::sole()->rate);
+        $this->assertSame('512.0000', DailyRate::sole()->rate);
         $this->assertSame('test', WhatsAppMessage::sole()->source);
         Bus::assertNothingDispatched();
     }

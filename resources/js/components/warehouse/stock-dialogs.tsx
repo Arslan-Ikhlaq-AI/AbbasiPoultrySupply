@@ -374,15 +374,11 @@ function CountFields({
 }) {
     const { auth } = usePage().props;
     const [type, setType] = useState<PoultryType>('broiler');
-    const [counted, setCounted] = useState('');
+    const [counted, setCounted] = useState<number | null>(null);
 
     const current = balances[type];
-    const unit = UNIT_LABEL[POULTRY[type].unit];
-    const typed = Number(counted);
     const difference =
-        counted !== '' && Number.isFinite(typed)
-            ? Math.round((typed - current) * 100) / 100
-            : null;
+        counted === null ? null : Math.round((counted - current) * 100) / 100;
 
     return (
         <>
@@ -392,7 +388,7 @@ function CountFields({
                     value={type}
                     onChange={(next) => {
                         setType(next);
-                        setCounted('');
+                        setCounted(null);
                     }}
                 />
             </Field>
@@ -412,29 +408,20 @@ function CountFields({
             </div>
 
             <Field
-                label={t('How much is really there? (:unit)', { unit })}
+                label={t('How much is really there? (:unit)', {
+                    unit: UNIT_LABEL[POULTRY[type].tradeUnit],
+                })}
                 htmlFor="count-counted"
-                error={errors.counted}
+                error={errors.counted ?? errors.unit}
             >
-                <div className="flex gap-2">
-                    <Input
-                        id="count-counted"
-                        name="counted"
-                        type="number"
-                        inputMode="decimal"
-                        step={POULTRY[type].unit === 'piece' ? '1' : '0.01'}
-                        min="0"
-                        required
-                        autoFocus
-                        value={counted}
-                        onChange={(e) => setCounted(e.target.value)}
-                        placeholder="0"
-                        className="h-12 min-w-0 flex-1 [appearance:textfield] text-lg font-bold tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                    />
-                    <span className="flex h-12 min-w-16 shrink-0 items-center justify-center rounded-lg border bg-muted px-3 text-sm font-bold text-muted-foreground">
-                        {unit}
-                    </span>
-                </div>
+                <QuantityInput
+                    key={type}
+                    id="count-counted"
+                    type={type}
+                    name="counted"
+                    autoFocus
+                    onChange={setCounted}
+                />
                 {difference !== null && (
                     <Difference type={type} difference={difference} />
                 )}

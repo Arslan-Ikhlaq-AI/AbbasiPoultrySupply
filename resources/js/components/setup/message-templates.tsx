@@ -24,8 +24,8 @@ type Template = {
 const VENDOR_TEMPLATES: Template[] = [
     {
         type: 'broiler',
-        explain: t('Broiler rate, per maund (40 kg). A rate per kg works too.'),
-        lines: ['BROILER 20800 MAUND', 'BROILER 520'],
+        explain: t('Broiler rate, per maund (40 kg).'),
+        lines: ['BROILER 20800 MAUND'],
     },
     {
         type: 'breeder',
@@ -42,8 +42,8 @@ const VENDOR_TEMPLATES: Template[] = [
 const CUSTOMER_TEMPLATES: Template[] = [
     {
         type: 'broiler',
-        explain: t('Broiler order, in kg or in maund (40 kg).'),
-        lines: ['ORDER BROILER 200 KG', 'ORDER BROILER 5 MAUND'],
+        explain: t('Broiler order, in maund (40 kg). 10 kg is 0.25 maund.'),
+        lines: ['ORDER BROILER 5 MAUND'],
     },
     {
         type: 'breeder',

@@ -9,6 +9,7 @@ use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DailyRateController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DaySummaryController;
+use App\Http\Controllers\DeliveryRouteController;
 use App\Http\Controllers\DriverController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FleetController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\SellingRateController;
 use App\Http\Controllers\SettlementController;
 use App\Http\Controllers\StockReportController;
 use App\Http\Controllers\SummaryReportController;
+use App\Http\Controllers\TripController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VendorController;
 use App\Http\Controllers\VendorPaymentController;
@@ -90,6 +92,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
         Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 
+        // The usual delivery route: which customer is visited first, second, third...
+        Route::get('delivery-route', [DeliveryRouteController::class, 'index'])->name('delivery-route.index');
+        Route::put('delivery-route', [DeliveryRouteController::class, 'update'])->name('delivery-route.update');
+
         Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
         Route::get('orders/create', [OrderController::class, 'create'])->name('orders.create');
         Route::post('orders', [OrderController::class, 'store'])->name('orders.store');
@@ -109,13 +115,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // 4. Drivers and vehicles: who we have, and who drives what today
         Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
+        // Every trip of every day, running or ended.
+        Route::get('trips', [TripController::class, 'index'])->name('trips.index');
         Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');
+        // Orders and pickups to a trip, or to a driver (who gets a trip when they have none).
+        Route::post('assignments/give', [AssignmentController::class, 'give'])->name('assignments.give');
         Route::post('assignments/repeat', [AssignmentController::class, 'repeat'])->name('assignments.repeat');
         Route::put('assignments/{trip}', [AssignmentController::class, 'update'])->name('assignments.update');
         Route::delete('assignments/{trip}', [AssignmentController::class, 'destroy'])->name('assignments.destroy');
         Route::post('assignments/{trip}/assign', [AssignmentController::class, 'assign'])->name('assignments.assign');
+        Route::put('assignments/{trip}/route', [AssignmentController::class, 'route'])->name('assignments.route');
         Route::post('assignments/{trip}/send', [AssignmentController::class, 'send'])->name('assignments.send');
         Route::post('assignments/{trip}/handover', [AssignmentController::class, 'handover'])->name('assignments.handover');
+        // Finished and settled: off the driver's app (and back on it, when ended by mistake).
+        Route::post('assignments/{trip}/end', [AssignmentController::class, 'end'])->name('assignments.end');
+        Route::post('assignments/{trip}/reopen', [AssignmentController::class, 'reopen'])->name('assignments.reopen');
+        Route::post('assignments/{trip}/empty', [AssignmentController::class, 'emptyVehicle'])->name('assignments.empty');
         Route::post('assignments/{trip}/load', [AssignmentController::class, 'load'])->name('assignments.load');
         Route::delete('assignments/{trip}/load/{movement}', [AssignmentController::class, 'unload'])->name('assignments.unload');
 
@@ -227,6 +242,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('orders/{order}/deliver', [DriverController::class, 'deliver'])->name('deliver');
         Route::post('orders/{order}/fail', [DriverController::class, 'fail'])->name('fail');
         Route::post('returns', [DriverController::class, 'storeReturn'])->name('returns.store');
+        Route::post('trips/{trip}/unload', [DriverController::class, 'unload'])->name('trips.unload');
+        Route::post('trips/{trip}/end', [DriverController::class, 'endTrip'])->name('trips.end');
     });
 });
 

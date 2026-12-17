@@ -14,10 +14,10 @@ the next thing to do highlighted.
 | Step       | Page                                                           | What happens                                                                                                                                       |
 | ---------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. Buy     | **Vendor rates**                                               | Vendors and brokers send rates on WhatsApp (or you type them). Compare per type, cheapest first, and tick who you buy from today.                  |
-|            | **Purchase plan**                                              | Choose vendors and quantities, split a quantity between vendors, give each pickup to a driver, confirm, and send it to the drivers' app.           |
+|            | **Purchase plan**                                              | Choose vendors and quantities, split a quantity between vendors, give each pickup to a driver or trip, confirm, and send it to the drivers' app.           |
 |            | **Vendors**                                                    | Vendors and brokers, what you owe each, and payments to them.                                                                                      |
-| 2. Sell    | **Orders**                                                     | Orders arrive on WhatsApp or are typed in. Set the day's selling rates, give orders to drivers, send them to the app, follow delivery and payment. |
-| 3. Deliver | **Today's drivers**                                            | Pair a driver with a vehicle for the day and give them pickups and deliveries.                                                                     |
+| 2. Sell    | **Orders**                                                     | Orders arrive on WhatsApp or are typed in. Set the day's selling rates, give orders to drivers or trips, send them to the app, follow delivery and payment. |
+| 3. Deliver | **Trips & drivers**                                            | Make trips (created date, delivery date, vehicle, one or more drivers), give them vendors and orders, send them to the app.                         |
 |            | **Drivers & vehicles**                                         | Who and what you have; create a driver's app login here.                                                                                           |
 | 4. Money   | **Payments**                                                   | The Munshi's page: who owes what, for which deliveries; record full or part payments.                                                              |
 |            | **Customers**                                                  | Details, order history, payment history, balance, credit limit.                                                                                    |
@@ -41,15 +41,29 @@ English and Urdu (right-to-left). The choice is kept in the `locale` cookie.
 
 Drivers get their own phone-sized screen (**My tasks**) with the same data and actions as the mobile API.
 
+### Trips
+
+A trip is one vehicle with one or more drivers, a **created date** and a **delivery date**. Every driver has their own row in
+`trips` (`trip_date` is the delivery date, `shift` their turn with the vehicle); rows with the same vehicle and delivery date
+are one trip. Work is given to a trip or to a driver; a driver without a trip gets one first.
+
+- Vendors show in the driver app on the created date and on the delivery date. They have no fixed order.
+- Customers show on the delivery date only, and have to be delivered in route order.
+- At the end the driver unloads what is left into the warehouse; only then can the trip be ended.
+
 ### Poultry types and units
 
-| Type    | Rates quoted per | Stored in | Can be typed in               |
+| Type    | Dealt in         | Stored in | Shown as                      |
 | ------- | ---------------- | --------- | ----------------------------- |
-| Broiler | maund            | kg        | kg or maund (1 maund = 40 kg) |
-| Breeder | kg               | kg        | kg                            |
+| Broiler | maund            | kg        | `10 maund (400 kg)`           |
+| Breeder | kg               | kg        | `50 kg`                       |
 | Layer   | piece            | pieces    | pieces                        |
 
-Rates are stored per kg (per piece for layer). Broiler rates are quoted and shown per maund and saved per kg.
+Broiler is dealt in maund only (1 maund = 40 kg): every page types and shows its quantities, rates and discounts in
+maund, with the kg beside it, so 10 kg is 0.25 maund. CSV files are in maund too. The database and the API keep kg and
+Rs per kg (4 decimals, so a rate per maund comes back exactly as typed). Convert with `PoultryType` in PHP
+(`toTrade`, `rateToTrade`, `format`, `formatRate`) and `@/lib/poultry` in React (`formatQty`, `formatQtyLong`,
+`rateText`, `toBaseRate`); never print a stored broiler number directly.
 
 ### Roles
 
@@ -163,8 +177,9 @@ still works and means broiler per kg, and the old `PIECE 350` now means layer. A
 ### Customer order templates
 
 ```
-ORDER BROILER 200 KG
 ORDER BROILER 5 MAUND    saved as 200 kg
+ORDER BROILER 5          the same: broiler without a unit is maund
+ORDER BROILER 200 KG     still understood, shown as 5 maund
 ORDER BREEDER 50 KG
 ORDER LAYER 30           pieces
 ```

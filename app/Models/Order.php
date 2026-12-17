@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property OrderStatus $status
  * @property string $source
  * @property int|null $trip_id
+ * @property int|null $stop_number
  * @property Carbon|null $sent_at
  * @property Carbon|null $delivered_at
  * @property string $total_amount
@@ -32,7 +33,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'customer_id', 'delivery_date', 'status', 'source', 'trip_id', 'sent_at', 'delivered_at',
+    'customer_id', 'delivery_date', 'status', 'source', 'trip_id', 'stop_number', 'sent_at', 'delivered_at',
     'total_amount', 'paid_amount', 'note', 'failure_reason', 'created_by',
 ])]
 class Order extends Model
@@ -46,6 +47,7 @@ class Order extends Model
     {
         return [
             'status' => OrderStatus::class,
+            'stop_number' => 'integer',
             'sent_at' => 'datetime',
             'delivered_at' => 'datetime',
             'total_amount' => 'decimal:2',
@@ -75,6 +77,18 @@ class Order extends Model
     public function trip(): BelongsTo
     {
         return $this->belongsTo(Trip::class);
+    }
+
+    /**
+     * The order the driver delivers in: by stop number, then (orders that never
+     * got one) as they were made.
+     *
+     * @param  Builder<Order>  $query
+     */
+    #[Scope]
+    protected function inRouteOrder(Builder $query): void
+    {
+        $query->orderByRaw('stop_number IS NULL')->orderBy('stop_number')->orderBy('id');
     }
 
     /** "#1024" */

@@ -97,14 +97,14 @@ class TodaySetupTest extends TestCase
         $delivered = $orders->create($customer, $today, [['poultry_type' => PoultryType::Broiler, 'quantity' => 100, 'rate' => null]]);
         $orders->deliver($delivered);
 
-        $this->assertSame('540.00', $standard->items()->sole()->rate);
+        $this->assertSame('540.0000', $standard->items()->sole()->rate);
 
         $this->post(route('selling-rates.store'), ['rate_date' => $today, 'rates' => ['broiler' => '560']])
             ->assertSessionHas('inertia.flash_data.toast.message', 'Rates saved. 1 open order now uses them.');
 
-        $this->assertSame('560.00', $standard->items()->sole()->rate);
-        $this->assertSame('530.00', $special->items()->sole()->rate);
-        $this->assertSame('540.00', $delivered->items()->sole()->rate);
+        $this->assertSame('560.0000', $standard->items()->sole()->rate);
+        $this->assertSame('530.0000', $special->items()->sole()->rate);
+        $this->assertSame('540.0000', $delivered->items()->sole()->rate);
     }
 
     public function test_rate_history_shows_the_rate_in_force_on_every_day(): void

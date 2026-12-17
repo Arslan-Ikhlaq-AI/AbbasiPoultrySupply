@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CollectionController;
 use App\Http\Controllers\Api\CustomerController;
+use App\Http\Controllers\Api\DeliveryRouteController;
 use App\Http\Controllers\Api\DriverTaskController;
 use App\Http\Controllers\Api\FleetController;
 use App\Http\Controllers\Api\OrderController;
@@ -50,6 +51,8 @@ Route::prefix('v1')->name('api.')->group(function () {
             Route::post('orders/{order}/deliver', [DriverTaskController::class, 'deliver'])->name('orders.deliver');
             Route::post('orders/{order}/fail', [DriverTaskController::class, 'fail'])->name('orders.fail');
             Route::post('returns', [DriverTaskController::class, 'storeReturn'])->name('returns.store');
+            Route::post('trips/{trip}/unload', [DriverTaskController::class, 'unload'])->name('trips.unload');
+            Route::post('trips/{trip}/end', [DriverTaskController::class, 'endTrip'])->name('trips.end');
         });
 
         /* ---- Office: purchasing, orders, drivers, stock ---- */
@@ -88,6 +91,10 @@ Route::prefix('v1')->name('api.')->group(function () {
             Route::put('customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
             Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
 
+            // The usual delivery route (which customer is visited first, second, ...)
+            Route::get('delivery-route', [DeliveryRouteController::class, 'index'])->name('delivery-route.index');
+            Route::put('delivery-route', [DeliveryRouteController::class, 'update'])->name('delivery-route.update');
+
             // Customer orders and delivery status
             Route::post('orders/assign', [OrderController::class, 'assign'])->name('orders.assign');
             Route::post('orders/send', [OrderController::class, 'send'])->name('orders.send');
@@ -116,7 +123,11 @@ Route::prefix('v1')->name('api.')->group(function () {
             // Driver and vehicle assignment
             Route::apiResource('trips', TripController::class);
             Route::post('trips/{trip}/assign', [TripController::class, 'assign'])->name('trips.assign');
+            Route::put('trips/{trip}/route', [TripController::class, 'route'])->name('trips.route');
             Route::post('trips/{trip}/send', [TripController::class, 'send'])->name('trips.send');
+            Route::post('trips/{trip}/unload', [TripController::class, 'unload'])->name('trips.unload');
+            Route::post('trips/{trip}/end', [TripController::class, 'end'])->name('trips.end');
+            Route::post('trips/{trip}/reopen', [TripController::class, 'reopen'])->name('trips.reopen');
             Route::post('trips/{trip}/handover', [TripController::class, 'handover'])->name('trips.handover');
 
             // Warehouse stock

@@ -10,9 +10,9 @@ import {
     th,
     theadClass,
 } from '@/components/settlements/settlement-ui';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { dateLocale, t } from '@/lib/i18n';
-import { formatQty, rateSuffix } from '@/lib/poultry';
+import { formatQty, formatTradeRate, rateSuffix } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import type { ExpenseRow, OverallReport } from './summary-types';
 import { formatDate } from './types';
@@ -174,8 +174,10 @@ export function TypesTable({ report }: { report: OverallReport }) {
                                 </td>
                                 <td className={cn(td, num)}>
                                     {type.buy_rate > 0
-                                        ? formatRate(type.buy_rate) +
-                                          rateSuffix(type.poultry_type)
+                                        ? formatTradeRate(
+                                              type.poultry_type,
+                                              type.buy_rate,
+                                          ) + rateSuffix(type.poultry_type)
                                         : '—'}
                                 </td>
                                 <td className={cn(td, num)}>
@@ -189,8 +191,10 @@ export function TypesTable({ report }: { report: OverallReport }) {
                                 </td>
                                 <td className={cn(td, num)}>
                                     {type.sell_rate !== null
-                                        ? formatRate(type.sell_rate) +
-                                          rateSuffix(type.poultry_type)
+                                        ? formatTradeRate(
+                                              type.poultry_type,
+                                              type.sell_rate,
+                                          ) + rateSuffix(type.poultry_type)
                                         : '—'}
                                 </td>
                                 <td

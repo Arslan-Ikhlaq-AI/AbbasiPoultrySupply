@@ -27,9 +27,16 @@ import {
     SettleLossDialog,
 } from '@/components/warehouse/stock-dialogs';
 import type { UnsettledStock } from '@/components/warehouse/stock-dialogs';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatQtyLong, POULTRY, rateSuffix } from '@/lib/poultry';
+import {
+    formatBaseQty,
+    formatQty,
+    formatQtyLong,
+    formatTradeRate,
+    POULTRY,
+    rateSuffix,
+} from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { tripLabel } from '@/lib/trips';
 import { cn } from '@/lib/utils';
@@ -290,7 +297,7 @@ function StockCard({ row }: { row: StockRow }) {
                     type === 'broiler' &&
                     row.warehouse > 0 && (
                         <p className="mt-1 text-xs font-medium text-muted-foreground">
-                            {formatQtyLong(type, row.warehouse)}
+                            = {formatBaseQty(type, row.warehouse)}
                         </p>
                     )
                 )}
@@ -317,7 +324,10 @@ function StockCard({ row }: { row: StockRow }) {
                         {row.unit_cost === null
                             ? t('No buying price yet')
                             : t('at :unit_cost:type', {
-                                  unit_cost: formatRate(row.unit_cost),
+                                  unit_cost: formatTradeRate(
+                                      type,
+                                      row.unit_cost,
+                                  ),
                                   type: rateSuffix(type),
                               })}
                     </dd>
@@ -329,7 +339,7 @@ function StockCard({ row }: { row: StockRow }) {
                 <p className="text-xs font-bold tracking-wide text-muted-foreground uppercase">
                     {t('Today')}
                 </p>
-                <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
+                <dl className="mt-2 grid gap-y-2">
                     {todayLine.map((item) => {
                         const ItemIcon = item.icon;
 
@@ -347,7 +357,7 @@ function StockCard({ row }: { row: StockRow }) {
                                 </dt>
                                 <dd
                                     className={cn(
-                                        'font-bold tabular-nums',
+                                        'font-bold whitespace-nowrap tabular-nums',
                                         item.value === 0 &&
                                             'font-medium text-muted-foreground',
                                     )}

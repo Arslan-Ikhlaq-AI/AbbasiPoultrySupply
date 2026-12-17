@@ -15,6 +15,10 @@ export default defineConfig({
                 bunny('Montserrat', {
                     weights: [400, 500, 600, 700, 800],
                 }),
+                // The name in the logo, as on the website.
+                bunny('Plus Jakarta Sans', {
+                    weights: [600, 800],
+                }),
                 // Urdu. Not preloaded: the browser only fetches it when Urdu text is shown.
                 bunny('Noto Sans Arabic', {
                     weights: [400, 500, 600, 700, 800],

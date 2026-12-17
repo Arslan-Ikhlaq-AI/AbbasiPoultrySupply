@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\PoultryType;
 use App\Enums\StockMovementType;
+use App\Enums\Unit;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Resources\StockMovementResource;
 use App\Http\Resources\TripResource;
@@ -74,7 +75,7 @@ class WarehouseController extends Controller
                 ])
                 ->values(),
             'trips' => TripResource::collection(
-                Trip::query()->with('driver', 'vehicle')->where('trip_date', $today)->get(),
+                Trip::query()->with('driver', 'vehicle')->goingOn($today)->orderBy('trip_date')->orderBy('id')->get(),
             )->resolve($request),
             'movements' => StockMovementResource::collection(
                 StockMovement::query()->with('trip.driver', 'trip.vehicle', 'creator')->orderByDesc('id')->limit(100)->get(),
@@ -120,14 +121,16 @@ class WarehouseController extends Controller
         $data = $request->validate([
             'poultry_type' => ['required', Rule::enum(PoultryType::class)],
             'counted' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'unit' => ['nullable', Rule::in(array_column(PoultryType::tryFrom((string) $request->input('poultry_type'))?->units() ?? [], 'value'))],
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
 
         $type = PoultryType::from($data['poultry_type']);
-        $movement = $stock->adjustTo($type, (float) $data['counted'], $data['reason'], $request->user());
+        $counted = $type->toBase((float) $data['counted'], Unit::tryFrom((string) ($data['unit'] ?? '')));
+        $movement = $stock->adjustTo($type, $counted, $data['reason'], $request->user());
 
         $this->toast($movement
-            ? __(':type stock corrected to :quantity.', ['type' => __($type->label()), 'quantity' => $type->format((float) $data['counted'])])
+            ? __(':type stock corrected to :quantity.', ['type' => __($type->label()), 'quantity' => $type->format($counted)])
             : __('The count already matches. Nothing changed.'), $movement ? 'success' : 'info');
 
         return $this->backToStock();

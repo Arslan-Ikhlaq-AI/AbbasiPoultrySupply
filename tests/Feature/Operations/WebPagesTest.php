@@ -95,6 +95,8 @@ class WebPagesTest extends TestCase
     public function test_the_page_opens_with_its_data(string $route, string $component, array $props): void
     {
         $this->seedDay();
+        // The new order page only offers customers without an order made today.
+        Customer::factory()->create();
 
         $this->actingAs(User::factory()->create())
             ->get(route($route))

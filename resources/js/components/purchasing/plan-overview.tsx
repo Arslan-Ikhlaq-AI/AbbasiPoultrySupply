@@ -1,4 +1,3 @@
-import { Link } from '@inertiajs/react';
 import {
     AlertTriangle,
     Check,
@@ -18,8 +17,7 @@ import { Button } from '@/components/ui/button';
 import { formatDayMedium, formatRupees, formatTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { index as assignmentsIndex } from '@/routes/assignments';
-import type { Pickup, PurchasePlan, Trip } from '@/types/app';
+import type { Pickup, PurchasePlan } from '@/types/app';
 
 /**
  * 0 nothing yet · 1 building · 2 confirmed, something to send · 3 everything
@@ -51,7 +49,6 @@ export function notSent(items: Pickup[]): Pickup[] {
 export function PlanOverview({
     plan,
     items,
-    trips,
     estimatedCost,
     onAdd,
     onAssign,
@@ -60,7 +57,6 @@ export function PlanOverview({
     plan: PurchasePlan;
     /** Every pickup of the plan, cancelled ones included. */
     items: Pickup[];
-    trips: Trip[];
     estimatedCost: number;
     onAdd: () => void;
     /** Open "Assign driver" for the pickups that have none. */
@@ -293,7 +289,6 @@ export function PlanOverview({
                 again={again}
                 noRate={noRate}
                 noDriver={noDriver}
-                hasTrips={trips.length > 0}
                 onAdd={onAdd}
                 onAssign={onAssign}
             />
@@ -350,7 +345,6 @@ function NextAction({
     again,
     noRate,
     noDriver,
-    hasTrips,
     onAdd,
     onAssign,
 }: {
@@ -360,7 +354,6 @@ function NextAction({
     again: boolean;
     noRate: number;
     noDriver: number;
-    hasTrips: boolean;
     onAdd: () => void;
     onAssign: () => void;
 }) {
@@ -378,26 +371,16 @@ function NextAction({
         </PostButton>
     );
 
-    const assignButton = (primary: boolean) =>
-        hasTrips ? (
-            <Button
-                variant={primary ? 'default' : 'outline'}
-                onClick={onAssign}
-                className={primary ? main : second}
-            >
-                <UserRound />
-                {t('Assign driver')}
-            </Button>
-        ) : (
-            <Button variant="outline" asChild className={second}>
-                <Link
-                    href={assignmentsIndex.url({ query: { date: plan.date } })}
-                >
-                    <UserRound />
-                    {t("Choose the day's drivers")}
-                </Link>
-            </Button>
-        );
+    const assignButton = (primary: boolean) => (
+        <Button
+            variant={primary ? 'default' : 'outline'}
+            onClick={onAssign}
+            className={primary ? main : second}
+        >
+            <UserRound />
+            {t('Give to driver or trip')}
+        </Button>
+    );
 
     let warn = false;
     let message: string;
@@ -425,7 +408,7 @@ function NextAction({
             : t('Check the quantities and rates, then confirm the plan.');
         actions = (
             <>
-                {noDriver > 0 && hasTrips && assignButton(false)}
+                {noDriver > 0 && assignButton(false)}
                 <PostButton
                     action={PurchasePlanController.confirm.form(plan.id)}
                     disabled={warn}

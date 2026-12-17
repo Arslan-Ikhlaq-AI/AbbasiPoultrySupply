@@ -38,8 +38,8 @@ class DashboardService
     ) {}
 
     /**
-     * "Start the day": today's selling rate per type and today's drivers.
-     * The drivers already out today come from today()['trips'].
+     * "Start the day": today's selling rate per type and the trips, today's and
+     * those already made for a later delivery day.
      *
      * @return array<string, mixed>
      */
@@ -68,6 +68,9 @@ class DashboardService
                     'set_at' => $row?->updated_at?->toIso8601String(),
                 ];
             })->values(),
+            'trips' => TripResource::collection($this->trips->number(
+                Trip::query()->with('driver', 'vehicle')->where('trip_date', '>=', $date)->orderBy('trip_date')->orderBy('id')->get(),
+            ))->resolve(),
             'drivers' => Driver::query()
                 ->active()
                 ->orderBy('name')
@@ -143,7 +146,7 @@ class DashboardService
                 $rates[$type->value] = [
                     'rate' => $current[$type->value],
                     'set' => $row !== null,
-                    'change' => $row !== null && $before !== null ? round((float) $row->rate - $before, 2) : null,
+                    'change' => $row !== null && $before !== null ? round((float) $row->rate - $before, 4) : null,
                 ];
             }
 
@@ -179,11 +182,20 @@ class DashboardService
         $orders = Order::query()->with('customer', 'items', 'trip.driver', 'trip.vehicle')->where('delivery_date', $date)->get();
         $live = $orders->where('status', '!=', OrderStatus::Cancelled);
         $open = $live->filter(fn (Order $o) => $o->status->isOpen());
-        $trips = Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->get();
+        $trips = Trip::query()
+            ->with('driver', 'vehicle')
+            ->withCount([
+                'pickups as to_collect' => fn ($q) => $q->where('status', '!=', PickupStatus::Cancelled),
+                'pickups as collected' => fn ($q) => $q->where('status', PickupStatus::Collected),
+            ])
+            ->where('trip_date', $date)
+            ->get();
         $standing = $this->reports->standing();
         $balances = $this->stock->balances();
         $demand = $this->orders->demand($date);
-        $unsettled = $this->stock->unsettledTripStock();
+        // Birds on a trip that delivers later are not late: they are supposed to be on the vehicle.
+        $later = Trip::query()->where('trip_date', '>', $date)->pluck('id');
+        $unsettled = $this->stock->unsettledTripStock()->reject(fn (array $row) => $later->contains($row['trip_id']));
         $toReview = WhatsAppMessage::query()->where('status', WhatsAppMessageStatus::NeedsReview)->whereNull('resolved_at')->count();
 
         $collectedToday = (float) Payment::query()->where('paid_on', $date)->sum('amount');
@@ -230,8 +242,8 @@ class DashboardService
                 ...(new TripResource($trip))->resolve(),
                 'orders' => $live->where('trip_id', $trip->id)->count(),
                 'delivered' => $delivered->where('trip_id', $trip->id)->count(),
-                'pickups' => $pickups->where('trip_id', $trip->id)->count(),
-                'collected' => $pickups->where('trip_id', $trip->id)->where('status', PickupStatus::Collected)->count(),
+                'pickups' => (int) $trip->getAttribute('to_collect'),
+                'collected' => (int) $trip->getAttribute('collected'),
             ])->values(),
             'money' => [
                 'sales_today' => round($delivered->sum(fn (Order $o) => (float) $o->total_amount), 2),
@@ -298,9 +310,9 @@ class DashboardService
             ],
             [
                 'key' => 'assign',
-                'title' => __('Assign drivers'),
+                'title' => __('Make trips'),
                 'detail' => match (true) {
-                    $trips === 0 => __('No driver chosen for today'),
+                    $trips === 0 => __('No trip made for today'),
                     $unassigned > 0 => __(':unassigned order(s) have no driver', ['unassigned' => $unassigned]),
                     $notSent > 0 => __(':not_sent order(s) not sent to the driver', ['not_sent' => $notSent]),
                     default => __(':trips driver(s) ready', ['trips' => $trips]),

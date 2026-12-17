@@ -1,10 +1,12 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     CalendarCheck,
+    Flag,
     PartyPopper,
     RefreshCw,
+    Route,
     Truck,
-    Undo2,
+    Warehouse,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
@@ -14,36 +16,51 @@ import {
     Field,
     FormDialog,
     QuantityInput,
+    Segmented,
     TypeBadge,
-    TypePicker,
 } from '@/components/app';
-import { DeliveryCard, DeliveryDone } from '@/components/driver/delivery-card';
+import {
+    DeliveryCard,
+    DeliveryDone,
+    DeliveryLocked,
+} from '@/components/driver/delivery-card';
 import { PickupCard } from '@/components/driver/pickup-card';
 import { TaskHeader } from '@/components/driver/task-header';
 import type { TaskSummary } from '@/components/driver/task-header';
+import { VehicleStockDetails } from '@/components/driver/vehicle-stock';
+import type { VehicleStock } from '@/components/driver/vehicle-stock';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
+import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
+import { RouteRoad } from '@/components/route/route-road';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { formatDayLong } from '@/lib/format';
+import { addDays, formatDayLong, formatDayShort } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQtyLong } from '@/lib/poultry';
-import type { PoultryType } from '@/lib/poultry';
+import { formatQtyLong, POULTRY } from '@/lib/poultry';
+import { isOpenOrder, tripStops, truckPlace } from '@/lib/trip-route';
 import { cn } from '@/lib/utils';
 import { index as assignmentsIndex } from '@/routes/assignments';
 import { index as driverIndex } from '@/routes/driver';
 import type { Order, Pickup, Trip } from '@/types/app';
 
-type Props = {
-    date: string;
-    trip: Trip | null;
+/** One trip with what was sent to the driver for it. */
+type TripTasks = {
+    trip: Trip;
     pickups: Pickup[];
     deliveries: Order[];
-    summary: TaskSummary | null;
+    /** Before the delivery date: when the orders show, and how many there are. */
+    deliveries_later: { date: string; count: number } | null;
+    vehicle_stock: VehicleStock;
+    summary: TaskSummary;
 };
 
-const OPEN = ['needs_confirmation', 'pending', 'collected', 'in_transit'];
-const isOpen = (order: Order) => OPEN.includes(order.status);
+type Props = {
+    date: string;
+    /** The trips not ended: delivering today, or made today for a later day. */
+    trips: TripTasks[];
+    /** The list is empty because the trip was ended. */
+    trip_ended: boolean;
+};
 
 const FAIL_REASONS = [
     'Shop was closed',
@@ -52,28 +69,34 @@ const FAIL_REASONS = [
     'Not enough stock',
 ];
 
-export default function DriverTasks({
-    date,
-    trip,
-    pickups,
-    deliveries,
-    summary,
-}: Props) {
+export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
     const { can } = usePage().props.auth;
     const [collecting, setCollecting] = useState<Pickup | null>(null);
     const [delivering, setDelivering] = useState<Order | null>(null);
     const [failing, setFailing] = useState<Order | null>(null);
-    const [returning, setReturning] = useState(false);
+    const [tab, setTab] = useState<'route' | 'stock'>('route');
+    const [ending, setEnding] = useState(false);
+    const [tripId, setTripId] = useState<number | null>(null);
+    // The chosen trip, or the first one when it was ended meanwhile.
+    const current = trips.find((w) => w.trip.id === tripId) ?? trips[0];
 
-    if (trip === null || summary === null) {
+    if (!current) {
         return (
             <Shell>
                 <EmptyState
-                    icon={Truck}
-                    title={t('No vehicle given to you today')}
+                    icon={ended ? PartyPopper : Truck}
+                    title={
+                        ended
+                            ? t('Trip ended. Well done!')
+                            : t('No vehicle given to you today')
+                    }
                     description={
                         <span className="text-base">
-                            {t('Ask the office.')}
+                            {ended
+                                ? t(
+                                      'Your next trip shows here when the office sends it.',
+                                  )
+                                : t('Ask the office.')}
                             <span className="mt-1 block text-sm">
                                 {formatDayLong(date)}
                             </span>
@@ -108,87 +131,225 @@ export default function DriverTasks({
         );
     }
 
-    const todo = deliveries.filter(isOpen);
-    const finished = deliveries.filter((order) => !isOpen(order));
+    const {
+        trip,
+        pickups,
+        deliveries,
+        deliveries_later: later,
+        vehicle_stock: stock,
+        summary,
+    } = current;
+    const left = stock.types
+        .filter((row) => row.on_vehicle >= 0.01)
+        .map((row) => ({
+            poultry_type: row.poultry_type,
+            quantity: row.on_vehicle,
+        }));
+
+    // In route order: only the first one can be worked on, the rest wait their turn.
+    const todo = deliveries.filter(isOpenOrder);
+    const finished = deliveries.filter((order) => !isOpenOrder(order));
+    const road = tripStops(deliveries).map((stop, i) => ({
+        ...stop,
+        state: deliveries[i].locked
+            ? ('locked' as const)
+            : stop.state === 'todo'
+              ? ('next' as const)
+              : stop.state,
+    }));
     const total = summary.pickups_total + summary.deliveries_total;
+    // Before the delivery date only the vendors can be finished.
     const allDone =
-        total > 0 && summary.pickups_done + summary.deliveries_done === total;
+        !later &&
+        total > 0 &&
+        summary.pickups_done + summary.deliveries_done === total;
 
     return (
         <Shell>
-            <TaskHeader trip={trip} date={date} summary={summary} />
-
-            {allDone && (
-                <p className="flex items-center gap-3 rounded-2xl bg-status-good/12 px-4 py-4 text-lg font-bold text-status-good-text">
-                    <PartyPopper
-                        className="size-7 shrink-0"
-                        aria-hidden="true"
-                    />
-                    {t('All done for today. Well done!')}
-                </p>
+            {trips.length > 1 && (
+                <Segmented
+                    label={t('Which trip')}
+                    value={String(trip.id)}
+                    onChange={(id) => setTripId(Number(id))}
+                    options={trips.map((w) => ({
+                        value: String(w.trip.id),
+                        label: dayName(w.trip.date, date),
+                        count: w.pickups.length + w.deliveries.length,
+                    }))}
+                    className="h-14 [&>button]:flex-1 [&>button]:justify-center [&>button]:text-base"
+                />
             )}
 
-            <Step
-                number={1}
-                title={t('Collect from vendors')}
-                done={summary.pickups_done}
-                total={summary.pickups_total}
-            >
-                {pickups.length === 0 ? (
-                    <Nothing>{t('Nothing to collect yet.')}</Nothing>
-                ) : (
-                    pickups.map((pickup) => (
-                        <PickupCard
-                            key={pickup.id}
-                            pickup={pickup}
-                            onCollect={() => setCollecting(pickup)}
+            <TaskHeader trip={trip} date={trip.date} summary={summary} />
+
+            <Segmented
+                label={t('Show')}
+                value={tab}
+                onChange={setTab}
+                options={[
+                    { value: 'route', label: t('Route'), icon: Route },
+                    { value: 'stock', label: t('In the vehicle'), icon: Truck },
+                ]}
+                className="h-14 [&>button]:flex-1 [&>button]:justify-center [&>button]:text-lg"
+            />
+
+            {allDone && (
+                <section className="grid gap-3 rounded-2xl border-2 border-status-good/50 bg-status-good/10 p-4">
+                    <h2 className="flex items-center gap-3 text-lg font-bold text-status-good-text">
+                        <PartyPopper
+                            className="size-7 shrink-0"
+                            aria-hidden="true"
                         />
-                    ))
-                )}
-            </Step>
-
-            <Step
-                number={2}
-                title={t('Deliver to customers')}
-                done={summary.deliveries_done}
-                total={summary.deliveries_total}
-            >
-                {deliveries.length === 0 ? (
-                    <Nothing>{t('No deliveries yet.')}</Nothing>
-                ) : (
-                    <>
-                        {todo.map((order) => (
-                            <DeliveryCard
-                                key={order.id}
-                                order={order}
-                                onDeliver={() => setDelivering(order)}
-                                onFail={() => setFailing(order)}
-                            />
-                        ))}
-                        {finished.map((order) => (
-                            <DeliveryDone key={order.id} order={order} />
-                        ))}
-                    </>
-                )}
-            </Step>
-
-            <Step number={3} title={t('Bring back unsold stock')}>
-                <div className="grid gap-3 rounded-2xl border bg-card p-4">
-                    <p className="text-base text-muted-foreground">
-                        {t(
-                            'Anything left in the vehicle? Give it back to the warehouse.',
-                        )}
+                        {t('Everything is collected and delivered.')}
+                    </h2>
+                    <p className="text-base">
+                        {left.length > 0
+                            ? t(
+                                  'There is still :stock in the vehicle. Unload it in the warehouse, then end the trip.',
+                                  {
+                                      stock: left
+                                          .map(
+                                              (row) =>
+                                                  `${formatQtyLong(row.poultry_type, row.quantity)} ${POULTRY[row.poultry_type].label}`,
+                                          )
+                                          .join(', '),
+                                  },
+                              )
+                            : t(
+                                  'The vehicle is empty. End the trip to clear it from your screen.',
+                              )}
                     </p>
                     <Button
-                        variant="outline"
-                        onClick={() => setReturning(true)}
+                        onClick={() => setEnding(true)}
                         className="h-14 w-full rounded-xl text-lg font-bold"
                     >
-                        <Undo2 className="size-6" />
-                        {t('Bring back stock')}
+                        {left.length > 0 ? (
+                            <Warehouse className="size-6" />
+                        ) : (
+                            <Flag className="size-6" />
+                        )}
+                        {left.length > 0
+                            ? t('Unload in the warehouse')
+                            : t('End trip')}
                     </Button>
-                </div>
-            </Step>
+                </section>
+            )}
+
+            {tab === 'stock' && <VehicleStockDetails stock={stock} />}
+
+            {tab === 'route' && (
+                <>
+                    <Step
+                        number={1}
+                        title={t('Collect from vendors')}
+                        done={summary.pickups_done}
+                        total={summary.pickups_total}
+                    >
+                        {pickups.length === 0 ? (
+                            <Nothing>{t('Nothing to collect yet.')}</Nothing>
+                        ) : (
+                            pickups.map((pickup) => (
+                                <PickupCard
+                                    key={pickup.id}
+                                    pickup={pickup}
+                                    onCollect={() => setCollecting(pickup)}
+                                />
+                            ))
+                        )}
+                    </Step>
+
+                    <Step
+                        number={2}
+                        title={t('Deliver to customers')}
+                        done={summary.deliveries_done}
+                        total={summary.deliveries_total}
+                    >
+                        {later ? (
+                            <Nothing>
+                                {later.count > 0
+                                    ? t(
+                                          ':count order(s) will show here on :date.',
+                                          {
+                                              count: later.count,
+                                              date: formatDayLong(later.date),
+                                          },
+                                      )
+                                    : t(
+                                          'The orders show here on the delivery date, :date.',
+                                          { date: formatDayLong(later.date) },
+                                      )}
+                            </Nothing>
+                        ) : deliveries.length === 0 ? (
+                            <Nothing>{t('No deliveries yet.')}</Nothing>
+                        ) : (
+                            <>
+                                <div className="route-ground rounded-2xl border pt-1">
+                                    <RouteRoad
+                                        compact
+                                        stops={road}
+                                        truckAt={truckPlace(deliveries)}
+                                        moving={
+                                            todo[0]?.status === 'in_transit'
+                                        }
+                                        label={t(':done of :count stops done', {
+                                            done: finished.length,
+                                            count: deliveries.length,
+                                        })}
+                                    />
+                                </div>
+                                {todo.map((order) =>
+                                    order.locked ? (
+                                        <DeliveryLocked
+                                            key={order.id}
+                                            order={order}
+                                        />
+                                    ) : (
+                                        <DeliveryCard
+                                            key={order.id}
+                                            order={order}
+                                            onDeliver={() =>
+                                                setDelivering(order)
+                                            }
+                                            onFail={() => setFailing(order)}
+                                        />
+                                    ),
+                                )}
+                                {finished.map((order) => (
+                                    <DeliveryDone
+                                        key={order.id}
+                                        order={order}
+                                    />
+                                ))}
+                            </>
+                        )}
+                    </Step>
+
+                    {!allDone && total > 0 && (
+                        <p className="text-center text-base text-muted-foreground">
+                            {t(
+                                'When every pickup and delivery is finished, you can unload the vehicle and end the trip here.',
+                            )}
+                        </p>
+                    )}
+                </>
+            )}
+
+            <EndTripDialog
+                trip={
+                    ending
+                        ? {
+                              label: `${trip.vehicle.plate_number} · ${formatDayLong(trip.date)}`,
+                              openOrders: todo.length,
+                              openPickups:
+                                  summary.pickups_total - summary.pickups_done,
+                              left,
+                          }
+                        : null
+                }
+                unloadAction={DriverController.unload.form(trip.id)}
+                endAction={DriverController.endTrip.form(trip.id)}
+                onClose={() => setEnding(false)}
+            />
 
             {/* Collected from a vendor */}
             <FormDialog
@@ -258,20 +419,17 @@ export default function DriverTasks({
             >
                 {(errors) => <FailFields error={errors.reason} />}
             </FormDialog>
-
-            {/* Unsold stock back to the warehouse */}
-            <FormDialog
-                open={returning}
-                onOpenChange={setReturning}
-                title={t('Bring back stock')}
-                description={t('What is left in the vehicle?')}
-                action={DriverController.storeReturn.form()}
-                submitLabel={t('Save')}
-            >
-                {(errors) => <ReturnFields errors={errors} />}
-            </FormDialog>
         </Shell>
     );
+}
+
+/** "Today", "Tomorrow", or the date of any other day. */
+function dayName(day: string, today: string): string {
+    return day === today
+        ? t('Today')
+        : day === addDays(today, 1)
+          ? t('Tomorrow')
+          : formatDayShort(day);
 }
 
 /** Phone-sized single column. */
@@ -302,7 +460,7 @@ function Step({
     const complete = total !== undefined && total > 0 && done === total;
 
     return (
-        <section className="grid gap-3">
+        <section className="grid grid-cols-1 gap-3">
             <h2 className="flex items-center gap-3 text-xl font-bold">
                 <span
                     className={cn(
@@ -371,42 +529,6 @@ function FailFields({ error }: { error?: string }) {
                 className="text-base"
             />
         </Field>
-    );
-}
-
-function ReturnFields({ errors }: { errors: Record<string, string> }) {
-    const [type, setType] = useState<PoultryType>('broiler');
-
-    return (
-        <>
-            <Field label={t('What is it?')} error={errors.poultry_type}>
-                <TypePicker
-                    name="poultry_type"
-                    value={type}
-                    onChange={setType}
-                />
-            </Field>
-            <Field
-                label={t('How much?')}
-                htmlFor="return-quantity"
-                error={errors.quantity ?? errors.unit}
-            >
-                <QuantityInput id="return-quantity" type={type} />
-            </Field>
-            <Field
-                label={t('Note')}
-                htmlFor="return-note"
-                error={errors.note}
-                optional
-            >
-                <Input
-                    id="return-note"
-                    name="note"
-                    maxLength={500}
-                    className="h-12 text-base"
-                />
-            </Field>
-        </>
     );
 }
 

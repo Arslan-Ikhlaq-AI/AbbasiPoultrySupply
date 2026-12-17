@@ -99,7 +99,7 @@ class DailyRateController extends Controller
             'summary' => [
                 'lowest' => $values->min(),
                 'highest' => $values->max(),
-                'average' => $values->isEmpty() ? null : round($values->avg(), 2),
+                'average' => $values->isEmpty() ? null : round($values->avg(), 4),
                 'reported' => $rates->count(),
                 'selected' => $rates->where('is_selected', true)->count(),
                 'active_vendors' => $activeVendors->count(),

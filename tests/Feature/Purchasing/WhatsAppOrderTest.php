@@ -104,7 +104,10 @@ class WhatsAppOrderTest extends TestCase
             'several lines' => ["Assalam o Alaikum\nORDER\nBroiler 200 kg\nBreeder 50\nLayer 30\nShukriya", ['broiler' => 200.0, 'breeder' => 50.0, 'layer' => 30.0]],
             'one line with and' => ['Order broiler 100 kg and breeder 40 kg', ['broiler' => 100.0, 'breeder' => 40.0]],
             'tomorrow' => ['kal ke liye broiler 3 maund', ['broiler' => 120.0], true],
-            'urdu' => ['آرڈر برائلر ۲۰۰', ['broiler' => 200.0]],
+            'broiler without a unit is maund' => ['ORDER BROILER 5', ['broiler' => 200.0]],
+            'less than one maund' => ['ORDER BROILER 0.25 MAUND', ['broiler' => 10.0]],
+            'urdu' => ['آرڈر برائلر ۵ من', ['broiler' => 200.0]],
+            'urdu without a unit' => ['آرڈر برائلر ۵', ['broiler' => 200.0]],
         ];
     }
 
@@ -154,10 +157,10 @@ class WhatsAppOrderTest extends TestCase
         $this->send('923001234567', "BROILER 20800 MAUND QTY 1500\nLAYER 350");
 
         $broiler = DailyRate::where('poultry_type', PoultryType::Broiler)->sole();
-        $this->assertSame('520.00', $broiler->rate);
+        $this->assertSame('520.0000', $broiler->rate);
         $this->assertSame(1500, $broiler->quantity);
         $this->assertSame($vendor->id, $broiler->vendor_id);
-        $this->assertSame('350.00', DailyRate::where('poultry_type', PoultryType::Layer)->sole()->rate);
+        $this->assertSame('350.0000', DailyRate::where('poultry_type', PoultryType::Layer)->sole()->rate);
         $this->assertSame('rate', WhatsAppMessage::sole()->kind);
     }
 
@@ -182,7 +185,7 @@ class WhatsAppOrderTest extends TestCase
 
         Bus::assertDispatchedAfterResponse(
             SendWhatsAppReply::class,
-            fn (SendWhatsAppReply $job) => str_contains($job->body, 'order received') && str_contains($job->body, 'Broiler: 200 kg'),
+            fn (SendWhatsAppReply $job) => str_contains($job->body, 'order received') && str_contains($job->body, 'Broiler: 5 maund (200 kg)'),
         );
     }
 

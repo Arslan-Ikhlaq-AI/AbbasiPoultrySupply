@@ -34,13 +34,14 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { tripLabel } from '@/lib/trips';
 import {
     farmText,
     formatQty,
     formatQtyLong,
+    formatTradeRate,
     POULTRY,
     POULTRY_TYPES,
     rateSuffix,
@@ -395,7 +396,10 @@ export function PlanAddDialog({
                                             <TypeBadge
                                                 type={picked.poultry_type}
                                             />
-                                            {formatRate(picked.rate)}
+                                            {formatTradeRate(
+                                                picked.poultry_type,
+                                                picked.rate,
+                                            )}
                                             <span className="-ms-1.5 text-xs font-medium text-muted-foreground">
                                                 {rateSuffix(
                                                     picked.poultry_type,
@@ -559,7 +563,7 @@ export function PlanAddDialog({
                                         trips.length === 0 ? (
                                             <RichText
                                                 text={t(
-                                                    "No driver is set for this day yet. You can choose one later, or [choose the day's drivers].",
+                                                    'There is no trip for this day yet. You can give it to a driver later, or [make a trip].',
                                                 )}
                                                 link={(label) => (
                                                     <Link
@@ -612,7 +616,7 @@ export function PlanAddDialog({
                                                     key={trip.id}
                                                     value={String(trip.id)}
                                                 >
-                                                    {tripLabel(trip)}
+                                                    {tripLabel(trip, date)}
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
@@ -644,7 +648,7 @@ export function PlanAddDialog({
                                     </p>
                                     <p className="truncate text-xs text-muted-foreground tabular-nums">
                                         {quantity && rate
-                                            ? `${formatQty(type, quantity)} × ${formatRate(rate)}${rateSuffix(type)}`
+                                            ? `${formatQty(type, quantity)} × ${formatTradeRate(type, rate)}${rateSuffix(type)}`
                                             : t(
                                                   'Enter the quantity and rate to see the cost.',
                                               )}
@@ -788,7 +792,7 @@ function RateOption({
             </span>
             <span className="shrink-0 text-end">
                 <span className="block text-base font-bold tabular-nums">
-                    {formatRate(r.rate)}
+                    {formatTradeRate(r.poultry_type, r.rate)}
                     <span className="text-xs font-medium text-muted-foreground">
                         {rateSuffix(r.poultry_type)}
                     </span>

@@ -1,6 +1,6 @@
 /*
 | What the Laravel API sends (see ../docs/API.md and app/Http/Resources).
-| Quantities are always kg (broiler, breeder) or pieces (layer); rates are per kg or per piece.
+| As the API sends them, quantities are always kg (broiler, breeder) or pieces (layer); rates are per kg or per piece.
 | Keep PoultryType in step with app/Enums/PoultryType.php.
 */
 
@@ -21,6 +21,10 @@ export type AppRole = 'driver' | 'accountant';
 
 export type Trip = {
     id: number;
+    /** The delivery date: "2026-12-02" */
+    date: string;
+    /** The day it was made; its vendors can be collected from then on. */
+    created_date?: string;
     driver: { name: string };
     vehicle: { name: string; plate_number: string };
 };
@@ -32,6 +36,8 @@ export type Pickup = {
     status: 'pending' | 'collected' | 'cancelled';
     collected_quantity: number | null;
     note: string | null;
+    /** Where to collect, when the vendor sent us to a farm. */
+    farm?: { name: string | null; address: string | null } | null;
     vendor: { name: string; phone: string; location: string | null };
 };
 
@@ -58,6 +64,10 @@ export type Order = {
     number: string;
     status: OrderStatus;
     status_label: string;
+    /** Place on the trip's route: 1 = delivered first. */
+    stop_number: number | null;
+    /** An earlier stop has to be finished first; the server refuses it until then. */
+    locked?: boolean;
     note: string | null;
     failure_reason: string | null;
     estimated_amount: number;
@@ -72,11 +82,53 @@ export type Order = {
     items: OrderItem[];
 };
 
-export type Tasks = {
-    date: string;
-    trip: Trip | null;
+/** One type on the vehicle, in kg / pieces: what came on, what went off, what is left. */
+export type TypeStock = {
+    poultry_type: PoultryType;
+    collected: number;
+    loaded: number;
+    taken_over: number;
+    delivered: number;
+    returned: number;
+    lost: number;
+    handed_over: number;
+    /** Negative = more was delivered than was collected or loaded. */
+    on_vehicle: number;
+    to_collect: number;
+    to_deliver: number;
+};
+
+/** Something that changed what is on the vehicle, with what was left after it. */
+export type StockStep = {
+    id: string;
+    kind:
+        | 'collected'
+        | 'loaded'
+        | 'taken_over'
+        | 'delivered'
+        | 'returned'
+        | 'loss'
+        | 'handed_over';
+    /** The customer, the vendor, or a note. */
+    name: string | null;
+    at: string | null;
+    /** Plus = came onto the vehicle, minus = went off it. */
+    changes: { poultry_type: PoultryType; quantity: number }[];
+    left: { poultry_type: PoultryType; quantity: number }[];
+};
+
+export type VehicleStock = { types: TypeStock[]; steps: StockStep[] };
+
+/** One trip with what the office sent the driver for it. */
+export type TripWork = {
+    trip: Trip;
     pickups: Pickup[];
+    /** Only on the delivery date. */
     deliveries: Order[];
+    /** Before the delivery date: when the orders show, and how many there are. */
+    deliveries_later?: { date: string; count: number } | null;
+    /** Missing from a server that is older than the app. */
+    vehicle_stock?: VehicleStock | null;
     summary: {
         pickups_total: number;
         pickups_done: number;
@@ -84,7 +136,22 @@ export type Tasks = {
         deliveries_done: number;
         /** Everything received for these orders, whatever the method. */
         cash_collected: number;
-    } | null;
+    };
+};
+
+/** The first trip's work is also beside the list, where older servers have it. */
+export type Tasks = Omit<TripWork, 'trip' | 'summary'> & {
+    date: string;
+    trip: Trip | null;
+    summary: TripWork['summary'] | null;
+    /**
+     * Every trip that is not ended, the earliest first: the ones delivering
+     * today, and the ones made today with vendors to collect. Missing from a server older than the app, which
+     * cannot end trips either.
+     */
+    trips?: TripWork[];
+    /** There is no trip because the driver ended it. */
+    trip_ended?: boolean;
 };
 
 export type PaymentMethod = 'cash' | 'bank' | 'online' | 'cheque';

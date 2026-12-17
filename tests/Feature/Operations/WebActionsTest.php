@@ -54,7 +54,7 @@ class WebActionsTest extends TestCase
         $this->post(route('rates.store'), ['vendor_id' => $vendor->id, 'rate_date' => $today, 'poultry_type' => 'breeder', 'rate' => 410])
             ->assertRedirect(route('rates.index', ['date' => $today, 'type' => 'breeder']));
 
-        $this->assertSame('520.00', DailyRate::where('poultry_type', PoultryType::Broiler)->sole()->rate);
+        $this->assertSame('520.0000', DailyRate::where('poultry_type', PoultryType::Broiler)->sole()->rate);
         $this->assertSame(2, DailyRate::count());
 
         $rate = DailyRate::where('poultry_type', PoultryType::Breeder)->sole();
@@ -80,7 +80,7 @@ class WebActionsTest extends TestCase
 
         $item = PurchasePlanItem::sole();
         $this->assertSame('400.00', $item->quantity);
-        $this->assertSame('520.00', $item->rate);
+        $this->assertSame('520.0000', $item->rate);
 
         $this->put(route('purchase-plan.items.update', $item), ['poultry_type' => 'broiler', 'quantity' => 450, 'rate' => 518])->assertRedirect();
         $this->assertSame('450.00', $item->fresh()->quantity);
@@ -220,7 +220,7 @@ class WebActionsTest extends TestCase
         $order = Order::sole();
         $this->assertSame($this->user->id, $order->created_by);
         $this->assertSame(['200.00', '40.00'], $order->items->pluck('quantity')->all());
-        $this->assertSame(['560.00', '450.00'], $order->items->pluck('rate')->all());
+        $this->assertSame(['560.0000', '450.0000'], $order->items->pluck('rate')->all());
 
         $this->post(route('orders.assign'), ['order_ids' => [$order->id], 'trip_id' => $trip->id])->assertRedirect();
         $this->post(route('orders.send'), ['order_ids' => [$order->id]])->assertRedirect();
@@ -532,7 +532,14 @@ class WebActionsTest extends TestCase
         $this->assertSame(OrderStatus::Delivered, $order->fresh()->status);
         $this->assertSame('paid', $order->fresh()->paymentStatus());
 
+        // Only what is on the vehicle can be brought back.
+        $stock = app(StockService::class);
+        $this->post(route('driver.returns.store'), ['poultry_type' => 'layer', 'quantity' => 3]);
+        $this->assertSame(0.0, $stock->warehouseBalance(PoultryType::Layer));
+        $stock->adjustTo(PoultryType::Layer, 30, 'Counted');
+        $stock->load(PoultryType::Layer, 30, $trip);
         $this->post(route('driver.returns.store'), ['poultry_type' => 'layer', 'quantity' => 3])->assertRedirect(route('driver.index'));
+        $this->assertSame(7.0, $stock->tripBalance($trip, PoultryType::Layer));
         $this->post(route('driver.fail', $other), ['reason' => 'x'])->assertForbidden();
     }
 }

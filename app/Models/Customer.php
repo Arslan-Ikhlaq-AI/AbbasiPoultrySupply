@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $contact_person
  * @property string|null $address
  * @property string|null $area
+ * @property int|null $route_position
  * @property string|null $notes
  * @property string $opening_balance
  * @property string|null $credit_limit
@@ -51,7 +52,7 @@ class Customer extends Model
 
     protected $attributes = [
         'broiler_discount' => 0,
-        'broiler_discount_unit' => 'kg',
+        'broiler_discount_unit' => 'maund',
         'breeder_discount' => 0,
         'breeder_discount_unit' => 'kg',
         'layer_discount' => 0,
@@ -60,6 +61,8 @@ class Customer extends Model
     protected function casts(): array
     {
         return [
+            // Place on the usual delivery route; only CustomerRouteService writes it.
+            'route_position' => 'integer',
             'opening_balance' => 'decimal:2',
             'credit_limit' => 'decimal:2',
             'broiler_discount' => 'decimal:2',
@@ -147,7 +150,7 @@ class Customer extends Model
 
         foreach (PoultryType::cases() as $type) {
             $amount = (float) $this->getAttribute($type->value.'_discount');
-            $unit = $type === PoultryType::Layer ? 'piece' : ($this->getAttribute($type->value.'_discount_unit') ?: 'kg');
+            $unit = $type === PoultryType::Layer ? 'piece' : ($this->getAttribute($type->value.'_discount_unit') ?: $type->tradeUnit()->value);
 
             $discounts[$type->value] = [
                 'amount' => $amount,

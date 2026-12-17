@@ -9,12 +9,15 @@ use App\Http\Resources\CustomerResource;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PaymentResource;
 use App\Models\Customer;
+use App\Services\CustomerRouteService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 class CustomerController extends Controller
 {
+    public function __construct(private readonly CustomerRouteService $route) {}
+
     /** GET /customers?search=&owing=1 */
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -37,7 +40,10 @@ class CustomerController extends Controller
 
     public function store(CustomerRequest $request): JsonResponse
     {
-        return (new CustomerResource(Customer::create($request->validated())))->response()->setStatusCode(201);
+        $customer = Customer::create($request->validated());
+        $this->route->follow($customer, $request->validated());
+
+        return (new CustomerResource($customer))->response()->setStatusCode(201);
     }
 
     public function show(Customer $customer): CustomerResource
@@ -48,6 +54,7 @@ class CustomerController extends Controller
     public function update(CustomerRequest $request, Customer $customer): CustomerResource
     {
         $customer->update([...$request->validated(), 'needs_review' => false]);
+        $this->route->follow($customer, $request->validated());
 
         return new CustomerResource($customer);
     }
@@ -58,6 +65,7 @@ class CustomerController extends Controller
             throw new BusinessRuleException('This customer has orders or payments, so it cannot be deleted. Mark it inactive instead.');
         }
 
+        $this->route->place($customer, null);
         $customer->delete();
 
         return response()->json(null, 204);

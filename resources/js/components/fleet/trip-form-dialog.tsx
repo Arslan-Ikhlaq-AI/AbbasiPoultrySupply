@@ -1,125 +1,140 @@
-import { Link } from "@inertiajs/react";
-import { AlertTriangle, ArrowRightLeft } from "lucide-react";
-import { useEffect, useState } from "react";
-import AssignmentController from "@/actions/App/Http/Controllers/AssignmentController";
-import { Field, FormDialog } from "@/components/app";
-import { Input } from "@/components/ui/input";
+import { Link } from '@inertiajs/react';
+import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
+import { useState } from 'react';
+import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
+import { Field, FormDialog } from '@/components/app';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from "@/components/ui/select";
-import { formatDayLong } from "@/lib/format";
-import { t } from "@/lib/i18n";
-import { index as driversIndex } from "@/routes/drivers";
-import type { Driver, Trip, Vehicle } from "@/types/app";
+} from '@/components/ui/select';
+import { formatDayLong } from '@/lib/format';
+import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import { index as driversIndex } from '@/routes/drivers';
+import type { FleetDriver, FleetVehicle, Trip } from '@/types/app';
 
-type Choice = { id: number; label: string; busy: boolean; note?: string };
+type Props = {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    /** null = make a new trip (or add drivers, see vehicleFor) */
+    trip: Trip | null;
+    /** The delivery date to start with. */
+    date: string;
+    today: string;
+    drivers: FleetDriver[];
+    vehicles: FleetVehicle[];
+    /** The trips already made, to see who is busy. */
+    trips: Trip[];
+    /** Adding drivers to an existing trip: its vehicle and dates are fixed. */
+    vehicleFor?: { vehicle: Trip['vehicle']; number: number } | null;
+    /** Changing a trip that has work or stock: it stays on its delivery date. */
+    dateLocked?: boolean;
+};
 
 /**
- * Pair a driver with a vehicle for one day (or change the pair).
- * A driver has one vehicle per day, so drivers already out cannot be picked
- * again. A vehicle can be shared: a driver given a vehicle that is already out
- * takes it over after the driver(s) who have it (the next shift).
+ * Make a trip: the day it is made, the day it delivers, the vehicle and its
+ * driver(s). Or change one driver, the vehicle or the dates of a trip.
+ *
+ * A driver is on one trip per delivery day. Several drivers take the vehicle
+ * one after the other, in the order they were tapped.
  */
-export function TripFormDialog({
+export function TripFormDialog(props: Props) {
+    const { open, trip, vehicleFor, date } = props;
+
+    // Start fresh every time it opens.
+    return (
+        <TripForm
+            key={`${open}-${trip?.id ?? 'new'}-${vehicleFor?.vehicle.id ?? 0}-${date}`}
+            {...props}
+        />
+    );
+}
+
+function TripForm({
     open,
     onOpenChange,
     trip,
     date,
+    today,
     drivers,
     vehicles,
     trips,
     vehicleFor = null,
-}: {
-    open: boolean;
-    onOpenChange: (open: boolean) => void;
-    /** null = add a new driver for the day */
-    trip: Trip | null;
-    date: string;
-    drivers: Driver[];
-    vehicles: Vehicle[];
-    /** Every pair already made for this day. */
-    trips: Trip[];
-    /** Adding a driver to an existing trip: its vehicle is fixed. */
-    vehicleFor?: { vehicle: Trip["vehicle"]; number: number } | null;
-}) {
-    const others = trips.filter((t) => t.id !== trip?.id);
-    const busyDrivers = others.map((t) => t.driver.id);
-    // Who already has each vehicle on this day, in turn order.
-    const holders = (vehicleId: number) =>
+    dateLocked = false,
+}: Props) {
+    const [delivery, setDelivery] = useState(trip?.date ?? date);
+    const [created, setCreated] = useState(
+        trip?.created_date ?? (today < date ? today : date),
+    );
+
+    const others = trips.filter(
+        (row) => row.id !== trip?.id && row.date === delivery,
+    );
+    const isBusy = (id: number) => others.some((row) => row.driver.id === id);
+    /** Who already has a vehicle that day, in turn order. */
+    const holders = (id: number) =>
         others
-            .filter((o) => o.vehicle.id === vehicleId)
+            .filter((row) => row.vehicle.id === id)
             .sort((a, b) => a.shift - b.shift)
-            .map((o) => o.driver.name);
+            .map((row) => row.driver.name);
 
     // Keep the current pair in the lists even if it was switched off since.
-    const driverChoices: Choice[] = [
-        ...(trip && !drivers.some((d) => d.id === trip.driver.id)
-            ? [{ id: trip.driver.id, label: trip.driver.name, busy: false }]
-            : []),
-        ...drivers.map((d) => ({
-            id: d.id,
-            label: d.name,
-            busy: busyDrivers.includes(d.id),
-        })),
-    ];
-    const vehicleChoices: Choice[] = [
-        ...(trip && !vehicles.some((v) => v.id === trip.vehicle.id)
-            ? [
-                  {
-                      id: trip.vehicle.id,
-                      label: `${trip.vehicle.plate_number} · ${trip.vehicle.name}`,
-                      busy: false,
-                  },
-              ]
-            : []),
-        ...vehicles.map((v) => {
-            const names = holders(v.id);
+    const driverChoices =
+        trip && !drivers.some((d) => d.id === trip.driver.id)
+            ? [trip.driver, ...drivers]
+            : drivers;
+    const vehicleChoices: FleetVehicle[] =
+        trip && !vehicles.some((v) => v.id === trip.vehicle.id)
+            ? [trip.vehicle, ...vehicles]
+            : vehicles;
+    const freeDrivers = driverChoices.filter((d) => !isBusy(d.id));
+    const freeVehicles = vehicles.filter((v) => holders(v.id).length === 0);
 
-            return {
-                id: v.id,
-                label: `${v.plate_number} · ${v.name}`,
-                busy: false,
-                note:
-                    names.length > 0
-                        ? t("with :names", { names: names.join(", ") })
-                        : undefined,
-            };
-        }),
-    ];
-
-    const freeDrivers = driverChoices.filter((c) => !c.busy);
-    const freeVehicles = vehicleChoices.filter(
-        (c) => holders(c.id).length === 0,
+    const [picked, setPicked] = useState<number[]>(
+        trip
+            ? [trip.driver.id]
+            : freeDrivers.length === 1
+              ? [freeDrivers[0].id]
+              : [],
     );
-    const blocked =
-        freeDrivers.length === 0
-            ? t("Every driver already has a vehicle on this day.")
-            : null;
-
-    const defaultDriver =
-        trip?.driver.id ??
-        (freeDrivers.length === 1 ? freeDrivers[0].id : undefined);
-    const defaultVehicle =
+    const [vehicleId, setVehicleId] = useState<number | null>(
         trip?.vehicle.id ??
-        vehicleFor?.vehicle.id ??
-        (freeVehicles.length === 1 ? freeVehicles[0].id : undefined);
+            vehicleFor?.vehicle.id ??
+            (freeVehicles.length === 1 ? freeVehicles[0].id : null),
+    );
 
-    // Picking a vehicle someone already has: say this driver takes it over after them.
-    const [vehicleId, setVehicleId] = useState(defaultVehicle);
-    useEffect(() => {
-        if (open) {
-            setVehicleId(defaultVehicle);
+    const chosen = picked.filter((id) => !isBusy(id));
+    const sharedWith = vehicleId === null ? [] : holders(vehicleId);
+    const joins =
+        sharedWith.length > 0 && !vehicleFor && trip?.vehicle.id !== vehicleId;
+    const wrongDates = created > delivery;
+
+    const pick = (id: number) => {
+        if (trip) {
+            setPicked([id]);
+
+            return;
         }
-        // Reset each time the dialog opens; defaultVehicle is derived from props.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, trip?.id, vehicleFor?.vehicle.id]);
-    const sharedWith = vehicleId === undefined ? [] : holders(vehicleId);
-    const sharingNow =
-        sharedWith.length > 0 && !(trip && trip.vehicle.id === vehicleId);
+
+        setPicked((ids) =>
+            ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id],
+        );
+
+        // Suggest the vehicle the first driver used last, when nobody has it yet.
+        const last = drivers.find((d) => d.id === id)?.last_vehicle_id;
+
+        if (
+            vehicleId === null &&
+            last &&
+            freeVehicles.some((v) => v.id === last)
+        ) {
+            setVehicleId(last);
+        }
+    };
 
     return (
         <FormDialog
@@ -127,64 +142,174 @@ export function TripFormDialog({
             onOpenChange={onOpenChange}
             title={
                 trip
-                    ? t("Change driver or vehicle")
+                    ? t('Change trip')
                     : vehicleFor
-                      ? t("Add driver to Trip :number", {
+                      ? t('Add driver to Trip :number', {
                             number: vehicleFor.number,
                         })
-                      : t("New trip")
+                      : t('New trip')
             }
-            description={formatDayLong(date)}
+            description={
+                trip || vehicleFor
+                    ? formatDayLong(trip?.date ?? date)
+                    : t(
+                          'Vendors can be collected from the created date on. Customers get their orders on the delivery date.',
+                      )
+            }
             action={
                 trip
                     ? AssignmentController.update.form(trip.id)
                     : AssignmentController.store.form()
             }
             submitLabel={
-                trip
-                    ? t("Save")
-                    : vehicleFor
-                      ? t("Add driver")
-                      : t("Start trip")
+                trip ? t('Save') : vehicleFor ? t('Add driver') : t('Make trip')
             }
-            canSubmit={blocked === null}
-            formKey={trip?.id ?? `new-${vehicleFor?.vehicle.id ?? 0}`}
+            canSubmit={chosen.length > 0 && vehicleId !== null && !wrongDates}
         >
             {(errors) => (
                 <>
-                    {!trip && (
+                    {vehicleFor ? (
                         <input type="hidden" name="trip_date" value={date} />
+                    ) : (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <Field
+                                label={t('Created date')}
+                                htmlFor="trip-created"
+                                error={
+                                    errors.created_date ??
+                                    (wrongDates
+                                        ? t(
+                                              'The created date cannot be after the delivery date.',
+                                          )
+                                        : undefined)
+                                }
+                            >
+                                <Input
+                                    id="trip-created"
+                                    type="date"
+                                    name="created_date"
+                                    required
+                                    max={delivery || undefined}
+                                    value={created}
+                                    onChange={(e) => setCreated(e.target.value)}
+                                    className="h-12"
+                                />
+                            </Field>
+                            <Field
+                                label={t('Delivery date')}
+                                htmlFor="trip-delivery"
+                                error={errors.trip_date}
+                                hint={
+                                    dateLocked
+                                        ? t(
+                                              'This trip already has work on it, so it stays on this date.',
+                                          )
+                                        : undefined
+                                }
+                            >
+                                <Input
+                                    id="trip-delivery"
+                                    type="date"
+                                    name="trip_date"
+                                    required
+                                    readOnly={dateLocked}
+                                    value={delivery}
+                                    onChange={(e) =>
+                                        setDelivery(e.target.value)
+                                    }
+                                    className={cn(
+                                        'h-12',
+                                        dateLocked && 'bg-muted',
+                                    )}
+                                />
+                            </Field>
+                        </div>
                     )}
 
-                    {blocked && (
+                    {freeDrivers.length === 0 && (
                         <div className="flex items-start gap-3 rounded-xl bg-status-warning/15 p-3 text-sm">
                             <AlertTriangle
                                 className="mt-0.5 size-5 shrink-0 text-status-warning-text"
                                 aria-hidden="true"
                             />
                             <p>
-                                <span className="font-semibold">{blocked}</span>{" "}
+                                <span className="font-semibold">
+                                    {t(
+                                        'Every driver already has a trip on this day.',
+                                    )}
+                                </span>{' '}
                                 <Link
                                     href={driversIndex()}
                                     className="font-semibold underline underline-offset-2"
                                 >
-                                    {t("Add more in Configuration")}
+                                    {t('Add more in Configuration')}
                                 </Link>
                             </p>
                         </div>
                     )}
 
                     <Field
-                        label={t("Driver")}
-                        error={errors.driver_id ?? errors.trip_date}
+                        label={trip ? t('Driver') : t('Driver(s)')}
+                        error={
+                            errors.driver_id ??
+                            errors.driver_ids ??
+                            errors['driver_ids.0']
+                        }
+                        hint={
+                            trip
+                                ? undefined
+                                : t(
+                                      'Tap one or more. They take the vehicle in this order, and each sees only their own work.',
+                                  )
+                        }
                     >
-                        <ChoiceSelect
-                            name="driver_id"
-                            placeholder={t("Choose a driver")}
-                            choices={driverChoices}
-                            defaultValue={defaultDriver}
-                            busyLabel={t("already has a vehicle")}
-                        />
+                        {chosen.map((id, i) => (
+                            <input
+                                key={id}
+                                type="hidden"
+                                name={trip ? 'driver_id' : `driver_ids[${i}]`}
+                                value={id}
+                            />
+                        ))}
+                        <div className="flex max-h-48 flex-wrap gap-2 overflow-y-auto p-0.5">
+                            {driverChoices.map((d) => {
+                                const busy = isBusy(d.id);
+                                const place = chosen.indexOf(d.id);
+
+                                return (
+                                    <button
+                                        key={d.id}
+                                        type="button"
+                                        aria-pressed={place >= 0}
+                                        disabled={busy}
+                                        title={
+                                            busy
+                                                ? t('already has a trip')
+                                                : undefined
+                                        }
+                                        onClick={() => pick(d.id)}
+                                        className={cn(
+                                            'flex min-h-11 items-center gap-2 rounded-xl border-2 px-3.5 text-base font-semibold transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-45',
+                                            place >= 0
+                                                ? 'border-primary bg-primary/[0.07] text-primary'
+                                                : 'border-border enabled:hover:bg-muted/60',
+                                        )}
+                                    >
+                                        {place >= 0 && !trip && (
+                                            <span className="flex size-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground tabular-nums">
+                                                {place + 1}
+                                            </span>
+                                        )}
+                                        {d.name}
+                                        {busy && (
+                                            <span className="text-xs font-medium">
+                                                ({t('already has a trip')})
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
                     </Field>
 
                     {vehicleFor ? (
@@ -194,19 +319,43 @@ export function TripFormDialog({
                             value={vehicleFor.vehicle.id}
                         />
                     ) : (
-                        <Field label={t("Vehicle")} error={errors.vehicle_id}>
-                            <ChoiceSelect
+                        <Field label={t('Vehicle')} error={errors.vehicle_id}>
+                            <Select
                                 name="vehicle_id"
-                                placeholder={t("Choose a vehicle")}
-                                choices={vehicleChoices}
-                                defaultValue={defaultVehicle}
-                                busyLabel={t("already out")}
-                                onChange={(id) => setVehicleId(id)}
-                            />
+                                value={
+                                    vehicleId === null ? '' : String(vehicleId)
+                                }
+                                onValueChange={(v) => setVehicleId(Number(v))}
+                            >
+                                <SelectTrigger
+                                    className="h-12 w-full text-base"
+                                    aria-label={t('Vehicle')}
+                                >
+                                    <SelectValue
+                                        placeholder={t('Choose a vehicle')}
+                                    />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {vehicleChoices.map((v) => (
+                                        <SelectItem
+                                            key={v.id}
+                                            value={String(v.id)}
+                                            className="py-2.5 text-base"
+                                        >
+                                            {v.plate_number} · {v.name}
+                                            {holders(v.id).length > 0 && (
+                                                <span className="text-muted-foreground">
+                                                    {` (${t('with :names', { names: holders(v.id).join(', ') })})`}
+                                                </span>
+                                            )}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         </Field>
                     )}
 
-                    {sharingNow && (
+                    {joins && (
                         <div className="flex items-start gap-3 rounded-xl bg-brand-orange/10 p-3 text-sm">
                             <ArrowRightLeft
                                 className="mt-0.5 size-5 shrink-0 text-brand-orange"
@@ -214,9 +363,9 @@ export function TripFormDialog({
                             />
                             <p>
                                 {t(
-                                    ":names already has this vehicle on this day. This driver takes it over after them (shift :shift), with whatever is still on it.",
+                                    ':names already has this vehicle on this day. This driver joins that trip and takes the vehicle over after them (shift :shift), with whatever is still on it.',
                                     {
-                                        names: sharedWith.join(", "),
+                                        names: sharedWith.join(', '),
                                         shift: sharedWith.length + 1,
                                     },
                                 )}
@@ -225,7 +374,7 @@ export function TripFormDialog({
                     )}
 
                     <Field
-                        label={t("Note")}
+                        label={t('Note')}
                         htmlFor="trip-note"
                         error={errors.note}
                         optional
@@ -234,9 +383,9 @@ export function TripFormDialog({
                             id="trip-note"
                             name="note"
                             maxLength={500}
-                            defaultValue={trip?.note ?? ""}
+                            defaultValue={trip?.note ?? ''}
                             placeholder={t(
-                                "e.g. Township first, then Model Town",
+                                'e.g. Township first, then Model Town',
                             )}
                             className="h-12"
                         />
@@ -244,54 +393,5 @@ export function TripFormDialog({
                 </>
             )}
         </FormDialog>
-    );
-}
-
-function ChoiceSelect({
-    name,
-    placeholder,
-    choices,
-    defaultValue,
-    busyLabel,
-    onChange,
-}: {
-    name: string;
-    placeholder: string;
-    choices: Choice[];
-    defaultValue: number | undefined;
-    busyLabel: string;
-    onChange?: (id: number) => void;
-}) {
-    return (
-        <Select
-            name={name}
-            required
-            defaultValue={
-                defaultValue === undefined ? undefined : String(defaultValue)
-            }
-            onValueChange={(value) => onChange?.(Number(value))}
-        >
-            <SelectTrigger className="h-12 w-full text-base">
-                <SelectValue placeholder={placeholder} />
-            </SelectTrigger>
-            <SelectContent>
-                {choices.map((choice) => (
-                    <SelectItem
-                        key={choice.id}
-                        value={String(choice.id)}
-                        disabled={choice.busy}
-                        className="py-2.5 text-base"
-                    >
-                        {choice.label}
-                        {choice.busy && ` (${busyLabel})`}
-                        {choice.note && (
-                            <span className="text-muted-foreground">
-                                {` (${choice.note})`}
-                            </span>
-                        )}
-                    </SelectItem>
-                ))}
-            </SelectContent>
-        </Select>
     );
 }

@@ -163,6 +163,105 @@ class DriverApiTest extends TestCase
         $this->assertSame(2.0, $stock->tripBalance($this->trip, PoultryType::Broiler));
     }
 
+    public function test_the_driver_sees_what_is_left_on_the_vehicle_after_every_order(): void
+    {
+        $orders = app(OrderService::class);
+        $stock = app(StockService::class);
+        $pickup = $this->pickup(); // 400 kg of broiler from the vendor
+
+        [$first, $second] = collect([
+            [['poultry_type' => PoultryType::Broiler, 'quantity' => 10, 'rate' => 560], ['poultry_type' => PoultryType::Layer, 'quantity' => 5, 'rate' => 400]],
+            [['poultry_type' => PoultryType::Breeder, 'quantity' => 10, 'rate' => 450]],
+        ])->map(function (array $items) use ($orders) {
+            $order = $orders->create(Customer::factory()->create(), today()->toDateString(), $items);
+            $orders->assign([$order], $this->trip);
+            $orders->send([$order->fresh()]);
+
+            return $order->fresh();
+        })->all();
+
+        Sanctum::actingAs($this->user);
+
+        // Nothing on the vehicle yet, but the work ahead is known.
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertOk()
+            ->assertJsonCount(3, 'data.vehicle_stock.types')
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', 0)
+            ->assertJsonPath('data.vehicle_stock.types.0.to_collect', 400)
+            ->assertJsonPath('data.vehicle_stock.types.0.to_deliver', 10)
+            ->assertJsonPath('data.vehicle_stock.steps', []);
+
+        // From the vendor and from the warehouse: both are on the trip.
+        $this->postJson("/api/v1/driver/pickups/{$pickup->id}/collect", ['poultry_type' => 'broiler', 'quantity' => 400])->assertOk();
+        foreach ([[PoultryType::Broiler, 100], [PoultryType::Breeder, 50], [PoultryType::Layer, 20]] as [$type, $quantity]) {
+            $stock->adjustTo($type, $quantity, 'Counted');
+            $stock->load($type, $quantity, $this->trip);
+        }
+
+        $this->postJson("/api/v1/driver/orders/{$first->id}/deliver")->assertOk();
+
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.0.collected', 400)
+            ->assertJsonPath('data.vehicle_stock.types.0.loaded', 100)
+            ->assertJsonPath('data.vehicle_stock.types.0.delivered', 10)
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', 490)
+            ->assertJsonPath('data.vehicle_stock.types.0.to_collect', 0)
+            ->assertJsonPath('data.vehicle_stock.types.0.to_deliver', 0)
+            ->assertJsonPath('data.vehicle_stock.types.1.on_vehicle', 50)
+            ->assertJsonPath('data.vehicle_stock.types.1.to_deliver', 10)
+            ->assertJsonPath('data.vehicle_stock.types.2.on_vehicle', 15);
+
+        $this->postJson("/api/v1/driver/orders/{$second->id}/deliver")->assertOk();
+        $this->postJson('/api/v1/driver/returns', ['poultry_type' => 'layer', 'quantity' => 15])->assertCreated();
+
+        // 1 collection, 3 loads, 2 orders (both types of the first one together), 1 return.
+        $left = fn (float $broiler, float $breeder, float $layer) => [
+            ['poultry_type' => 'broiler', 'quantity' => $broiler],
+            ['poultry_type' => 'breeder', 'quantity' => $breeder],
+            ['poultry_type' => 'layer', 'quantity' => $layer],
+        ];
+
+        $steps = $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.2.returned', 15)
+            ->assertJsonPath('data.vehicle_stock.types.2.on_vehicle', 0)
+            ->json('data.vehicle_stock.steps');
+
+        $this->assertSame(['collected', 'loaded', 'loaded', 'loaded', 'delivered', 'delivered', 'returned'], array_column($steps, 'kind'));
+        $this->assertSame($first->customer->name, $steps[4]['name']);
+        $this->assertEquals([['poultry_type' => 'broiler', 'quantity' => -10], ['poultry_type' => 'layer', 'quantity' => -5]], $steps[4]['changes']);
+        $this->assertEquals($left(490, 50, 15), $steps[4]['left']);
+        $this->assertEquals($left(490, 40, 15), $steps[5]['left']);
+        $this->assertEquals($left(490, 40, 0), $steps[6]['left']);
+    }
+
+    public function test_the_vehicle_stock_follows_a_handover_and_shows_a_shortage(): void
+    {
+        $stock = app(StockService::class);
+        $next = Trip::factory()->create(['vehicle_id' => $this->trip->vehicle_id, 'shift' => 2]);
+
+        $stock->adjustTo(PoultryType::Breeder, 30, 'Counted');
+        $stock->load(PoultryType::Breeder, 30, $this->trip);
+        $stock->handOver($this->trip, $next, PoultryType::Breeder);
+
+        // Delivered without being collected or loaded: below zero, not hidden.
+        app(OrderService::class)->deliver($this->order());
+
+        Sanctum::actingAs($this->user);
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', -200)
+            ->assertJsonPath('data.vehicle_stock.types.1.handed_over', 30)
+            ->assertJsonPath('data.vehicle_stock.types.1.on_vehicle', 0)
+            ->assertJsonPath('data.vehicle_stock.steps.1.kind', 'handed_over');
+
+        $user = User::factory()->role(UserRole::Driver)->create();
+        $next->driver->update(['user_id' => $user->id]);
+        Sanctum::actingAs($user);
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.1.taken_over', 30)
+            ->assertJsonPath('data.vehicle_stock.types.1.on_vehicle', 30)
+            ->assertJsonPath('data.vehicle_stock.steps.0.kind', 'taken_over');
+    }
+
     public function test_a_failed_delivery_needs_a_reason(): void
     {
         $order = $this->order();

@@ -20,6 +20,7 @@ export function CustomerPicker<C extends PickerCustomer>({
     defaultId,
     onChange,
     autoFocus = true,
+    emptyText,
 }: {
     customers: C[];
     name?: string;
@@ -27,6 +28,8 @@ export function CustomerPicker<C extends PickerCustomer>({
     /** Told about the chosen customer (null when cleared). */
     onChange?: (customer: C | null) => void;
     autoFocus?: boolean;
+    /** Shown when the search finds nobody. */
+    emptyText?: string;
 }) {
     const [selectedId, setSelected] = useState<number | null>(
         defaultId ?? null,
@@ -119,9 +122,10 @@ export function CustomerPicker<C extends PickerCustomer>({
                 ))}
                 {matches.length === 0 && (
                     <li className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
-                        {t(
-                            'No customer found. Add the customer first on the Customers page.',
-                        )}
+                        {emptyText ??
+                            t(
+                                'No customer found. Add the customer first on the Customers page.',
+                            )}
                     </li>
                 )}
             </ul>

@@ -50,7 +50,7 @@ class PurchasePlanItem extends Model
             'poultry_type' => PoultryType::class,
             'status' => PickupStatus::class,
             'quantity' => 'decimal:2',
-            'rate' => 'decimal:2',
+            'rate' => 'decimal:4',
             'collected_quantity' => 'decimal:2',
             'collected_at' => 'datetime',
             'sent_at' => 'datetime',

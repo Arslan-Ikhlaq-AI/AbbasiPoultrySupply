@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
 use App\Enums\StockMovementType;
+use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\TripRequest;
+use App\Http\Requests\UnloadRequest;
 use App\Http\Resources\DriverResource;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
@@ -22,43 +24,46 @@ use App\Models\Vehicle;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
+use App\Services\TripRouteService;
 use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Driver and vehicle assignment for a day: pair a driver with a vehicle,
- * then give that pair its pickups and deliveries.
+ * The trips of a (delivery) day: make a trip with its vehicle, drivers and two
+ * dates, then give each driver their pickups and deliveries.
  */
 class AssignmentController extends Controller
 {
+    use GivesWork;
     use WorksWithDates;
 
-    public function index(Request $request, StockService $stock): Response
+    public function index(Request $request, StockService $stock, TripService $service): Response
     {
         $date = $this->dateFrom($request);
 
-        $trips = Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->orderBy('id')->get();
+        $trips = $service->number(Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->orderBy('id')->get());
 
         $orders = Order::query()
             ->with('customer', 'items')
             ->withRatePending()
             ->where('delivery_date', $date)
             ->where('status', '!=', OrderStatus::Cancelled)
-            ->orderBy('id')
+            ->inRouteOrder()
             ->get();
 
         $pickups = PurchasePlanItem::query()
             ->with('vendor')
-            ->whereHas('plan', fn ($q) => $q->where('plan_date', $date))
+            // The day's plan, and what a trip already collected before its delivery day.
+            ->where(fn ($q) => $q
+                ->whereHas('plan', fn ($plan) => $plan->where('plan_date', $date))
+                ->orWhereIn('trip_id', $trips->modelKeys()))
             ->where('status', '!=', PickupStatus::Cancelled)
             ->orderBy('id')
             ->get();
-
-        // A trip is one vehicle for the day with all its drivers: number them in the order they were made.
-        $numbers = $trips->pluck('vehicle_id')->unique()->values()->flip()->map(fn (int $i) => $i + 1);
 
         // Stock loaded from the warehouse onto each driver's vehicle.
         $loads = StockMovement::query()
@@ -68,21 +73,28 @@ class AssignmentController extends Controller
             ->get()
             ->groupBy('trip_id');
 
+        $left = $stock->unsettledTripStock($date)->groupBy('trip_id');
+
         return Inertia::render('assignments/index', [
             ...$this->dateNav($date),
             'warehouse' => collect($stock->balances())->map(fn (array $b) => $b['warehouse']),
             'trips' => $trips->map(fn (Trip $trip) => [
                 ...(new TripResource($trip))->resolve($request),
-                'trip_number' => $numbers[$trip->vehicle_id],
                 'loads' => ($loads[$trip->id] ?? collect())->map(fn (StockMovement $m) => [
                     'id' => $m->id,
                     'poultry_type' => $m->poultry_type->value,
                     'quantity' => (float) $m->quantity,
                     'note' => $m->reason,
                 ])->values(),
+                // Still on the vehicle, per type.
+                'left' => ($left[$trip->id] ?? collect())->values(),
                 'orders' => OrderResource::collection($orders->where('trip_id', $trip->id)->values())->resolve($request),
                 'pickups' => PickupResource::collection($pickups->where('trip_id', $trip->id)->values())->resolve($request),
             ])->values(),
+            // Made on this day for a later delivery day: their vendors can be collected already.
+            'laterTrips' => TripResource::collection($service->number(
+                Trip::query()->with('driver', 'vehicle')->where('created_date', $date)->where('trip_date', '>', $date)->orderBy('trip_date')->orderBy('id')->get(),
+            ))->resolve($request),
             'unassignedOrders' => OrderResource::collection(
                 $orders->whereNull('trip_id')->filter(fn (Order $o) => $o->status->isOpen())->values(),
             )->resolve($request),
@@ -98,18 +110,24 @@ class AssignmentController extends Controller
     {
         $data = $request->validated();
 
-        $trip = $trips->create(
+        $made = $trips->start(
             $data['trip_date'],
-            $this->one(Driver::class, $data['driver_id']),
             $this->one(Vehicle::class, $data['vehicle_id']),
+            array_map(fn (int $id) => $this->one(Driver::class, $id), $request->driverIds()),
             $data['note'] ?? null,
             $request->user(),
+            $data['created_date'] ?? null,
         );
 
-        $this->toast(__(':name will drive :plate_number.', ['name' => $trip->driver->name, 'plate_number' => $trip->vehicle->plate_number]));
+        $this->toast(__(':name will drive :plate_number.', [
+            'name' => $made->map(fn (Trip $trip) => $trip->driver->name)->implode(', '),
+            'plate_number' => $made->first()?->vehicle->plate_number,
+        ]));
 
-        // Drivers are added from the dashboard as well as from the assignments page.
-        return back(fallback: route('assignments.index', ['date' => $trip->trip_date]));
+        $page = route('assignments.index', ['date' => $data['trip_date']]);
+
+        // Trips are made from the dashboard as well; the trips page shows the new trip's own day.
+        return url()->previousPath() === '/assignments' ? redirect($page) : back(fallback: $page);
     }
 
     /** Same drivers on the same vehicles as on the last working day. */
@@ -134,11 +152,13 @@ class AssignmentController extends Controller
             $this->one(Vehicle::class, $data['vehicle_id']),
             $data['note'] ?? null,
             $request->user(),
+            $data['trip_date'] ?? null,
+            $data['created_date'] ?? null,
         );
 
-        $this->toast(__('Assignment updated.'));
+        $this->toast(__('Trip updated.'));
 
-        return to_route('assignments.index', ['date' => $trip->trip_date]);
+        return to_route('assignments.index', ['date' => $trip->refresh()->trip_date]);
     }
 
     public function destroy(Trip $trip, TripService $trips): RedirectResponse
@@ -178,6 +198,41 @@ class AssignmentController extends Controller
     }
 
     /**
+     * Give the day's orders and pickups to a trip, or to a driver. A driver who
+     * has no trip for the day gets one first (with the vehicle chosen for it).
+     */
+    public function give(Request $request, OrderService $orders, PurchasePlanService $plans): RedirectResponse
+    {
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'order_ids' => ['required_without:pickup_ids', 'array'],
+            'order_ids.*' => ['integer', 'exists:orders,id'],
+            'pickup_ids' => ['nullable', 'array'],
+            'pickup_ids.*' => ['integer', 'exists:purchase_plan_items,id'],
+            ...$this->targetRules(),
+            'driver_id' => ['required_without:trip_id', 'nullable', 'integer', 'exists:drivers,id'],
+        ]);
+
+        [$trip, $count] = DB::transaction(function () use ($data, $request, $orders, $plans): array {
+            $trip = $this->targetTrip($data, $data['date'], $request->user(), delivering: ($data['order_ids'] ?? []) !== []);
+            abort_if($trip === null, 422);
+
+            $count = $orders->assign(Order::query()->findMany($data['order_ids'] ?? []), $trip, $request->user());
+
+            foreach (PurchasePlanItem::query()->with('plan')->findMany($data['pickup_ids'] ?? []) as $pickup) {
+                $plans->assign($pickup, $trip);
+                $count++;
+            }
+
+            return [$trip, $count];
+        });
+
+        $this->toast(__(':count task(s) given to :name.', ['count' => $count, 'name' => $trip->driver->name]));
+
+        return back();
+    }
+
+    /**
      * The vehicle changes driver: what is left on it, and (by default) the
      * deliveries and pickups still to do, go to the next driver on it.
      */
@@ -188,6 +243,51 @@ class AssignmentController extends Controller
         $result = $trips->handOver($trip, (bool) ($data['move_open_work'] ?? true), $request->user());
 
         $this->toast(__(':plate_number handed to :name.', ['plate_number' => $trip->vehicle->plate_number, 'name' => $result['to']->driver->name]));
+
+        return back();
+    }
+
+    /** The vehicle is emptied at the warehouse, so the trip can end. */
+    public function emptyVehicle(UnloadRequest $request, Trip $trip, TripService $trips): RedirectResponse
+    {
+        $trips->unload($trip, $request->quantities(), $request->user());
+
+        $this->toast(__('Unloaded in the warehouse. The trip can be ended now.'));
+
+        return back();
+    }
+
+    /** Everything is done and the vehicle is empty: the trip leaves the driver's app. */
+    public function end(Request $request, Trip $trip, TripService $trips): RedirectResponse
+    {
+        $trips->end($trip, $request->user());
+
+        $this->toast(__('Trip ended. It is no longer on the app of :name.', ['name' => $trip->driver->name]));
+
+        return back();
+    }
+
+    /** Ended by mistake, or there is more to do. */
+    public function reopen(Request $request, Trip $trip, TripService $trips): RedirectResponse
+    {
+        $trips->reopen($trip, $request->user());
+
+        $this->toast(__('Trip reopened. :name can see it again.', ['name' => $trip->loadMissing('driver')->driver->name]));
+
+        return back();
+    }
+
+    /** Change the order this trip's deliveries are made in. The usual route stays as it is. */
+    public function route(Request $request, Trip $trip, TripRouteService $routes): RedirectResponse
+    {
+        $data = $request->validate([
+            'order_ids' => ['required', 'array', 'min:1'],
+            'order_ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $routes->reorder($trip, array_map(intval(...), $data['order_ids']), $request->user());
+
+        $this->toast(__('Route saved for this trip. :name will deliver in this order.', ['name' => $trip->driver->name]));
 
         return back();
     }
@@ -215,15 +315,26 @@ class AssignmentController extends Controller
         return back();
     }
 
-    /** Send everything on this trip to the driver's mobile app. */
-    public function send(Request $request, Trip $trip, OrderService $orders): RedirectResponse
+    /** Send the whole trip (vendor pickups and orders) to the driver's mobile app. */
+    public function send(Request $request, Trip $trip, TripService $trips): RedirectResponse
     {
-        $count = $orders->send(
-            $trip->orders()->whereIn('status', [OrderStatus::Pending, OrderStatus::Collected, OrderStatus::InTransit])->get(),
-            $request->user(),
-        );
+        $sent = $trips->send($trip, $request->user());
+        $count = $sent['orders'] + $sent['pickups'];
+        $name = $trip->loadMissing('driver')->driver->name;
 
-        $this->toast($count > 0 ? __(':count order(s) sent to :name.', ['count' => $count, 'name' => $trip->driver->name]) : __('There are no confirmed orders to send for this driver.'), $count > 0 ? 'success' : 'info');
+        $message = $count > 0
+            ? __('Sent to :name: :pickups pickup(s) and :orders order(s).', ['name' => $name, 'pickups' => $sent['pickups'], 'orders' => $sent['orders']])
+            : __('There is nothing new to send to :name.', ['name' => $name]);
+
+        if ($sent['waiting'] > 0) {
+            $message .= ' '.__(':count pickup(s) wait: confirm the purchase plan first.', ['count' => $sent['waiting']]);
+        }
+
+        $this->toast($message, match (true) {
+            $sent['waiting'] > 0 => 'warning',
+            $count > 0 => 'success',
+            default => 'info',
+        });
 
         return back();
     }

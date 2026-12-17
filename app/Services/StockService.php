@@ -83,14 +83,16 @@ class StockService
      * Stock that went out with a driver and has not been delivered or returned
      * (positive), or was delivered without being collected or loaded (negative).
      *
+     * @param  array<int, int>|null  $tripIds  only these trips (null = all of them)
      * @return Collection<int, array{trip_id: int, poultry_type: string, quantity: float}>
      */
-    public function unsettledTripStock(?string $date = null): Collection
+    public function unsettledTripStock(?string $date = null, ?array $tripIds = null): Collection
     {
         return StockMovement::query()
             ->selectRaw('trip_id, poultry_type as kind, SUM(vehicle_change) as balance')
             ->whereNotNull('trip_id')
             ->when($date, fn ($q) => $q->whereIn('trip_id', Trip::query()->where('trip_date', $date)->select('id')))
+            ->when($tripIds !== null, fn ($q) => $q->whereIn('trip_id', $tripIds ?? []))
             ->groupBy('trip_id', 'poultry_type')
             ->toBase()
             ->get()
@@ -194,6 +196,16 @@ class StockService
         ]);
     }
 
+    /** No more can come off a vehicle than is on it (a few grams of rounding aside). */
+    public function assertOnVehicle(Trip $trip, PoultryType $type, float $quantity): void
+    {
+        $left = max(0, $this->tripBalance($trip, $type));
+
+        if ($quantity > $left + 0.02) {
+            throw new BusinessRuleException(__('There is only :quantity of :type in the vehicle.', ['quantity' => $type->format($left), 'type' => __($type->label())]));
+        }
+    }
+
     /** Unsold stock brought back to the warehouse. */
     public function returnToWarehouse(PoultryType $type, float $quantity, ?Trip $trip = null, ?User $by = null, ?string $note = null, ?string $date = null): StockMovement
     {
@@ -229,6 +241,7 @@ class StockService
     public function load(PoultryType $type, float $quantity, Trip $trip, ?User $by = null, ?string $note = null): StockMovement
     {
         $this->assertPositive($quantity);
+        $trip->assertNotEnded();
 
         return DB::transaction(function () use ($type, $quantity, $trip, $by, $note): StockMovement {
             // Two people loading at once must not take the same birds twice.

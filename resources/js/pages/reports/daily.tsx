@@ -35,11 +35,10 @@ import { Button } from '@/components/ui/button';
 import {
     formatDayMedium,
     formatDayShort,
-    formatRate,
     formatRupees,
 } from '@/lib/format';
 import { dateLocale, t } from '@/lib/i18n';
-import { formatQty } from '@/lib/poultry';
+import { formatQty, formatTradeRate } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { daily as dailyRoute } from '@/routes/reports';
@@ -733,10 +732,16 @@ function ProfitSection({ day, types }: { day: DayRow; types: TypeRow[] }) {
                                     <td className={cn(td, num)}>
                                         {type.sell_rate === null
                                             ? '—'
-                                            : formatRate(type.sell_rate)}
+                                            : formatTradeRate(
+                                                  type.poultry_type,
+                                                  type.sell_rate,
+                                              )}
                                     </td>
                                     <td className={cn(td, num)}>
-                                        {formatRate(type.buy_rate)}
+                                        {formatTradeRate(
+                                            type.poultry_type,
+                                            type.buy_rate,
+                                        )}
                                     </td>
                                     <td className={cn(td, num, 'font-bold')}>
                                         <Money

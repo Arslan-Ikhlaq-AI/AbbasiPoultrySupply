@@ -29,19 +29,19 @@ import {
     EmptyState,
     Field,
     FormDialog,
-    moneyInputClass,
     OrderStatusPill,
     Page,
     PaymentPill,
     Pill,
     PostButton,
-    RupeePrefix,
     Segmented,
     TypeBadge,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
 import { SourceMark } from '@/components/customers/customer-marks';
+import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
+import { RateInput } from '@/components/purchasing/rate-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -52,33 +52,36 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
     formatQty,
     formatQtyLong,
     POULTRY,
     POULTRY_TYPES,
+    formatTradeRate,
     rateSuffix,
+    rateText,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { tripLabel } from '@/lib/trips';
 import { cn } from '@/lib/utils';
-import { index as assignmentsIndex } from '@/routes/assignments';
 import { create, edit, index as ordersIndex } from '@/routes/orders';
-import type { DateNavProps, DayRate, Order, Trip } from '@/types/app';
+import type {
+    DateNavProps,
+    DayRate,
+    FleetDriver,
+    FleetVehicle,
+    Order,
+    Trip,
+} from '@/types/app';
 
 type Props = DateNavProps & {
     orders: Order[];
     trips: Trip[];
+    drivers: FleetDriver[];
+    vehicles: FleetVehicle[];
     sellingRates: Record<PoultryType, DayRate>;
     summary: {
         total: number;
@@ -108,6 +111,8 @@ const COLUMNS =
 export default function Orders({
     orders,
     trips,
+    drivers,
+    vehicles,
     sellingRates,
     summary,
     ...nav
@@ -469,7 +474,7 @@ export default function Orders({
                         className="h-10 rounded-xl font-semibold"
                     >
                         <UserRound />
-                        {t('Give to driver')}
+                        {t('Give to driver or trip')}
                     </Button>
                     <PostButton
                         action={OrderController.send.form()}
@@ -489,94 +494,17 @@ export default function Orders({
                 action={(id) => OrderController.deliver.form(id)}
             />
 
-            {/* Give the selected orders to a driver */}
-            <FormDialog
-                open={assigning !== null}
-                onOpenChange={(open) => !open && setAssigning(null)}
-                title={
-                    assigning?.length === 1 && assigning[0].trip
-                        ? t('Change driver')
-                        : t('Give to a driver')
-                }
-                description={
-                    assigning?.length === 1
-                        ? t(':name · order :number', {
-                              name: assigning[0].customer?.name,
-                              number: assigning[0].number,
-                          })
-                        : t(':count order(s) selected.', {
-                              count: assigning?.length ?? 0,
-                          })
-                }
-                action={OrderController.assign.form()}
-                submitLabel={t('Give to driver')}
-                canSubmit={trips.length > 0}
-                formKey={assigning?.map((o) => o.id).join('-')}
-            >
-                {(errors) => (
-                    <>
-                        {(assigning ?? []).map((order, i) => (
-                            <input
-                                key={order.id}
-                                type="hidden"
-                                name={`order_ids[${i}]`}
-                                value={order.id}
-                            />
-                        ))}
-                        {trips.length === 0 ? (
-                            <EmptyState
-                                icon={Truck}
-                                title={t('No driver chosen for this day')}
-                                description={t(
-                                    'First pair a driver with a vehicle for this day.',
-                                )}
-                                action={
-                                    <Button asChild className="h-11 rounded-xl">
-                                        <Link
-                                            href={assignmentsIndex({
-                                                query: { date: nav.date },
-                                            })}
-                                        >
-                                            {t("Choose today's drivers")}
-                                        </Link>
-                                    </Button>
-                                }
-                            />
-                        ) : (
-                            <Field label={t('Driver')} error={errors.trip_id}>
-                                <Select
-                                    name="trip_id"
-                                    required
-                                    defaultValue={
-                                        assigning?.length === 1 &&
-                                        assigning[0].trip
-                                            ? String(assigning[0].trip.id)
-                                            : trips.length === 1
-                                              ? String(trips[0].id)
-                                              : undefined
-                                    }
-                                >
-                                    <SelectTrigger className="h-12 w-full">
-                                        <SelectValue
-                                            placeholder={t('Choose a driver')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {trips.map((trip) => (
-                                            <SelectItem
-                                                key={trip.id}
-                                                value={String(trip.id)}
-                                            >
-                                                {tripLabel(trip)}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </Field>
-                        )}
-                    </>
-                )}
-            </FormDialog>
+            {/* Give the selected orders to a driver or a trip */}
+            <GiveOrdersDialog
+                key={`give-${(assigning ?? []).map((o) => o.id).join('-')}`}
+                orders={assigning}
+                onClose={() => setAssigning(null)}
+                trips={trips}
+                drivers={drivers}
+                vehicles={vehicles}
+                date={nav.date}
+                today={nav.today}
+            />
 
             {/* Delivery failed */}
             <FormDialog
@@ -717,19 +645,13 @@ export default function Orders({
                                 })}
                                 error={errors[`items.${i}.rate`]}
                             >
-                                <div className="relative">
-                                    <RupeePrefix />
-                                    <Input
-                                        name={`items[${i}][rate]`}
-                                        type="number"
-                                        inputMode="decimal"
-                                        step="0.01"
-                                        min="0"
-                                        required
-                                        defaultValue={item.rate ?? ''}
-                                        className={moneyInputClass}
-                                    />
-                                </div>
+                                <RateInput
+                                    type={item.poultry_type}
+                                    name={`items[${i}][rate]`}
+                                    min={0}
+                                    submitBase
+                                    defaultValue={item.rate}
+                                />
                             </Field>
                             <Field
                                 label={t('Discount (Rs per :value)', {
@@ -739,19 +661,15 @@ export default function Orders({
                                 })}
                                 error={errors[`items.${i}.discount`]}
                             >
-                                <div className="relative">
-                                    <RupeePrefix />
-                                    <Input
-                                        name={`items[${i}][discount]`}
-                                        type="number"
-                                        inputMode="decimal"
-                                        step="0.01"
-                                        min="0"
-                                        defaultValue={item.discount || ''}
-                                        placeholder="0"
-                                        className={moneyInputClass}
-                                    />
-                                </div>
+                                <RateInput
+                                    type={item.poultry_type}
+                                    name={`items[${i}][discount]`}
+                                    min={0}
+                                    submitBase
+                                    required={false}
+                                    placeholder="0"
+                                    defaultValue={item.discount || null}
+                                />
                             </Field>
                         </div>
                     ))
@@ -796,23 +714,13 @@ export default function Orders({
                                 htmlFor="selling-rate"
                                 error={errors.rate}
                             >
-                                <div className="relative">
-                                    <RupeePrefix />
-                                    <Input
-                                        id="selling-rate"
-                                        name="rate"
-                                        type="number"
-                                        inputMode="decimal"
-                                        step="0.01"
-                                        min="1"
-                                        required
-                                        autoFocus
-                                        defaultValue={
-                                            sellingRates[rateType].rate ?? ''
-                                        }
-                                        className={moneyInputClass}
-                                    />
-                                </div>
+                                <RateInput
+                                    id="selling-rate"
+                                    type={rateType}
+                                    submitBase
+                                    autoFocus
+                                    defaultValue={sellingRates[rateType].rate}
+                                />
                             </Field>
                         </>
                     )
@@ -855,7 +763,7 @@ function RateChip({
             <span className="font-semibold">{POULTRY[type].label}</span>
             {rate.is_set && rate.rate !== null ? (
                 <span className="font-bold tabular-nums">
-                    {formatRate(rate.rate)}
+                    {formatTradeRate(type, rate.rate)}
                     <span className="text-xs font-medium text-muted-foreground">
                         {rateSuffix(type)}
                     </span>
@@ -1038,8 +946,7 @@ function OrderRow({
                                 title={t('Discount')}
                             >
                                 <BadgePercent className="size-3" />−
-                                {formatRate(item.discount)}
-                                {rateSuffix(item.poultry_type)}
+                                {rateText(item.poultry_type, item.discount)}
                             </span>
                         )}
                     </span>
@@ -1094,7 +1001,7 @@ function OrderRow({
                         className="h-8 rounded-lg text-xs font-semibold"
                     >
                         <UserRound className="size-3.5" />
-                        {t('Give to driver')}
+                        {t('Give to driver or trip')}
                     </Button>
                 ) : open ? (
                     <p className="text-xs font-semibold text-status-critical-text">
@@ -1198,7 +1105,7 @@ function OrderRow({
                                         <UserRound />
                                         {order.trip
                                             ? t('Change driver')
-                                            : t('Give to a driver')}
+                                            : t('Give to driver or trip')}
                                     </DropdownMenuItem>
                                 )}
                                 {order.trip && (
@@ -1290,6 +1197,72 @@ function PostMenuItem({
         >
             {children}
         </DropdownMenuItem>
+    );
+}
+
+/** Give orders to a driver or a trip. It takes its place on the usual route by itself. */
+function GiveOrdersDialog({
+    orders,
+    onClose,
+    trips,
+    drivers,
+    vehicles,
+    date,
+    today,
+}: {
+    /** null = closed. */
+    orders: Order[] | null;
+    onClose: () => void;
+    trips: Trip[];
+    drivers: FleetDriver[];
+    vehicles: FleetVehicle[];
+    date: string;
+    today: string;
+}) {
+    const one = orders?.length === 1 ? orders[0] : null;
+    const state = useGiveTo({ trips, drivers, date, start: one?.trip?.id });
+
+    return (
+        <FormDialog
+            open={orders !== null}
+            onOpenChange={(open) => !open && onClose()}
+            title={one?.trip ? t('Change driver') : t('Give to driver or trip')}
+            description={
+                one
+                    ? t(':name · order :number', {
+                          name: one.customer?.name,
+                          number: one.number,
+                      })
+                    : t(':count order(s) selected.', {
+                          count: orders?.length ?? 0,
+                      })
+            }
+            action={OrderController.assign.form()}
+            submitLabel={t('Give')}
+            canSubmit={state.target.ready}
+        >
+            {(errors) => (
+                <>
+                    {(orders ?? []).map((order, i) => (
+                        <input
+                            key={order.id}
+                            type="hidden"
+                            name={`order_ids[${i}]`}
+                            value={order.id}
+                        />
+                    ))}
+                    <GiveTo
+                        state={state}
+                        trips={trips}
+                        drivers={drivers}
+                        vehicles={vehicles}
+                        date={date}
+                        today={today}
+                        errors={errors}
+                    />
+                </>
+            )}
+        </FormDialog>
     );
 }
 

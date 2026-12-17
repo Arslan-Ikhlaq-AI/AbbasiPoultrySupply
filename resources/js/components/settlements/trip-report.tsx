@@ -4,9 +4,9 @@ import { useState } from "react";
 import { OrderStatusPill, Pill, TypeBadge } from "@/components/app";
 import { Panel } from "@/components/dashboard/panel";
 import { Button } from "@/components/ui/button";
-import { formatDayLong, formatRate, formatRupees } from "@/lib/format";
+import { formatDayLong, formatRupees } from "@/lib/format";
 import { t } from "@/lib/i18n";
-import { formatQty, rateSuffix } from "@/lib/poultry";
+import { formatQty, formatTradeRate, rateSuffix } from "@/lib/poultry";
 import type { PoultryType } from "@/lib/poultry";
 import { cn } from "@/lib/utils";
 import {
@@ -341,9 +341,7 @@ function DeliveryTable({ trip, several }: { trip: TripDay; several: boolean }) {
                                                     {item.rate !== null && (
                                                         <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                                                             @{" "}
-                                                            {formatRate(
-                                                                item.rate,
-                                                            )}
+                                                            {formatTradeRate(item.poultry_type, item.rate)}
                                                         </span>
                                                     )}
                                                 </li>
@@ -538,7 +536,7 @@ function PickupTable({ trip, several }: { trip: TripDay; several: boolean }) {
                                 <td className={cn(td, num)}>
                                     {p.rate === null
                                         ? "—"
-                                        : formatRate(p.rate) +
+                                        : formatTradeRate(p.poultry_type, p.rate) +
                                           rateSuffix(p.poultry_type)}
                                 </td>
                                 <td className={cn(td, num, "font-bold")}>

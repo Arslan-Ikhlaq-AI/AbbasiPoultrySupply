@@ -7,6 +7,7 @@ use App\Enums\PickupStatus;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\TripRequest;
+use App\Http\Requests\UnloadRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\TripResource;
@@ -17,14 +18,16 @@ use App\Models\Trip;
 use App\Models\Vehicle;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
+use App\Services\TripRouteService;
 use App\Services\TripService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
 /**
- * Driver and vehicle assignment. A "trip" is one driver with one vehicle on one day.
- * A vehicle may be shared in shifts; "shift" says who has it first.
+ * Trips. Here a "trip" is one driver's part: their vehicle, the day it was made and
+ * the delivery date. Drivers sharing a vehicle on a delivery day are on the same trip
+ * ("trip_number"); "shift" says who has it first.
  */
 class TripController extends Controller
 {
@@ -32,32 +35,37 @@ class TripController extends Controller
 
     public function __construct(private readonly TripService $trips) {}
 
-    /** GET /trips?date= */
+    /** GET /trips?date=  The trips delivering on a day. */
     public function index(Request $request): AnonymousResourceCollection
     {
-        return TripResource::collection(
+        return TripResource::collection($this->trips->number(
             Trip::query()
                 ->with('driver', 'vehicle')
                 ->withCount('orders', 'pickups')
                 ->where('trip_date', $this->dateFrom($request))
                 ->orderBy('id')
                 ->get(),
-        );
+        ));
     }
 
+    /** With driver_ids the first driver's part is "data"; "trips" has every driver's. */
     public function store(TripRequest $request): JsonResponse
     {
         $data = $request->validated();
 
-        $trip = $this->trips->create(
+        $made = $this->trips->number($this->trips->start(
             $data['trip_date'],
-            $this->one(Driver::class, $data['driver_id']),
             $this->one(Vehicle::class, $data['vehicle_id']),
+            array_map(fn (int $id) => $this->one(Driver::class, $id), $request->driverIds()),
             $data['note'] ?? null,
             $request->user(),
-        );
+            $data['created_date'] ?? null,
+        ));
 
-        return (new TripResource($trip))->response()->setStatusCode(201);
+        return (new TripResource($made->first()))
+            ->additional(['trips' => TripResource::collection($made)->resolve($request)])
+            ->response()
+            ->setStatusCode(201);
     }
 
     /** The trip with everything on it. */
@@ -71,7 +79,7 @@ class TripController extends Controller
                 $trip->pickups()->with('vendor')->where('status', '!=', PickupStatus::Cancelled)->get(),
             )->resolve($request),
             'orders' => OrderResource::collection(
-                $trip->orders()->with('customer', 'items')->where('status', '!=', OrderStatus::Cancelled)->get(),
+                $trip->orders()->with('customer', 'items')->where('status', '!=', OrderStatus::Cancelled)->inRouteOrder()->get(),
             )->resolve($request),
         ]]);
     }
@@ -86,6 +94,8 @@ class TripController extends Controller
             $this->one(Vehicle::class, $data['vehicle_id']),
             $data['note'] ?? null,
             $request->user(),
+            $data['trip_date'] ?? null,
+            $data['created_date'] ?? null,
         ));
     }
 
@@ -117,6 +127,19 @@ class TripController extends Controller
         return response()->json(['assigned_orders' => $assignedOrders, 'assigned_pickups' => $pickups->count()]);
     }
 
+    /** PUT /trips/{trip}/route  {order_ids: [first stop, ...]}  Every order still to deliver, in the new order. */
+    public function route(Request $request, Trip $trip, TripRouteService $routes): JsonResponse
+    {
+        $data = $request->validate([
+            'order_ids' => ['required', 'array', 'min:1'],
+            'order_ids.*' => ['integer', 'distinct'],
+        ]);
+
+        $routes->reorder($trip, array_map(intval(...), $data['order_ids']), $request->user());
+
+        return $this->show($request, $trip);
+    }
+
     /**
      * POST /trips/{trip}/handover  {move_open_work: true}
      * The vehicle goes on with the next driver on it, with what is left on it.
@@ -135,14 +158,36 @@ class TripController extends Controller
         ]);
     }
 
-    /** POST /trips/{trip}/send  Push this trip's orders to the driver's mobile app. */
-    public function send(Request $request, Trip $trip, OrderService $orders): JsonResponse
+    /** POST /trips/{trip}/unload  {items: [{poultry_type, quantity, unit}]}  Empty the vehicle at the warehouse. */
+    public function unload(UnloadRequest $request, Trip $trip): JsonResponse
     {
-        $sent = $orders->send(
-            $trip->orders()->whereIn('status', [OrderStatus::Pending, OrderStatus::Collected, OrderStatus::InTransit])->get(),
-            $request->user(),
-        );
+        $result = $this->trips->unload($trip, $request->quantities(), $request->user());
 
-        return response()->json(['sent' => $sent]);
+        return response()->json(['returned' => (object) $result['returned'], 'lost' => (object) $result['lost']]);
+    }
+
+    /** POST /trips/{trip}/end  Everything done and the vehicle empty: off the driver's app. */
+    public function end(Request $request, Trip $trip): TripResource
+    {
+        return new TripResource($this->trips->end($trip, $request->user()));
+    }
+
+    /** POST /trips/{trip}/reopen  Ended by mistake: back on the driver's app. */
+    public function reopen(Request $request, Trip $trip): TripResource
+    {
+        return new TripResource($this->trips->reopen($trip, $request->user())->loadMissing('driver', 'vehicle'));
+    }
+
+    /** POST /trips/{trip}/send  Push this trip's pickups and orders to the driver's mobile app. */
+    public function send(Request $request, Trip $trip): JsonResponse
+    {
+        $sent = $this->trips->send($trip, $request->user());
+
+        return response()->json([
+            'sent' => $sent['orders'],
+            'sent_pickups' => $sent['pickups'],
+            // Not sent: their purchase plan is not confirmed, or they have no rate.
+            'waiting_pickups' => $sent['waiting'],
+        ]);
     }
 }

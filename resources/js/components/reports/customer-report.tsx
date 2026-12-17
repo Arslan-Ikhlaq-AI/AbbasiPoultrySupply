@@ -2,9 +2,15 @@ import { Info, Receipt, ShoppingBag } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { EmptyState, OrderStatusPill, TypeBadge } from '@/components/app';
 import { Panel, PanelHeader } from '@/components/dashboard/panel';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatQtyLong, POULTRY, rateSuffix } from '@/lib/poultry';
+import {
+    formatQty,
+    formatQtyLong,
+    formatTradeRate,
+    POULTRY,
+    rateSuffix,
+} from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { formatDate } from './types';
@@ -116,12 +122,12 @@ function ItemLine({
             )}
             {item.rate !== null && (
                 <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                    @ {formatRate(item.rate)}
+                    @ {formatTradeRate(type, item.rate)}
                     {rateSuffix(type)}
                     {item.discount > 0 &&
                         ' ' +
                             t('− :discount off', {
-                                discount: formatRate(item.discount),
+                                discount: formatTradeRate(type, item.discount),
                             })}
                 </span>
             )}
@@ -659,7 +665,10 @@ function TypesPanel({ report }: { report: CustomerReport }) {
                                     ' · ' +
                                         t('avg :rate', {
                                             rate:
-                                                formatRate(type.average_rate) +
+                                                formatTradeRate(
+                                                    type.poultry_type,
+                                                    type.average_rate,
+                                                ) +
                                                 rateSuffix(type.poultry_type),
                                         })}
                             </p>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
+use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\OrderRequest;
@@ -11,15 +12,17 @@ use App\Http\Resources\OrderResource;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\SellingRate;
-use App\Models\Trip;
 use App\Services\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
+    use GivesWork;
+
     public function __construct(private readonly OrderService $orders) {}
 
     /** GET /orders?date=&from=&to=&status=&customer_id=&trip_id=&unpaid=1 */
@@ -129,12 +132,15 @@ class OrderController extends Controller
         $data = $request->validate([
             'order_ids' => ['required', 'array', 'min:1'],
             'order_ids.*' => ['integer', 'exists:orders,id'],
-            'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
+            ...$this->targetRules(),
         ]);
 
-        $trip = $this->maybe(Trip::class, $data['trip_id'] ?? null)?->load('driver', 'vehicle');
+        return DB::transaction(function () use ($data, $request): JsonResponse {
+            $orders = Order::query()->findMany($data['order_ids']);
+            $trip = $this->targetTrip($data, (string) $orders->first()?->delivery_date, $request->user());
 
-        return response()->json(['assigned' => $this->orders->assign(Order::query()->findMany($data['order_ids']), $trip, $request->user())]);
+            return response()->json(['assigned' => $this->orders->assign($orders, $trip, $request->user()), 'trip_id' => $trip?->id]);
+        });
     }
 
     /** POST /orders/send  {order_ids: [1,2]}  Push orders to the drivers' mobile app. */

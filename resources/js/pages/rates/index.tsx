@@ -58,9 +58,8 @@ import {
     PER_UNIT_LABEL,
     POULTRY,
     POULTRY_TYPES,
-    quoteSuffix,
     rateSuffix,
-    toQuote,
+    toTradeRate,
 } from "@/lib/poultry";
 import type { PoultryType } from "@/lib/poultry";
 import { cn } from "@/lib/utils";
@@ -253,7 +252,7 @@ function TypeTabs({
                                 />
                             </span>
                             <span className="mt-0.5 block truncate text-[11px] font-medium text-muted-foreground">
-                                {PER[info.rateUnit]}
+                                {PER[info.tradeUnit]}
                             </span>
                         </span>
                         <Count
@@ -479,10 +478,10 @@ function RateItem({
     onDelete: () => void;
 }) {
     const type = rate.poultry_type;
-    const suffix = quoteSuffix(type);
-    const quoted = toQuote(type, rate.rate);
+    const suffix = rateSuffix(type);
+    const quoted = toTradeRate(type, rate.rate);
     const previous =
-        rate.previous_rate === null ? null : toQuote(type, rate.previous_rate);
+        rate.previous_rate === null ? null : toTradeRate(type, rate.previous_rate);
 
     return (
         <li
@@ -575,7 +574,7 @@ function RateItem({
                 {quoted !== rate.rate && (
                     <p className="mt-0.5 text-xs font-medium whitespace-nowrap text-muted-foreground tabular-nums">
                         {formatRate(rate.rate)}
-                        {rateSuffix(type)}
+                        {t("/kg")}
                     </p>
                 )}
                 <div className="mt-1.5">
@@ -878,7 +877,7 @@ export default function Rates({
 
     const info = POULTRY[type];
     const TypeIcon = info.icon;
-    const suffix = quoteSuffix(type);
+    const suffix = rateSuffix(type);
     const lowestVendors = rates
         .filter((r) => r.rate === summary.lowest)
         .map((r) => r.vendor.name);
@@ -886,7 +885,7 @@ export default function Rates({
 
     /** A summary rate (per kg / per piece) the way vendors quote it. */
     const quoted = (value: number | null) =>
-        value === null ? "—" : formatRate(toQuote(type, value));
+        value === null ? "—" : formatRate(toTradeRate(type, value));
 
     const openNew = (initial: RateFormValues = {}) =>
         setDialog({ open: true, initial });
@@ -1129,7 +1128,7 @@ export default function Rates({
                         </div>
                         <span className="rounded-full border bg-muted/50 px-2.5 py-1 text-xs font-semibold text-muted-foreground">
                             {t("Rates in Rs :per", {
-                                per: PER[info.rateUnit],
+                                per: PER[info.tradeUnit],
                             })}
                         </span>
                     </header>
@@ -1231,7 +1230,7 @@ export default function Rates({
                                   name: deleting.vendor.name,
                                   label: info.label.toLowerCase(),
                                   rate: formatRate(
-                                      toQuote(type, deleting.rate),
+                                      toTradeRate(type, deleting.rate),
                                   ),
                                   suffix,
                                   date: formatDayShort(

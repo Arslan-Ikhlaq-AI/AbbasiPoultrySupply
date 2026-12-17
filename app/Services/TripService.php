@@ -15,15 +15,20 @@ use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\Webhooks\WebhookDispatcher;
 use App\Support\Activity;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
- * A trip pairs one driver with one vehicle for one day.
+ * A trip is one vehicle with its driver(s), made on one day (created date) and
+ * delivering on one day (delivery date, stored as trip_date).
  *
- * A driver has one trip a day. A vehicle may have several, one after the
- * other (shifts): the first driver collects and delivers part of the work,
- * then hands the vehicle and what is left on it to the next driver.
+ * Every driver on the trip has their own Trip record with their own pickups,
+ * orders and stock; a driver has one per delivery day. With several drivers
+ * they take the vehicle one after the other (shifts): the first collects and
+ * delivers part of the work, then hands the vehicle and what is left on it to
+ * the next. All records of one trip share the vehicle and both dates.
  */
 class TripService
 {
@@ -31,18 +36,28 @@ class TripService
         private readonly WebhookDispatcher $webhooks,
         private readonly StockService $stock,
         private readonly OrderService $orders,
+        private readonly PurchasePlanService $plans,
     ) {}
 
-    public function create(string $date, Driver $driver, Vehicle $vehicle, ?string $note = null, ?User $by = null): Trip
+    /**
+     * @param  string  $date  the delivery date
+     * @param  string|null  $createdDate  the day the trip is made; today when left out
+     */
+    public function create(string $date, Driver $driver, Vehicle $vehicle, ?string $note = null, ?User $by = null, ?string $createdDate = null): Trip
     {
-        $this->assertFree($date, $driver, $vehicle);
+        $this->assertFree($date, $driver);
+
+        // Already out with someone else that day: this driver joins that trip and takes over after them.
+        $joins = $this->onVehicle($date, $vehicle->id)->first();
+        $createdDate = $joins->created_date ?? $createdDate ?? min(today()->toDateString(), $date);
+        $this->assertDates($createdDate, $date);
 
         $trip = Trip::create([
             'trip_date' => $date,
+            'created_date' => $createdDate,
             'driver_id' => $driver->id,
             'vehicle_id' => $vehicle->id,
-            // Already out with someone else today: this driver takes it over after them.
-            'shift' => $this->nextShiftNumber($date, $vehicle),
+            'shift' => $this->nextShiftNumber($date, $vehicle->id),
             'note' => $note,
             'created_by' => $by?->id,
         ]);
@@ -50,27 +65,147 @@ class TripService
         return $this->announce($trip, $by);
     }
 
-    public function update(Trip $trip, Driver $driver, Vehicle $vehicle, ?string $note = null, ?User $by = null): Trip
+    /**
+     * Make one trip with all its drivers, in the order they take the vehicle.
+     *
+     * @param  iterable<Driver>  $drivers
+     * @return Collection<int, Trip>
+     */
+    public function start(string $date, Vehicle $vehicle, iterable $drivers, ?string $note = null, ?User $by = null, ?string $createdDate = null): Collection
     {
-        $this->assertFree($trip->trip_date, $driver, $vehicle, $trip);
+        return DB::transaction(fn () => collect($drivers)
+            ->map(fn (Driver $driver) => $this->create($date, $driver, $vehicle, $note, $by, $createdDate))
+            ->values());
+    }
 
+    /**
+     * Work is given to a driver instead of a trip: it goes on the trip they have
+     * for that day. Without one, a trip is made for them on $vehicle; with no
+     * vehicle chosen the office is asked for it.
+     *
+     * @param  bool  $delivering  the trip has to deliver on $date (orders); otherwise it
+     *                            only has to be going on that day (vendor pickups)
+     */
+    public function forDriver(string $date, Driver $driver, ?Vehicle $vehicle = null, ?User $by = null, ?string $createdDate = null, bool $delivering = true): Trip
+    {
+        $theirs = Trip::query()->with('driver', 'vehicle')->where('driver_id', $driver->id);
+
+        $trip = $theirs->clone()->where('trip_date', $date)->first();
+
+        if ($trip === null && ! $delivering) {
+            $trip = $theirs->goingOn($date)->whereNull('ended_at')->orderBy('trip_date')->first();
+        }
+
+        if ($trip !== null) {
+            $trip->assertNotEnded();
+
+            return $trip;
+        }
+
+        if ($vehicle === null) {
+            throw ValidationException::withMessages([
+                'vehicle_id' => __(':name has no trip for this day. Choose a vehicle to make one.', ['name' => $driver->name]),
+            ]);
+        }
+
+        return $this->create($date, $driver, $vehicle, null, $by, $createdDate);
+    }
+
+    /**
+     * Number the trips "Trip 1, 2, 3..." within their delivery day, in the order
+     * they were made. The drivers of one vehicle are on the same trip.
+     *
+     * @template T of Collection<int, Trip>
+     *
+     * @param  T  $trips
+     * @return T
+     */
+    public function number(Collection $trips): Collection
+    {
+        $numbers = Trip::query()
+            ->whereIn('trip_date', $trips->pluck('trip_date')->unique())
+            ->orderBy('id')
+            ->get(['id', 'trip_date', 'vehicle_id'])
+            ->groupBy('trip_date')
+            ->map(fn (Collection $day) => $day->pluck('vehicle_id')->unique()->values()->flip());
+
+        $trips->each(function (Trip $trip) use ($numbers): void {
+            $trip->number = $numbers[$trip->trip_date][$trip->vehicle_id] + 1;
+        });
+
+        return $trips;
+    }
+
+    /**
+     * Change the driver or the vehicle of one driver's record, and the dates of
+     * the whole trip. Dates left out stay as they are.
+     */
+    public function update(Trip $trip, Driver $driver, Vehicle $vehicle, ?string $note = null, ?User $by = null, ?string $date = null, ?string $createdDate = null): Trip
+    {
+        $date ??= $trip->trip_date;
+        $createdDate ??= min($trip->created_date, $date);
+        $this->assertDates($createdDate, $date);
+        $this->assertFree($trip->trip_date, $driver, $trip);
+
+        $newDates = $date !== $trip->trip_date || $createdDate !== $trip->created_date;
         $oldVehicle = $trip->vehicle_id;
 
-        DB::transaction(function () use ($trip, $driver, $vehicle, $note, $oldVehicle) {
+        DB::transaction(function () use ($trip, $driver, $vehicle, $note, $oldVehicle, $newDates, $date, $createdDate) {
+            $moved = $oldVehicle !== $vehicle->id;
+            $joins = $moved ? $this->onVehicle($trip->trip_date, $vehicle->id)->first() : null;
+
             $trip->update([
                 'driver_id' => $driver->id,
                 'vehicle_id' => $vehicle->id,
-                // Moved to another vehicle: last in line there.
-                'shift' => $oldVehicle === $vehicle->id ? $trip->shift : $this->nextShiftNumber($trip->trip_date, $vehicle),
+                // Moved to another vehicle: last in line there, on that trip's dates.
+                'shift' => $moved ? $this->nextShiftNumber($trip->trip_date, $vehicle->id) : $trip->shift,
+                'created_date' => $joins->created_date ?? $trip->created_date,
                 'note' => $note,
             ]);
 
-            if ($oldVehicle !== $vehicle->id) {
+            if ($moved) {
                 $this->renumberShifts($trip->trip_date, $oldVehicle);
+            }
+
+            if ($newDates) {
+                $this->changeDates($trip, $date, $createdDate);
             }
         });
 
         return $this->announce($trip->refresh(), $by);
+    }
+
+    /** Both dates belong to the whole trip, so every driver on it moves along. */
+    private function changeDates(Trip $trip, string $date, string $createdDate): void
+    {
+        $drivers = $this->onVehicle($trip->trip_date, $trip->vehicle_id)->with('driver')->get();
+
+        if ($date !== $trip->trip_date) {
+            // Orders are for one day, and stock was counted on it.
+            $busy = $drivers->contains(fn (Trip $t) => $t->orders()->exists() || $t->pickups()->exists() || $t->stockMovements()->exists());
+
+            if ($busy) {
+                throw new BusinessRuleException(__('This trip already has orders, pickups or stock. Take them back first, then change its delivery date.'));
+            }
+        }
+
+        $tooEarly = $drivers->contains(fn (Trip $t) => $t->pickups()->whereHas('plan', fn ($q) => $q->where('plan_date', '<', $createdDate))->exists());
+
+        if ($tooEarly) {
+            throw new BusinessRuleException(__('This trip has a pickup planned before that created date.'));
+        }
+
+        foreach ($drivers as $row) {
+            if ($date !== $row->trip_date) {
+                $this->assertFree($date, $row->driver, $row);
+                $row->shift = $this->nextShiftNumber($date, $row->vehicle_id);
+            }
+
+            $row->fill(['trip_date' => $date, 'created_date' => $createdDate])->save();
+        }
+
+        // Joined a trip this vehicle already had on the new day.
+        $this->onVehicle($date, $trip->vehicle_id)->reorder()->update(['created_date' => $createdDate]);
     }
 
     /**
@@ -139,7 +274,7 @@ class TripService
         }
 
         DB::transaction(function () use ($trip) {
-            $trip->orders()->update(['trip_id' => null, 'sent_at' => null]);
+            $trip->orders()->update(['trip_id' => null, 'stop_number' => null, 'sent_at' => null]);
             $trip->pickups()->update(['trip_id' => null, 'sent_at' => null]);
             $trip->delete();
 
@@ -166,6 +301,8 @@ class TripService
             ]));
         }
 
+        $to->assertNotEnded();
+
         $result = DB::transaction(function () use ($from, $to, $moveOpenWork, $by): array {
             $stock = [];
 
@@ -180,9 +317,11 @@ class TripService
 
             if ($moveOpenWork) {
                 $orders = $this->orders->assign(
-                    $from->orders()->whereIn('status', OrderStatus::open())->get(),
+                    $from->orders()->whereIn('status', OrderStatus::open())->inRouteOrder()->get(),
                     $to,
                     $by,
+                    // The next driver goes on with the route as the first one was driving it.
+                    keepSequence: true,
                 );
 
                 // Pickups already on the first driver's phone appear on the next driver's straight away.
@@ -215,6 +354,152 @@ class TripService
         return $result;
     }
 
+    /**
+     * Send the whole trip to the driver's app in one go: its vendor pickups and its
+     * orders. Pickups of a plan that is not confirmed (or without a rate) wait.
+     *
+     * @return array{orders: int, pickups: int, waiting: int}
+     */
+    public function send(Trip $trip, ?User $by = null): array
+    {
+        $trip->assertNotEnded();
+
+        return DB::transaction(function () use ($trip, $by): array {
+            $pickups = $this->plans->sendTrip($trip, $by);
+
+            $orders = $this->orders->send(
+                $trip->orders()->whereIn('status', [OrderStatus::Pending, OrderStatus::Collected, OrderStatus::InTransit])->get(),
+                $by,
+            );
+
+            return ['orders' => $orders, 'pickups' => $pickups['sent'], 'waiting' => $pickups['waiting']];
+        });
+    }
+
+    /**
+     * The vehicle is emptied at the warehouse at the end of the trip. The driver
+     * says how much really came off it; what is missing (weight loss, dead birds)
+     * is written down as a loss, so nothing is left on the vehicle.
+     *
+     * @param  array<string, float>  $quantities  poultry type => unloaded (kg / pieces), for every type still on the vehicle
+     * @return array{returned: array<string, float>, lost: array<string, float>}
+     */
+    public function unload(Trip $trip, array $quantities, ?User $by = null): array
+    {
+        $trip->assertNotEnded();
+        $this->assertWorkDone($trip, __('The vehicle cannot be emptied yet: :orders delivery(s) and :pickups pickup(s) are not finished.'));
+
+        return DB::transaction(function () use ($trip, $quantities, $by): array {
+            // A second tap must not unload the same birds again.
+            Trip::query()->whereKey($trip->id)->lockForUpdate()->first();
+            $returned = [];
+            $lost = [];
+
+            foreach (PoultryType::cases() as $type) {
+                $left = $this->stock->tripBalance($trip, $type);
+
+                if ($left < 0.01) {
+                    continue;
+                }
+
+                if (! isset($quantities[$type->value])) {
+                    throw new BusinessRuleException(__('Enter how much :type you unloaded. There is still :quantity in the vehicle.', ['type' => __($type->label()), 'quantity' => $type->format($left)]));
+                }
+
+                $quantity = $quantities[$type->value];
+                $this->stock->assertOnVehicle($trip, $type, $quantity);
+                $quantity = round(min($quantity, $left), 2);
+                $short = round($left - $quantity, 2);
+
+                if ($quantity > 0) {
+                    $this->stock->returnToWarehouse($type, $quantity, $trip, $by);
+                    $returned[$type->value] = $quantity;
+                }
+
+                if ($short >= 0.01) {
+                    $this->stock->loss($type, $short, 'Short when the vehicle was unloaded', $trip, $by);
+                    $lost[$type->value] = $short;
+                }
+            }
+
+            return ['returned' => $returned, 'lost' => $lost];
+        });
+    }
+
+    /**
+     * The trip is finished: it leaves the driver's app, whatever day it is for.
+     * Everything on it has to be collected and delivered (or marked as not
+     * delivered), and the vehicle has to be empty.
+     */
+    public function end(Trip $trip, ?User $by = null): Trip
+    {
+        if ($trip->isEnded()) {
+            return $trip;
+        }
+
+        $this->assertWorkDone($trip, __('The trip cannot end yet: :orders delivery(s) and :pickups pickup(s) are not finished. Finish them, or ask the office to take them back.'));
+        $this->assertEmpty($trip);
+
+        $trip->update([
+            'status' => TripStatus::Completed,
+            'completed_at' => $trip->completed_at ?? now(),
+            'ended_at' => now(),
+        ]);
+
+        $trip->loadMissing('driver', 'vehicle');
+        Activity::log('trip.ended', "Ended the trip of {$trip->label()} for {$trip->trip_date}", $trip, user: $by);
+
+        return $trip;
+    }
+
+    /** @param  string  $message  with :orders and :pickups still in it */
+    private function assertWorkDone(Trip $trip, string $message): void
+    {
+        $orders = $trip->orders()->whereIn('status', OrderStatus::open())->count();
+        $pickups = $trip->pickups()->where('status', PickupStatus::Pending)->count();
+
+        if ($orders + $pickups > 0) {
+            throw new BusinessRuleException(strtr($message, [':orders' => (string) $orders, ':pickups' => (string) $pickups]));
+        }
+    }
+
+    private function assertEmpty(Trip $trip): void
+    {
+        $left = collect(PoultryType::cases())
+            ->mapWithKeys(fn (PoultryType $type) => [$type->value => $this->stock->tripBalance($trip, $type)])
+            ->filter(fn (float $quantity) => $quantity >= 0.01);
+
+        if ($left->isEmpty()) {
+            return;
+        }
+
+        $stock = $left->map(fn (float $quantity, string $type) => PoultryType::from($type)->format($quantity).' '.__(PoultryType::from($type)->label()))->implode(', ');
+        $next = $trip->nextShift()?->load('driver');
+
+        throw new BusinessRuleException($next === null
+            ? __('There is still :stock in the vehicle. Unload it in the warehouse first, then end the trip.', ['stock' => $stock])
+            : __('There is still :stock in the vehicle. Unload it in the warehouse, or let the office hand it to :name, then end the trip.', ['stock' => $stock, 'name' => $next->driver->name]));
+    }
+
+    /** Ended by mistake, or there is more to do: back on the driver's app. */
+    public function reopen(Trip $trip, ?User $by = null): Trip
+    {
+        if (! $trip->isEnded()) {
+            return $trip;
+        }
+
+        $trip->update([
+            'status' => $trip->dispatched_at === null ? TripStatus::Planned : TripStatus::Dispatched,
+            'completed_at' => null,
+            'ended_at' => null,
+        ]);
+
+        $trip->loadMissing('driver', 'vehicle');
+        Activity::log('trip.reopened', "Reopened the trip of {$trip->label()} for {$trip->trip_date}", $trip, user: $by);
+
+        return $trip;
+    }
+
     private function announce(Trip $trip, ?User $by): Trip
     {
         $trip->load('driver', 'vehicle');
@@ -226,8 +511,8 @@ class TripService
         return $trip;
     }
 
-    /** A driver drives one vehicle a day; a vehicle may be shared by several drivers in turn. */
-    private function assertFree(string $date, Driver $driver, Vehicle $vehicle, ?Trip $except = null): void
+    /** A driver is on one trip per delivery day; a vehicle may be shared by several drivers in turn. */
+    private function assertFree(string $date, Driver $driver, ?Trip $except = null): void
     {
         $taken = Trip::query()
             ->where('trip_date', $date)
@@ -236,23 +521,36 @@ class TripService
             ->exists();
 
         if ($taken) {
-            throw new BusinessRuleException(__(':name already has a vehicle on this day.', ['name' => $driver->name]));
+            throw new BusinessRuleException(__(':name already has a trip for this day.', ['name' => $driver->name]));
         }
     }
 
-    private function nextShiftNumber(string $date, Vehicle $vehicle): int
+    private function assertDates(string $createdDate, string $date): void
     {
-        return (int) Trip::query()->where('trip_date', $date)->where('vehicle_id', $vehicle->id)->max('shift') + 1;
+        if ($createdDate > $date) {
+            throw new BusinessRuleException(__('The created date cannot be after the delivery date.'));
+        }
+    }
+
+    /**
+     * The drivers' records of the trip this vehicle makes for a day, in shift order.
+     *
+     * @return Builder<Trip>
+     */
+    private function onVehicle(string $date, int $vehicleId): Builder
+    {
+        return Trip::query()->where('trip_date', $date)->where('vehicle_id', $vehicleId)->orderBy('shift')->orderBy('id');
+    }
+
+    private function nextShiftNumber(string $date, int $vehicleId): int
+    {
+        return (int) $this->onVehicle($date, $vehicleId)->reorder()->max('shift') + 1;
     }
 
     /** Close the gap a removed (or moved) driver left: 1, 3 becomes 1, 2. */
     private function renumberShifts(string $date, int $vehicleId): void
     {
-        Trip::query()
-            ->where('trip_date', $date)
-            ->where('vehicle_id', $vehicleId)
-            ->orderBy('shift')
-            ->orderBy('id')
+        $this->onVehicle($date, $vehicleId)
             ->get()
             ->each(function (Trip $trip, int $i) {
                 if ($trip->shift !== $i + 1) {

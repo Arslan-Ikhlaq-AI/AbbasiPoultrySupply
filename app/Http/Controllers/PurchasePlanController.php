@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\PickupStatus;
 use App\Enums\PoultryType;
 use App\Enums\Unit;
+use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\PlanItemRequest;
 use App\Http\Requests\StockQuantityRequest;
@@ -19,8 +20,10 @@ use App\Models\Vendor;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
+use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,9 +34,10 @@ use Inertia\Response;
  */
 class PurchasePlanController extends Controller
 {
+    use GivesWork;
     use WorksWithDates;
 
-    public function index(Request $request, PurchasePlanService $plans, OrderService $orders, StockService $stock): Response
+    public function index(Request $request, PurchasePlanService $plans, OrderService $orders, StockService $stock, TripService $trips): Response
     {
         $date = $this->dateFrom($request);
         $plan = $plans->forDate($date)->load('items.vendor', 'items.trip.driver', 'items.trip.vehicle', 'items.collector');
@@ -50,9 +54,11 @@ class PurchasePlanController extends Controller
                 DailyRate::query()->with('vendor')->settlingOn($date)->orderBy('rate')->get(),
             )->resolve($request),
             'vendors' => Vendor::query()->active()->orderBy('name')->get(['id', 'name', 'kind']),
-            'trips' => TripResource::collection(
-                Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->get(),
-            )->resolve($request),
+            // Trips that can collect on this day: made by then, and not past their delivery day.
+            'trips' => TripResource::collection($trips->number(
+                Trip::query()->with('driver', 'vehicle')->goingOn($date)->orderBy('trip_date')->orderBy('id')->get(),
+            ))->resolve($request),
+            ...$this->fleetOptions(),
             // Per type: what customers ordered, what is planned, what the warehouse has,
             // and how this plan uses the warehouse (skip it, part of it, or buy extra for it).
             'needs' => collect(PoultryType::cases())->map(function (PoultryType $type) use ($plan, $plans, $demand, $active, $balances): array {
@@ -134,17 +140,25 @@ class PurchasePlanController extends Controller
         return back();
     }
 
-    /** Give many pickups to one driver: the chosen ones, or all without a driver. */
+    /**
+     * Give many pickups (the chosen ones, or all without a driver) to a trip, or to
+     * a driver: their trip for the day, made now when there is none.
+     */
     public function assignDriver(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
     {
         $data = $request->validate([
-            'trip_id' => ['required', 'integer', 'exists:trips,id'],
             'item_ids' => ['nullable', 'array'],
             'item_ids.*' => ['integer'],
+            ...$this->targetRules(),
+            'driver_id' => ['required_without:trip_id', 'nullable', 'integer', 'exists:drivers,id'],
         ]);
 
-        $trip = $this->one(Trip::class, $data['trip_id']);
-        $count = $plans->assignMany($plan, $trip, isset($data['item_ids']) ? array_map('intval', $data['item_ids']) : null);
+        [$trip, $count] = DB::transaction(function () use ($data, $plan, $plans, $request): array {
+            $trip = $this->targetTrip($data, $plan->plan_date, $request->user(), delivering: false);
+            abort_if($trip === null, 422);
+
+            return [$trip, $plans->assignMany($plan, $trip, isset($data['item_ids']) ? array_values(array_map('intval', $data['item_ids'])) : null)];
+        });
 
         $this->toast(trans_choice(':count pickup given to :name.|:count pickups given to :name.', $count, [
             'count' => $count,

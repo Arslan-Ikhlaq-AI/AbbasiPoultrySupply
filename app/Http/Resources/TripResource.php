@@ -18,11 +18,17 @@ class TripResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            // The delivery date (also as "delivery_date"), and the day the trip was made.
             'date' => $this->trip_date,
+            'delivery_date' => $this->trip_date,
+            'created_date' => $this->created_date,
+            // "Trip 1": its number on the delivery day, on pages that work it out.
+            'trip_number' => $this->when($this->resource->number !== null, $this->resource->number),
             'status' => $this->status->value,
             'note' => $this->note,
             'dispatched_at' => $this->dispatched_at?->toIso8601String(),
             'completed_at' => $this->completed_at?->toIso8601String(),
+            'ended_at' => $this->ended_at?->toIso8601String(),
             'label' => $this->label(),
             // The vehicle can be shared in shifts: shift 1 has it first, then hands it to shift 2.
             'shift' => $this->shift,

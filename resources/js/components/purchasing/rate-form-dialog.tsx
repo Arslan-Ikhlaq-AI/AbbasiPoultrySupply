@@ -188,7 +188,7 @@ function TypeChoice({
                                 {info.label}
                             </span>
                             <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                                {PER_UNIT_LABEL[info.rateUnit]}
+                                {PER_UNIT_LABEL[info.tradeUnit]}
                             </span>
                         </span>
                         {selected && (
@@ -372,7 +372,7 @@ function RateFields({
                     <div className="leading-tight">
                         <p className="text-sm font-bold">{info.label}</p>
                         <p className="text-xs text-muted-foreground">
-                            {PER_UNIT_LABEL[info.rateUnit]}
+                            {PER_UNIT_LABEL[info.tradeUnit]}
                         </p>
                     </div>
                 </div>

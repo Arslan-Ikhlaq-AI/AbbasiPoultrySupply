@@ -4,9 +4,15 @@ import { Field, FormDialog, QuantityInput, TypeBadge } from '@/components/app';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { VendorAvatar } from '@/components/purchasing/vendor-avatar';
 import { Input } from '@/components/ui/input';
-import { formatRate, formatRupees } from '@/lib/format';
+import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatQtyLong, POULTRY, rateSuffix } from '@/lib/poultry';
+import {
+    formatQty,
+    formatQtyLong,
+    formatTradeRate,
+    POULTRY,
+    rateSuffix,
+} from '@/lib/poultry';
 import type { Pickup } from '@/types/app';
 
 type DialogProps = {
@@ -28,7 +34,7 @@ function PickupSummary({ item }: { item: Pickup }) {
             </div>
             {item.rate !== null && (
                 <span className="shrink-0 text-end text-sm font-bold tabular-nums">
-                    {formatRate(item.rate)}
+                    {formatTradeRate(item.poultry_type, item.rate)}
                     <span className="text-xs font-medium text-muted-foreground">
                         {rateSuffix(item.poultry_type)}
                     </span>

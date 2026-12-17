@@ -102,13 +102,14 @@ class SummaryReportController extends Controller
             ['Still owed on these orders', $o['owed']],
             [],
             ['BY TYPE'],
-            ['Type', 'Bought qty', 'Bought amount', 'Buy rate', 'Sold qty', 'Sold amount', 'Sell rate', 'Lost qty', 'Profit'],
+            ['Type', 'Unit', 'Bought qty', 'Bought amount', 'Buy rate', 'Sold qty', 'Sold amount', 'Sell rate', 'Lost qty', 'Profit'],
         ];
 
         foreach ($r['types'] as $type) {
+            $kind = PoultryType::from($type['poultry_type']);
             $rows[] = [
-                PoultryType::from($type['poultry_type'])->label(), $type['bought_quantity'], $type['bought_amount'], $type['buy_rate'],
-                $type['sold_quantity'], $type['sold_amount'], $type['sell_rate'], $type['lost_quantity'], $type['profit'],
+                $kind->label(), $kind->tradeUnit()->short(), $kind->toTrade($type['bought_quantity']), $type['bought_amount'], $kind->rateToTrade($type['buy_rate']),
+                $kind->toTrade($type['sold_quantity']), $type['sold_amount'], $kind->rateToTrade($type['sell_rate']), $kind->toTrade($type['lost_quantity']), $type['profit'],
             ];
         }
 

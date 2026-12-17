@@ -70,7 +70,7 @@ export default function Trips({
     return (
         <Page
             eyebrow={t("Settlement")}
-            title={t("All trips")}
+            title={t("Trip report")}
             description={t(
                 "Each trip is one vehicle with all its drivers: what went on it, what every customer got, what is left on it and the money taken.",
             )}
@@ -90,7 +90,7 @@ export default function Trips({
             <style>{PRINT_CSS}</style>
             <p className="hidden text-lg font-bold print:block">
                 {t("Abbasi Poultry Supply · :print_title", {
-                    print_title: t("All trips"),
+                    print_title: t("Trip report"),
                 })}{" "}
                 · {rangeLabel(filters.from, filters.to)}
             </p>
@@ -242,5 +242,5 @@ export default function Trips({
 }
 
 Trips.layout = {
-    breadcrumbs: [{ title: t("All trips"), href: tripsRoute() }],
+    breadcrumbs: [{ title: t("Trip report"), href: tripsRoute() }],
 };

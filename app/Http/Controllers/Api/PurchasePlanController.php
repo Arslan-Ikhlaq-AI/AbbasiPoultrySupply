@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\PlanItemRequest;
 use App\Http\Requests\StockQuantityRequest;
@@ -14,12 +15,15 @@ use App\Models\Vendor;
 use App\Services\PurchasePlanService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The plan for a day is addressed by its date: /purchase-plans/2026-12-03
  */
 class PurchasePlanController extends Controller
 {
+    use GivesWork;
+
     public function __construct(private readonly PurchasePlanService $plans) {}
 
     public function show(string $date): PurchasePlanResource
@@ -62,12 +66,15 @@ class PurchasePlanController extends Controller
         return response()->json(null, 204);
     }
 
-    /** POST /purchase-plan-items/{item}/assign  {trip_id: 5|null} */
+    /** POST /purchase-plan-items/{item}/assign  {trip_id: 5|null} or {driver_id: 3, vehicle_id: 2} */
     public function assignItem(Request $request, PurchasePlanItem $item): PickupResource
     {
-        $data = $request->validate(['trip_id' => ['nullable', 'integer', 'exists:trips,id']]);
+        $data = $request->validate($this->targetRules());
 
-        return $this->pickup($this->plans->assign($item, $this->maybe(Trip::class, $data['trip_id'] ?? null)));
+        return DB::transaction(fn () => $this->pickup($this->plans->assign(
+            $item,
+            $this->targetTrip($data, $item->plan->plan_date, $request->user(), delivering: false),
+        )));
     }
 
     public function collectItem(StockQuantityRequest $request, PurchasePlanItem $item): PickupResource
