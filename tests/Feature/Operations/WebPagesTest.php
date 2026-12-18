@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Operations;
 
+use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
 use App\Enums\UserRole;
 use App\Models\Customer;
@@ -40,7 +41,6 @@ class WebPagesTest extends TestCase
         $plans = app(PurchasePlanService::class);
         $plan = $plans->forDate($today);
         $pickup = $plans->addItem($plan, $vendor, PoultryType::Broiler, 300, 520, $trip);
-        $plans->confirm($plan);
         $plans->collect($pickup, 300);
 
         $customer = Customer::factory()->create(['opening_balance' => 2000]);
@@ -318,17 +318,19 @@ class WebPagesTest extends TestCase
         $this->get(route('activity.index'))->assertForbidden();
     }
 
-    public function test_the_driver_page_shows_only_the_drivers_own_sent_tasks(): void
+    public function test_the_driver_page_shows_only_the_drivers_own_checked_tasks(): void
     {
         $user = User::factory()->role(UserRole::Driver)->create();
         $trip = Trip::factory()->create(['driver_id' => Driver::factory()->create(['user_id' => $user->id])->id]);
         $orders = app(OrderService::class);
         $this->setSellingRates();
 
+        // Given to the driver: on the phone at once. One that still needs checking waits,
+        // and so does another driver's.
         $mine = Order::factory()->withItem()->create();
-        $notSent = Order::factory()->withItem()->create();
-        $orders->assign([$mine, $notSent], $trip);
-        $orders->send([$mine->fresh()]);
+        $toCheck = Order::factory()->withItem()->create(['status' => OrderStatus::NeedsConfirmation]);
+        $orders->assign([$mine, $toCheck], $trip);
+        $orders->assign([Order::factory()->withItem()->create()], Trip::factory()->create());
 
         $this->actingAs($user)
             ->get(route('driver.index'))

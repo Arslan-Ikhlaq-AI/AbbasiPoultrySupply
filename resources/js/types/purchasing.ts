@@ -1,6 +1,7 @@
 import type { PoultryType } from '@/lib/poultry';
 
-export type RateSource = 'manual' | 'whatsapp';
+/** form: the vendor filled in their own rate form link. */
+export type RateSource = 'manual' | 'whatsapp' | 'form';
 
 /** A farm we buy from directly, or a broker (middleman). */
 export type VendorKind = 'vendor' | 'broker';
@@ -29,6 +30,8 @@ export type Vendor = VendorSummary & {
     /** What WE owe the vendor now (negative = we paid in advance). */
     balance: number;
     rates_count: number;
+    /** The vendor's own rate form, to send them on WhatsApp. */
+    form_url: string;
     latest_rate: {
         rate: number;
         date: string;

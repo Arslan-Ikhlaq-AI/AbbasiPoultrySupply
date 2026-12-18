@@ -10,7 +10,7 @@ import {
     Phone,
     RotateCcw,
     Route,
-    Send,
+    Smartphone,
     Store,
     Trash2,
     Truck,
@@ -22,6 +22,7 @@ import AssignmentController from '@/actions/App/Http/Controllers/AssignmentContr
 import OrderController from '@/actions/App/Http/Controllers/OrderController';
 import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
 import {
+    OnPhonePill,
     OrderStatusPill,
     PickupStatusPill,
     Pill,
@@ -34,10 +35,16 @@ import type { LeftOver } from '@/components/fleet/end-trip-dialog';
 import { RouteRoad } from '@/components/route/route-road';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
-import { farmText, formatQty, formatQtyLong } from '@/lib/poultry';
+import {
+    farmText,
+    formatDeliveryQty,
+    formatQty,
+    formatQtyLong,
+} from '@/lib/poultry';
 import { tripStops, truckPlace } from '@/lib/trip-route';
 import { shiftLabel } from '@/lib/trips';
 import { index as ordersIndex } from '@/routes/orders';
+import { index as purchasePlanIndex } from '@/routes/purchase-plan';
 import type { Order, Pickup, Trip } from '@/types/app';
 import type { RouteFormDefinition } from '@/wayfinder';
 
@@ -50,7 +57,6 @@ export type TripWithTasks = Trip & {
 };
 
 const OPEN = ['needs_confirmation', 'pending', 'collected', 'in_transit'];
-const SENDABLE = ['pending', 'collected', 'in_transit'];
 
 const isDelivered = (order: Order) =>
     order.status === 'delivered' || order.status === 'partially_delivered';
@@ -81,15 +87,13 @@ export function TripCard({
     const { orders, pickups } = trip;
     const collected = pickups.filter((p) => p.status === 'collected').length;
     const delivered = orders.filter(isDelivered).length;
-    const sendable = orders.filter((o) => SENDABLE.includes(o.status));
-    const toCollect = pickups.filter((p) => p.status === 'pending');
-    const notSent =
-        sendable.filter((o) => !o.sent_at).length +
-        toCollect.filter((p) => !p.sent_at).length;
-    const canSend = sendable.length + toCollect.length > 0;
     const needChecking = orders.filter(
         (o) => o.status === 'needs_confirmation',
     ).length;
+    // A pickup only waits when it has no rate: with one it is on the phone already.
+    const needRate = pickups.filter(
+        (p) => p.status === 'pending' && p.rate === null,
+    );
 
     return (
         <Panel>
@@ -211,10 +215,14 @@ export function TripCard({
                                 : null
                         }
                         pills={
-                            pickup.status === 'pending' ? (
-                                <SentPill sent={pickup.sent_at !== null} />
-                            ) : (
+                            pickup.status !== 'pending' ? (
                                 <PickupStatusPill status={pickup.status} />
+                            ) : pickup.sent_at !== null ? (
+                                <OnPhonePill />
+                            ) : (
+                                <Pill tone="warning" icon={AlertTriangle}>
+                                    {t('Needs a rate')}
+                                </Pill>
                             )
                         }
                     >
@@ -306,10 +314,8 @@ export function TripCard({
                             pills={
                                 <>
                                     <OrderStatusPill status={order.status} />
-                                    {open && (
-                                        <SentPill
-                                            sent={order.sent_at !== null}
-                                        />
+                                    {open && order.sent_at !== null && (
+                                        <OnPhonePill />
                                     )}
                                 </>
                             }
@@ -325,17 +331,18 @@ export function TripCard({
                                         ? t(
                                               ':delivered_quantity of :quantity',
                                               {
-                                                  delivered_quantity: formatQty(
-                                                      item.poultry_type,
-                                                      item.delivered_quantity,
-                                                  ),
+                                                  delivered_quantity:
+                                                      formatDeliveryQty(
+                                                          item.poultry_type,
+                                                          item.delivered_quantity,
+                                                      ),
                                                   quantity: formatQty(
                                                       item.poultry_type,
                                                       item.quantity,
                                                   ),
                                               },
                                           )
-                                        : formatQtyLong(
+                                        : formatDeliveryQty(
                                               item.poultry_type,
                                               item.quantity,
                                           )}
@@ -351,9 +358,11 @@ export function TripCard({
                 <div className="mt-4 px-4 sm:px-5">
                     <Hint icon={AlertTriangle}>
                         {needChecking === 1
-                            ? t('1 order needs checking before it can be sent.')
+                            ? t(
+                                  '1 order needs checking before the driver gets it.',
+                              )
                             : t(
-                                  ':need_checking orders need checking before they can be sent.',
+                                  ':need_checking orders need checking before the driver gets them.',
                                   { need_checking: needChecking },
                               )}{' '}
                         <Link
@@ -363,6 +372,30 @@ export function TripCard({
                             className="font-semibold underline underline-offset-2"
                         >
                             {t('Open Orders')}
+                        </Link>
+                    </Hint>
+                </div>
+            )}
+            {needRate.length > 0 && (
+                <div className="mt-4 px-4 sm:px-5">
+                    <Hint icon={AlertTriangle}>
+                        {needRate.length === 1
+                            ? t(
+                                  '1 pickup needs a rate before the driver gets it.',
+                              )
+                            : t(
+                                  ':count pickups need a rate before the driver gets them.',
+                                  { count: needRate.length },
+                              )}{' '}
+                        <Link
+                            href={purchasePlanIndex.url({
+                                query: {
+                                    date: needRate[0].plan_date ?? trip.date,
+                                },
+                            })}
+                            className="font-semibold underline underline-offset-2"
+                        >
+                            {t('Open purchase plan')}
                         </Link>
                     </Hint>
                 </div>
@@ -381,19 +414,16 @@ export function TripCard({
                     </PostButton>
                 ) : (
                     <>
-                        <PostButton
-                            action={AssignmentController.send.form(trip.id)}
-                            variant={
-                                notSent > 0 || !canSend ? 'default' : 'outline'
-                            }
-                            disabled={!canSend}
-                            className="h-12 min-w-0 flex-1 basis-52 rounded-xl text-base font-bold"
-                        >
-                            <Send />
-                            {canSend && notSent === 0
-                                ? t('Send again')
-                                : t('Send to driver app')}
-                        </PostButton>
+                        {/* Nothing to send: what is given to the driver is on the phone. */}
+                        <p className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-sm font-medium text-muted-foreground">
+                            <Smartphone
+                                className="size-4 shrink-0"
+                                aria-hidden="true"
+                            />
+                            {t(
+                                'What you give this driver shows on their phone at once.',
+                            )}
+                        </p>
                         <Button
                             variant="outline"
                             onClick={onEnd}
@@ -525,18 +555,6 @@ function TaskRow({
                 )}
             </div>
         </li>
-    );
-}
-
-function SentPill({ sent }: { sent: boolean }) {
-    return sent ? (
-        <Pill tone="good" icon={Send}>
-            {t('Sent to driver')}
-        </Pill>
-    ) : (
-        <Pill tone="warning" icon={Send}>
-            {t('Not sent yet')}
-        </Pill>
     );
 }
 

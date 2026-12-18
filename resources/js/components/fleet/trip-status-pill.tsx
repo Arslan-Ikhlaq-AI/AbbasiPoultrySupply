@@ -1,9 +1,12 @@
-import { CheckCircle2, Clock, Flag, Send } from 'lucide-react';
+import { CheckCircle2, Clock, Flag, Smartphone } from 'lucide-react';
 import { Pill } from '@/components/app';
 import { t } from '@/lib/i18n';
 import type { Trip } from '@/types/app';
 
-/** Planned -> Sent -> Done (everything delivered) -> Ended (off the driver's app). */
+/**
+ * Planned (nothing given yet) -> With driver (work is on the phone) -> Done
+ * (everything delivered) -> Ended (off the driver's app).
+ */
 export function TripStatusPill({
     trip,
 }: {
@@ -18,8 +21,8 @@ export function TripStatusPill({
             {t('Done')}
         </Pill>
     ) : trip.status === 'dispatched' ? (
-        <Pill tone="info" icon={Send}>
-            {t('Sent')}
+        <Pill tone="info" icon={Smartphone}>
+            {t('With driver')}
         </Pill>
     ) : (
         <Pill tone="muted" icon={Clock}>

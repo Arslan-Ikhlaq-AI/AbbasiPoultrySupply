@@ -5,11 +5,11 @@ export { Field, moneyInputClass, RupeePrefix } from './field';
 export { FormDialog } from './form-dialog';
 export { Page } from './page';
 export {
+    OnPhonePill,
     OrderStatusPill,
     PaymentPill,
     PickupStatusPill,
     Pill,
-    SentPill,
 } from './pill';
 export type { Tone } from './pill';
 export { PostButton } from './post-button';

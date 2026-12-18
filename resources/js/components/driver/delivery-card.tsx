@@ -13,7 +13,7 @@ import { ContactButtons } from '@/components/driver/contact-buttons';
 import { Button } from '@/components/ui/button';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatQtyLong } from '@/lib/poultry';
+import { formatDeliveryQty, formatQty } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import type { Order } from '@/types/app';
 
@@ -68,7 +68,10 @@ export function DeliveryCard({
                             className="px-3 py-1.5 text-sm"
                         />
                         <span className="text-2xl font-bold tabular-nums">
-                            {formatQtyLong(item.poultry_type, item.quantity)}
+                            {formatDeliveryQty(
+                                item.poultry_type,
+                                item.quantity,
+                            )}
                         </span>
                     </li>
                 ))}

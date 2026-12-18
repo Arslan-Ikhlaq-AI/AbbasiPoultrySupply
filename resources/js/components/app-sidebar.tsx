@@ -1,13 +1,20 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
+    Banknote,
     BarChart3,
+    CalendarCheck,
+    ChartPie,
     ClipboardList,
+    HandCoins,
     LayoutGrid,
     MessageSquareText,
-    Receipt,
+    ReceiptText,
+    ShoppingCart,
     SlidersHorizontal,
     Smartphone,
     Store,
+    Tags,
+    Truck,
     Wallet,
     Warehouse,
 } from 'lucide-react';
@@ -15,6 +22,7 @@ import AppLogo from '@/components/app-logo';
 import { NavFooter } from '@/components/nav-footer';
 import { NavGroups, NavMain } from '@/components/nav-main';
 import type { NavGroup } from '@/components/nav-main';
+import type { NavItem } from '@/types';
 import {
     Sidebar,
     SidebarContent,
@@ -31,12 +39,9 @@ import { index as contactRequestsIndex } from '@/routes/contact-requests';
 import { index as customersIndex } from '@/routes/customers';
 import { index as deliveryRouteIndex } from '@/routes/delivery-route';
 import { index as driverIndex } from '@/routes/driver';
-import {
-    create as expenseCreate,
-    index as expensesIndex,
-} from '@/routes/expenses';
+import { index as expensesIndex } from '@/routes/expenses';
 import { index as driversIndex } from '@/routes/drivers';
-import { create as orderCreate, index as ordersIndex } from '@/routes/orders';
+import { index as ordersIndex } from '@/routes/orders';
 import {
     bills as paymentBills,
     history as paymentHistory,
@@ -51,6 +56,7 @@ import {
 } from '@/routes/reports';
 import {
     accounts as accountSettlement,
+    close as closeDay,
     drivers as driverSettlement,
     trips as tripsIndex,
 } from '@/routes/settlements';
@@ -68,24 +74,14 @@ import { index as webhooksIndex } from '@/routes/webhooks';
 import { index as whatsappIndex } from '@/routes/whatsapp';
 
 /*
-| The menu follows the working day from top to bottom:
-| buy -> sell and send out -> collect money -> count stock, with
-| Configuration (people, drivers, vehicles, integrations) last.
-| Each heading opens to show its pages, and each person only sees
-| the parts their role may open. Personal settings (profile,
-| password, appearance) are in the account menu at the bottom.
+| The menu is the working day, top to bottom, as single links:
+| today -> rates -> orders -> purchase plan -> trips -> collect money ->
+| pay vendors -> expenses -> stock -> close the day -> overall summary.
+| Everything that is not daily work sits under "More": people, money,
+| reports and setup. Each person only sees the
+| parts their role may open. Personal settings (profile, password,
+| appearance) are in the account menu at the bottom.
 */
-
-const warehouse: NavGroup = {
-    title: t('Warehouse'),
-    icon: Warehouse,
-    items: [
-        { title: t('Stock'), href: warehouseIndex() },
-        { title: t('Daily stock report'), href: warehouseDaily() },
-        { title: t('Overall stock report'), href: warehouseReport() },
-        { title: t('Bulk purchase'), href: bulkPurchasesIndex() },
-    ],
-};
 
 export function AppSidebar() {
     const { url, props } = usePage();
@@ -106,54 +102,125 @@ export function AppSidebar() {
         isActive: isCurrentOrParentUrl(customersIndex()),
     };
 
-    const orders: NavGroup = {
-        title: t('Orders'),
-        icon: ClipboardList,
+    // The working day, in the order it is done.
+    const day: NavItem[] = [
+        ...(can.office
+            ? [{ title: t('Today'), href: dashboard(), icon: LayoutGrid }]
+            : []),
+        ...(can.operations
+            ? [
+                  { title: t('Vendor rates'), href: ratesIndex(), icon: Tags },
+                  // Also lit on the quick sheet and while making or editing an order.
+                  {
+                      title: t('Orders'),
+                      href: ordersIndex(),
+                      icon: ClipboardList,
+                      isActive: url.startsWith('/orders'),
+                  },
+                  {
+                      title: t('Purchase plan'),
+                      href: purchasePlanIndex(),
+                      icon: ShoppingCart,
+                  },
+                  {
+                      title: t('Trips'),
+                      href: assignmentsIndex(),
+                      icon: Truck,
+                      isActive: url.startsWith('/assignments'),
+                  },
+              ]
+            : []),
+        ...(can.payments
+            ? [
+                  {
+                      title: t('Collect money'),
+                      href: collectionsIndex(),
+                      icon: HandCoins,
+                      isActive: url.startsWith('/collections'),
+                  },
+              ]
+            : []),
+        // The money going out: what we pay the vendors, and the expenses.
+        ...(can.payments && can.operations
+            ? [
+                  {
+                      title: t('Pay vendors'),
+                      href: vendorPaymentsIndex(),
+                      icon: Banknote,
+                      isActive: url.startsWith('/payments/vendors'),
+                  },
+              ]
+            : []),
+        ...(can.payments
+            ? [
+                  // Also lit while adding or editing an expense.
+                  {
+                      title: t('Expenses'),
+                      href: expensesIndex(),
+                      icon: ReceiptText,
+                      isActive: url.startsWith('/expenses'),
+                  },
+              ]
+            : []),
+        ...(can.operations
+            ? [
+                  {
+                      title: t('Stock'),
+                      href: warehouseIndex(),
+                      icon: Warehouse,
+                      isActive: isCurrentUrl(warehouseIndex()),
+                  },
+              ]
+            : []),
+        ...(can.reports
+            ? [
+                  {
+                      title: t('Close the day'),
+                      href: closeDay(),
+                      icon: CalendarCheck,
+                      isActive: url.startsWith('/settlements/close'),
+                  },
+                  {
+                      title: t('Overall summary'),
+                      href: reportsSummary(),
+                      icon: ChartPie,
+                      isActive: url.startsWith('/reports/summary'),
+                  },
+              ]
+            : []),
+        ...(can.operations
+            ? [
+                  {
+                      title: t('Website messages'),
+                      href: contactRequestsIndex(),
+                      icon: MessageSquareText,
+                      badge: props.unansweredMessages,
+                  },
+              ]
+            : []),
+    ];
+
+    const people: NavGroup = {
+        title: t('Customers & vendors'),
+        icon: Store,
         items: [
-            { title: t('Create order'), href: orderCreate() },
-            // Also lit while editing an order (/orders/1/edit).
-            {
-                title: t('All orders'),
-                href: ordersIndex(),
-                isActive:
-                    isCurrentUrl(ordersIndex()) ||
-                    /^\/orders\/\d+\/edit/.test(url),
-            },
-            // Who drives what today, and sending the orders out.
-            { title: t('Trips & drivers'), href: assignmentsIndex() },
-            // Every trip of every day: running or ended.
-            { title: t('All trips'), href: allTripsIndex() },
             customers,
             // Which customer is visited first, second, third...
             { title: t('Delivery route'), href: deliveryRouteIndex() },
-        ],
-    };
-
-    const vendors: NavGroup = {
-        title: t('Vendors'),
-        icon: Store,
-        items: [
             // Also lit while adding or editing a vendor (/vendors/create, /vendors/1/edit).
             {
                 title: t('All vendors'),
                 href: vendorsIndex(),
                 isActive: isCurrentOrParentUrl(vendorsIndex()),
             },
-            { title: t('Vendor rates'), href: ratesIndex() },
-            { title: t('Purchase plan'), href: purchasePlanIndex() },
+            { title: t('Bulk purchase'), href: bulkPurchasesIndex() },
         ],
     };
 
-    const payments: NavGroup = {
+    const money: NavGroup = {
         title: t('Payments'),
         icon: Wallet,
         items: [
-            // Yesterday's deliveries, customer by customer, to collect.
-            {
-                title: t('Daily collection'),
-                href: collectionsIndex(),
-                isActive: url.startsWith('/collections'),
-            },
             { title: t('Who owes'), href: paymentsIndex() },
             { title: t('Bills'), href: paymentBills() },
             // Also lit while looking at one receipt (/payments/receipts/R…).
@@ -164,27 +231,8 @@ export function AppSidebar() {
                     isCurrentUrl(paymentHistory()) ||
                     url.startsWith('/payments/receipts/'),
             },
-            ...(can.operations
-                ? [{ title: t('Pay vendors'), href: vendorPaymentsIndex() }]
-                : []),
             // Staff who cannot see Orders (the accountant) find it here.
             ...(can.operations ? [] : [customers]),
-        ],
-    };
-
-    const expenses: NavGroup = {
-        title: t('Expenses'),
-        icon: Receipt,
-        items: [
-            // Also lit while editing an expense (/expenses/1/edit).
-            {
-                title: t('All expenses'),
-                href: expensesIndex(),
-                isActive:
-                    isCurrentUrl(expensesIndex()) ||
-                    /^\/expenses\/\d+\/edit/.test(url),
-            },
-            { title: t('Add expense'), href: expenseCreate() },
         ],
     };
 
@@ -197,7 +245,6 @@ export function AppSidebar() {
                 href: reportsDaily(),
                 isActive: url.startsWith('/reports/daily'),
             },
-            { title: t('Overall summary'), href: reportsSummary() },
             // Lit whatever customer, dates or type are chosen.
             {
                 title: t('Customer report'),
@@ -205,13 +252,27 @@ export function AppSidebar() {
                 isActive: isCurrentUrl(reportsIndex()),
             },
             { title: t('Trip report'), href: tripsIndex() },
+            ...(can.operations
+                ? [
+                      // Every trip of every day: running or ended.
+                      { title: t('All trips'), href: allTripsIndex() },
+                      {
+                          title: t('Daily stock report'),
+                          href: warehouseDaily(),
+                      },
+                      {
+                          title: t('Overall stock report'),
+                          href: warehouseReport(),
+                      },
+                  ]
+                : []),
             { title: t('Driver settlement'), href: driverSettlement() },
             { title: t('Account settlement'), href: accountSettlement() },
         ],
     };
 
     const configuration: NavGroup = {
-        title: t('Configuration'),
+        title: t('Setup'),
         icon: SlidersHorizontal,
         items: [
             ...(can.admin
@@ -230,10 +291,10 @@ export function AppSidebar() {
     };
 
     const groups: NavGroup[] = [
-        ...(can.operations ? [vendors, orders] : []),
-        ...(can.payments ? [payments, expenses] : []),
+        ...(can.operations ? [people] : []),
+        ...(can.payments ? [money] : []),
         ...(can.reports ? [reports] : []),
-        ...(can.operations ? [warehouse, configuration] : []),
+        ...(can.operations ? [configuration] : []),
     ];
 
     return (
@@ -254,30 +315,9 @@ export function AppSidebar() {
             </SidebarHeader>
 
             <SidebarContent className="gap-5 pt-5 pb-6">
-                {can.office && (
-                    <NavMain
-                        label={t('Overview')}
-                        items={[
-                            {
-                                title: t('Dashboard'),
-                                href: dashboard(),
-                                icon: LayoutGrid,
-                            },
-                            ...(can.operations
-                                ? [
-                                      {
-                                          title: t('Website messages'),
-                                          href: contactRequestsIndex(),
-                                          icon: MessageSquareText,
-                                          badge: props.unansweredMessages,
-                                      },
-                                  ]
-                                : []),
-                        ]}
-                    />
-                )}
+                {day.length > 0 && <NavMain label={t('The day')} items={day} />}
                 {groups.length > 0 && (
-                    <NavGroups label={t('Manage')} groups={groups} />
+                    <NavGroups label={t('More')} groups={groups} />
                 )}
                 {(can.driver || !can.office) && (
                     <NavMain

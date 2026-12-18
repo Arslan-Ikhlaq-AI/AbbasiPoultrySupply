@@ -7,6 +7,7 @@ import {
     RupeePrefix,
     TypeBadge,
 } from '@/components/app';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -17,8 +18,15 @@ import {
 } from '@/components/ui/select';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, rateText } from '@/lib/poultry';
-import type { Order } from '@/types/app';
+import {
+    deliveryWeight,
+    formatBaseQty,
+    formatDeliveryQty,
+    rateText,
+    weightRuleText,
+} from '@/lib/poultry';
+import type { Order, OrderItem } from '@/types/app';
+import { cn } from '@/lib/utils';
 import type { RouteFormDefinition } from '@/wayfinder';
 
 const METHODS = [
@@ -76,6 +84,9 @@ function DeliverFields({
         () => Object.fromEntries(order.items.map((i) => [i.id, i.quantity])),
     );
 
+    // Only stock on a vehicle can turn out to be less than the order.
+    const onTrip = (order.trip_id ?? order.trip?.id ?? null) !== null;
+
     const total = order.items.reduce(
         (sum, item) =>
             sum + (delivered[item.id] ?? 0) * (item.net_rate ?? item.rate ?? 0),
@@ -99,7 +110,7 @@ function DeliverFields({
                             <TypeBadge type={item.poultry_type} />
                             <span className="text-xs font-medium text-muted-foreground">
                                 {t('Ordered :quantity:rate', {
-                                    quantity: formatQty(
+                                    quantity: formatDeliveryQty(
                                         item.poultry_type,
                                         item.quantity,
                                     ),
@@ -113,13 +124,18 @@ function DeliverFields({
                         </div>
                         <Field
                             label={t('Delivered')}
-                            error={errors[`items.${i}.delivered_quantity`]}
+                            error={
+                                errors[`items.${i}.delivered_quantity`] ??
+                                errors[`items.${i}.delivered_weight`]
+                            }
                         >
                             <QuantityInput
                                 type={item.poultry_type}
                                 name={`items[${i}][delivered_quantity]`}
                                 unitName={`items[${i}][unit]`}
+                                weightName={`items[${i}][delivered_weight]`}
                                 defaultValue={item.quantity}
+                                delivery
                                 autoFocus={i === 0}
                                 onChange={(quantity) =>
                                     setDelivered((d) => ({
@@ -129,9 +145,28 @@ function DeliverFields({
                                 }
                             />
                         </Field>
+                        {onTrip && isShort(item, delivered[item.id]) && (
+                            <NothingLeft
+                                name={`items[${i}][nothing_left]`}
+                                missing={formatBaseQty(
+                                    item.poultry_type,
+                                    deliveryWeight(
+                                        item.poultry_type,
+                                        item.quantity -
+                                            (delivered[item.id] ?? 0),
+                                    ),
+                                )}
+                            />
+                        )}
                     </div>
                 ))}
             </div>
+
+            {order.items.some((item) => item.poultry_type === 'broiler') && (
+                <p className="text-xs font-medium text-muted-foreground">
+                    {weightRuleText()} {t('The bill is for the full maund.')}
+                </p>
+            )}
 
             <div className="flex items-center justify-between rounded-xl bg-muted px-4 py-3">
                 <span className="text-sm font-semibold text-muted-foreground">
@@ -179,5 +214,45 @@ function DeliverFields({
                 </Field>
             </div>
         </>
+    );
+}
+
+/** Less than ordered was handed over (a few grams aside). */
+function isShort(item: OrderItem, delivered: number | null): boolean {
+    return delivered !== null && delivered < item.quantity - 0.01;
+}
+
+/**
+ * Shown when less than the order was given. Ticked, it says the vehicle had no
+ * more: what the trip still shows of that type is saved as weight loss at once.
+ * Left open, the rest stays in the vehicle and is weighed when it is unloaded.
+ */
+function NothingLeft({ name, missing }: { name: string; missing: string }) {
+    const [on, setOn] = useState(false);
+
+    return (
+        <label
+            className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-3',
+                on && 'border-status-warning bg-status-warning/10',
+            )}
+        >
+            <Checkbox
+                className="mt-0.5 size-5"
+                checked={on}
+                onCheckedChange={(checked) => setOn(checked === true)}
+            />
+            <span>
+                <span className="block text-sm font-semibold">
+                    {t('The vehicle had no more (:missing short)', { missing })}
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                    {t(
+                        'What is missing is saved as weight loss. Leave this open if the rest is still in the vehicle.',
+                    )}
+                </span>
+            </span>
+            {on && <input type="hidden" name={name} value="1" />}
+        </label>
     );
 }

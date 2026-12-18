@@ -1,11 +1,14 @@
 import { StyleSheet, Text, View } from 'react-native';
 import {
+    deliveryQuantity,
+    deliveryWeight,
     fromBase,
     quantity,
     timeLabel,
     typeLabel,
     UNIT_LABEL,
     unitFor,
+    WEIGHT_RULE,
 } from '../format';
 import { colors, typeColor } from '../theme';
 import type {
@@ -87,7 +90,10 @@ function Tile({ row }: { row: TypeStock }) {
             <Text style={styles.tileUnit}>{UNIT_LABEL[unit]}</Text>
             {unit === 'maund' && row.on_vehicle !== 0 && (
                 <Text style={styles.tileUnit}>
-                    {number.format(row.on_vehicle)} kg
+                    {number.format(
+                        deliveryWeight(row.poultry_type, row.on_vehicle),
+                    )}{' '}
+                    kg
                 </Text>
             )}
         </View>
@@ -110,6 +116,9 @@ function TypeName({ type, short }: { type: PoultryType; short: boolean }) {
 function TypeTotals({ row }: { row: TypeStock }) {
     const type = row.poultry_type;
     const short = row.on_vehicle < 0;
+    // Missing from a server that is older than the app.
+    const standardLoss = row.standard_loss ?? 0;
+    const lostWeight = row.lost_weight ?? deliveryWeight(type, row.lost);
 
     return (
         <View style={styles.box}>
@@ -118,37 +127,58 @@ function TypeTotals({ row }: { row: TypeStock }) {
             </View>
             <Line label="Collected from vendors" type={type} sign="+" value={row.collected} always />
             <Line label="Loaded from warehouse" type={type} sign="+" value={row.loaded} always />
-            <Line label="Taken over from last driver" type={type} sign="+" value={row.taken_over} />
-            <Line label="Delivered" type={type} sign="−" value={row.delivered} always />
-            <Line label="Brought back to warehouse" type={type} sign="−" value={row.returned} />
-            <Line label="Lost" type={type} sign="−" value={row.lost} />
-            <Line label="Handed to next driver" type={type} sign="−" value={row.handed_over} />
+            <Line label="Taken over from last driver" type={type} sign="+" value={row.taken_over} delivery />
+            {standardLoss > 0 && (
+                <View style={styles.between}>
+                    <Text style={styles.lineLabel}>Standard weight loss (2 kg a maund)</Text>
+                    <Text style={styles.lineValue}>− {number.format(standardLoss)} kg</Text>
+                </View>
+            )}
+            <Line label="Delivered" type={type} sign="−" value={row.delivered} always delivery />
+            <Line label="Brought back to warehouse" type={type} sign="−" value={row.returned} delivery />
+            <Line label="Lost" type={type} sign="−" value={row.lost} delivery />
+            <Line label="Handed to next driver" type={type} sign="−" value={row.handed_over} delivery />
             <View style={[styles.between, styles.total]}>
                 <Text style={styles.totalText}>Left in vehicle</Text>
                 <Text style={[styles.totalText, short && { color: colors.bad }]}>
-                    {quantity(type, row.on_vehicle)}
+                    {deliveryQuantity(type, row.on_vehicle)}
                 </Text>
             </View>
             <Line label="Still to collect" type={type} value={row.to_collect} />
-            <Line label="Still to deliver" type={type} value={row.to_deliver} />
+            <Line label="Still to deliver" type={type} value={row.to_deliver} delivery />
+            {unitFor(type) !== 'piece' && standardLoss + lostWeight > 0 && (
+                <View style={styles.between}>
+                    <Text style={styles.totalText}>Weight loss in all</Text>
+                    <Text style={styles.totalText}>
+                        {number.format(Number((standardLoss + lostWeight).toFixed(2)))} kg
+                    </Text>
+                </View>
+            )}
+            {type === 'broiler' && <Text style={styles.muted}>{WEIGHT_RULE}</Text>}
             {short && <ErrorNote message={SHORT_MESSAGE} />}
         </View>
     );
 }
 
-/** One figure; left out when it is zero, unless it is always worth saying. */
+/**
+ * One figure; left out when it is zero, unless it is always worth saying.
+ * With `delivery` it went (or goes) to customers, so broiler shows the weight
+ * they get: 38 kg a maund.
+ */
 function Line({
     label,
     type,
     value,
     sign = '',
     always = false,
+    delivery = false,
 }: {
     label: string;
     type: PoultryType;
     value: number;
     sign?: '+' | '−' | '';
     always?: boolean;
+    delivery?: boolean;
 }) {
     if (value === 0 && !always) {
         return null;
@@ -159,7 +189,7 @@ function Line({
             <Text style={styles.lineLabel}>{label}</Text>
             <Text style={styles.lineValue}>
                 {value === 0 ? '' : sign && `${sign} `}
-                {quantity(type, value)}
+                {(delivery ? deliveryQuantity : quantity)(type, value)}
             </Text>
         </View>
     );
@@ -213,7 +243,9 @@ function Step({ step }: { step: StockStep }) {
                         ]}
                     >
                         {change.quantity < 0 ? '−' : '+'}{' '}
-                        {quantity(
+                        {(step.kind === 'collected' || step.kind === 'loaded'
+                            ? quantity
+                            : deliveryQuantity)(
                             change.poultry_type,
                             Math.abs(change.quantity),
                         )}
@@ -229,6 +261,7 @@ function Step({ step }: { step: StockStep }) {
                         type={left.poultry_type}
                         value={left.quantity}
                         always
+                        delivery
                     />
                 ))}
             </View>

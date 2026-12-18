@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasFormLink;
 use App\Support\PhoneNumber;
 use Database\Factories\VendorFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -27,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $location
  * @property string|null $notes
  * @property bool $is_active
+ * @property string|null $form_token Secret part of the rate form link
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -35,6 +37,8 @@ class Vendor extends Model
 {
     /** @use HasFactory<VendorFactory> */
     use HasFactory;
+
+    use HasFormLink;
 
     protected $attributes = ['kind' => 'vendor', 'opening_balance' => 0];
 
@@ -103,5 +107,10 @@ class Vendor extends Model
     public function phoneDisplay(): string
     {
         return PhoneNumber::display($this->phone);
+    }
+
+    protected function formRoute(): string
+    {
+        return 'vendor-form.show';
     }
 }

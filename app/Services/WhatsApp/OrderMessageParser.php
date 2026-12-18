@@ -9,9 +9,9 @@ use App\Enums\Unit;
  * Reads a customer's order from a WhatsApp message.
  *
  * One line per poultry type (case-insensitive, extra words are fine):
- *   ORDER BROILER 5 MAUND     stored as 200 kg
+ *   ORDER BROILER 5 MAUND     stored as 200 (40 per maund); the customer gets 190 kg
  *   ORDER BROILER 5           the same: broiler is dealt in maund
- *   ORDER BROILER 200 KG      still understood, and shown as 5 maund
+ *   ORDER BROILER 190 KG      still understood: kg is what the customer gets, 38 kg a maund, so 5 maund
  *   ORDER BREEDER 50 KG
  *   ORDER LAYER 30            pieces
  *
@@ -73,7 +73,7 @@ class OrderMessageParser
             }
 
             $unit = $this->unit($part, $type);
-            $base = $type->toBase($quantity, $unit);
+            $base = $type->soldToBase($quantity, $unit);
 
             if ($base <= 0 || $base > self::MAX_QUANTITY) {
                 throw new InvalidOrderMessage(sprintf('The quantity %s does not look right.', $quantity));

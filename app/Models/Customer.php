@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
+use App\Models\Concerns\HasFormLink;
 use App\Support\PhoneNumber;
 use Database\Factories\CustomerFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
@@ -33,6 +35,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_active
  * @property bool $needs_review
  * @property string $source
+ * @property string|null $form_token Secret part of the order form link
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property string|float|null $orders_sum_total_amount
@@ -42,11 +45,14 @@ use Illuminate\Support\Carbon;
     'name', 'phone', 'contact_person', 'address', 'area', 'notes',
     'opening_balance', 'credit_limit', 'is_active', 'needs_review', 'source',
     'broiler_discount', 'broiler_discount_unit', 'breeder_discount', 'breeder_discount_unit', 'layer_discount',
+    'usual_driver_id',
 ])]
 class Customer extends Model
 {
     /** @use HasFactory<CustomerFactory> */
     use HasFactory;
+
+    use HasFormLink;
 
     public const int KG_PER_MAUND = 40;
 
@@ -171,5 +177,21 @@ class Customer extends Model
     public function phoneDisplay(): string
     {
         return PhoneNumber::display($this->phone);
+    }
+
+    /**
+     * The driver who normally delivers to this customer: new orders go on that
+     * driver's trip for the day by themselves.
+     *
+     * @return BelongsTo<Driver, $this>
+     */
+    public function usualDriver(): BelongsTo
+    {
+        return $this->belongsTo(Driver::class, 'usual_driver_id');
+    }
+
+    protected function formRoute(): string
+    {
+        return 'customer-form.show';
     }
 }

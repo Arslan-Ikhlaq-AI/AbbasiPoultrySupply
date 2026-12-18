@@ -27,6 +27,11 @@ use Illuminate\Support\Facades\DB;
 /**
  * Customer orders, from creation to delivery.
  *
+ * Giving is sending: an order shows on the driver's phone as soon as it has a
+ * driver, with no separate "send" step. Only an order that still needs
+ * checking (from the website, or WhatsApp from an unknown number) waits until
+ * a person confirms it.
+ *
  * @phpstan-type ItemInput array{poultry_type: PoultryType, quantity: float, rate?: float|null, discount?: float|null}
  */
 class OrderService
@@ -80,7 +85,110 @@ class OrderService
 
         $this->webhooks->dispatch(WebhookEvent::OrderCreated, ['order' => $this->payload($order)]);
 
+        // The customer has a usual driver with a trip that day: the order is theirs at once.
+        if ($this->giveToUsualDrivers($date, [$order], $by) > 0) {
+            $order->refresh()->load('customer', 'items');
+        }
+
         return $order;
+    }
+
+    /**
+     * Orders without a driver go, by themselves, on the trip of the driver who
+     * normally delivers to that customer, when that driver has a trip for the
+     * day. Orders still waiting for the day's rate are left for the office.
+     *
+     * @param  iterable<Order>|null  $only  just these orders (null = every waiting order of the day)
+     * @return int how many orders were given
+     */
+    public function giveToUsualDrivers(string $date, ?iterable $only = null, ?User $by = null): int
+    {
+        $orders = Order::query()
+            ->with('customer')
+            ->withRatePending()
+            ->where('delivery_date', $date)
+            ->whereNull('trip_id')
+            ->whereIn('status', [OrderStatus::Pending, OrderStatus::NeedsConfirmation])
+            ->whereHas('customer', fn ($q) => $q->whereNotNull('usual_driver_id'))
+            ->when($only !== null, fn ($q) => $q->whereKey(collect($only)->map(fn (Order $o) => $o->id)->all()))
+            ->orderBy('id')
+            ->get()
+            ->reject(fn (Order $order) => $order->ratePending());
+
+        if ($orders->isEmpty()) {
+            return 0;
+        }
+
+        $trips = Trip::query()
+            ->where('trip_date', $date)
+            ->whereNull('ended_at')
+            ->whereIn('driver_id', $orders->pluck('customer.usual_driver_id')->unique())
+            ->orderBy('id')
+            ->get()
+            ->keyBy('driver_id');
+
+        $given = 0;
+
+        foreach ($orders->groupBy(fn (Order $order) => $order->customer->usual_driver_id) as $driverId => $group) {
+            if ($trip = $trips->get($driverId)) {
+                $given += $this->assign($group, $trip, $by);
+            }
+        }
+
+        return $given;
+    }
+
+    /** The last day before $date that had orders, or null. */
+    public function lastDay(string $date): ?string
+    {
+        $last = Order::query()
+            ->where('delivery_date', '<', $date)
+            ->where('status', '!=', OrderStatus::Cancelled)
+            ->max('delivery_date');
+
+        return $last === null ? null : (string) $last;
+    }
+
+    /**
+     * Most customers order the same every day: make the orders of the last day
+     * again for $date, for the customers who have no order on it yet. Rates and
+     * discounts are the ones of the new day.
+     *
+     * @return int how many orders were made
+     */
+    public function copyLastDay(string $date, ?User $by = null): int
+    {
+        $last = $this->lastDay($date);
+
+        if ($last === null) {
+            throw new BusinessRuleException(__('There is no earlier day with orders to copy.'));
+        }
+
+        $have = Order::query()->where('delivery_date', $date)->where('status', '!=', OrderStatus::Cancelled)->select('customer_id');
+
+        $orders = Order::query()
+            ->with('customer', 'items')
+            ->where('delivery_date', $last)
+            ->where('status', '!=', OrderStatus::Cancelled)
+            ->whereNotIn('customer_id', $have)
+            ->whereHas('customer', fn ($q) => $q->where('is_active', true))
+            ->orderBy('id')
+            ->get();
+
+        return DB::transaction(function () use ($orders, $date, $by): int {
+            foreach ($orders as $order) {
+                $this->create(
+                    $order->customer,
+                    $date,
+                    $order->items->map(fn (OrderItem $item) => ['poultry_type' => $item->poultry_type, 'quantity' => (float) $item->quantity])->values()->all(),
+                    null,
+                    'manual',
+                    $by,
+                );
+            }
+
+            return $orders->count();
+        });
     }
 
     /**
@@ -139,7 +247,7 @@ class OrderService
                 }
 
                 $item->fill(['rate' => $rate, 'discount' => $discount]);
-                $item->amount = round((float) $item->delivered_quantity * $item->netRate(), 2);
+                $item->amount = round($item->billedQuantity() * $item->netRate(), 2);
                 $item->save();
             }
 
@@ -153,11 +261,16 @@ class OrderService
         return $order->load('items');
     }
 
-    /** A person has checked a WhatsApp order and it is fine. */
+    /**
+     * A person has checked a WhatsApp or website order and it is fine. When it
+     * already has a driver, it goes to their phone now.
+     */
     public function confirm(Order $order): Order
     {
         if ($order->status === OrderStatus::NeedsConfirmation) {
             $order->update(['status' => OrderStatus::Pending]);
+
+            $this->announceSent($this->push([$order]));
         }
 
         return $order;
@@ -180,7 +293,8 @@ class OrderService
 
     /**
      * Give orders to a driver and vehicle (or take them back with null). They
-     * fall in line on the trip's route by the usual customer route.
+     * fall in line on the trip's route by the usual customer route, and show on
+     * the driver's phone at once (see push).
      *
      * @param  iterable<Order>  $orders
      * @param  bool  $keepSequence  the orders are already in the sequence to deliver them in
@@ -190,8 +304,9 @@ class OrderService
         $trip?->assertNotEnded();
 
         $assigned = collect();
+        $sent = collect();
 
-        DB::transaction(function () use ($orders, $trip, $assigned, $keepSequence) {
+        DB::transaction(function () use ($orders, $trip, $assigned, $sent, $keepSequence) {
             $new = collect();
             $left = collect();
 
@@ -231,6 +346,7 @@ class OrderService
 
             if ($trip) {
                 $this->routes->add($trip, $new, $keepSequence);
+                $sent->push(...$this->push($assigned));
             }
 
             Trip::query()->findMany($left->unique())->each(fn (Trip $old) => $this->routes->renumber($old));
@@ -245,11 +361,65 @@ class OrderService
             ]);
         }
 
+        $this->announceSent($sent);
+
         return $assigned->count();
     }
 
     /**
-     * Push orders to the drivers' mobile app. A driver only sees orders that were sent.
+     * Giving is sending. Each of these orders that has a driver, is still to be
+     * delivered, has been checked, and is not on the driver's phone yet goes
+     * there now. A driver only sees orders marked this way.
+     *
+     * @param  iterable<Order>  $orders
+     * @return Collection<int, Order> the orders that went out
+     */
+    private function push(iterable $orders): Collection
+    {
+        $sent = collect();
+
+        foreach ($orders as $order) {
+            $ready = $order->trip_id !== null
+                && $order->sent_at === null
+                && $order->status->isOpen()
+                && $order->status !== OrderStatus::NeedsConfirmation;
+
+            if ($ready) {
+                $order->update(['sent_at' => now()]);
+                $sent->push($order);
+            }
+        }
+
+        // The first work on a driver's phone starts their trip.
+        Trip::query()
+            ->whereIn('id', $sent->pluck('trip_id')->unique())
+            ->where('status', TripStatus::Planned)
+            ->update(['status' => TripStatus::Dispatched, 'dispatched_at' => now()]);
+
+        return $sent;
+    }
+
+    /**
+     * Tell the outside systems which orders reached the drivers.
+     *
+     * @param  Collection<int, Order>  $sent
+     */
+    private function announceSent(Collection $sent): void
+    {
+        if ($sent->isEmpty()) {
+            return;
+        }
+
+        $this->webhooks->dispatch(WebhookEvent::OrdersSent, [
+            'orders' => OrderResource::collection(
+                Order::query()->with('customer', 'items', 'trip.driver', 'trip.vehicle')->findMany($sent->pluck('id')),
+            )->resolve(),
+        ]);
+    }
+
+    /**
+     * Kept for the API. Orders go to the drivers by themselves when they are
+     * given (see push); this sends them once more and says what is missing.
      *
      * @param  iterable<Order>  $orders
      */
@@ -313,8 +483,12 @@ class OrderService
     /**
      * Record what was handed over and any money taken on the spot.
      *
+     * The bill follows what was really handed over, less or more than ordered.
+     *
      * @param  array<int, float>  $quantities  order item id => delivered quantity (kg / pieces). Missing = everything ordered.
      * @param  bool|null  $partial  null = work it out from the quantities
+     * @param  list<int>  $emptied  order item ids of which the driver gave all that was in the vehicle:
+     *                              what the trip still shows of that type is not there, so it is weight loss
      */
     public function deliver(
         Order $order,
@@ -324,6 +498,7 @@ class OrderService
         ?User $by = null,
         ?string $note = null,
         ?bool $partial = null,
+        array $emptied = [],
     ): Order {
         if ($order->status === OrderStatus::NeedsConfirmation) {
             throw new BusinessRuleException(__('Check and confirm this order before delivering it.'));
@@ -337,7 +512,7 @@ class OrderService
             throw new BusinessRuleException(__('The amount collected cannot be less than zero.'));
         }
 
-        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial) {
+        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied) {
             $order->load('items', 'customer');
             $short = false;
             $total = 0.0;
@@ -374,12 +549,18 @@ class OrderService
                 $this->stock->syncDelivery($order, $item, $by);
             }
 
+            $this->loseWhatTheVehicleDidNotHave($order, $emptied, $by);
+
             if ($amountCollected > 0) {
                 $this->payments->collect(
                     $order->customer, $amountCollected, today()->toDateString(), $method, $by, $order,
                     source: PaymentSource::Delivery,
                 );
             }
+
+            // Money the customer already has with us (an advance, or credit for
+            // dead birds) comes off what is still unpaid.
+            $this->payments->useAdvance($order->customer);
 
             $this->completeTripIfDone($order);
         });
@@ -396,6 +577,125 @@ class OrderService
         $this->webhooks->dispatch(
             $order->status === OrderStatus::PartiallyDelivered ? WebhookEvent::DeliveryPartial : WebhookEvent::DeliveryCompleted,
             ['order' => $this->payload($order), 'amount_collected' => round($amountCollected, 2)],
+        );
+
+        return $order;
+    }
+
+    /**
+     * The driver was to give 38 kg and the vehicle had only 30: the birds lost
+     * more weight than the standard. They said that was all of it, so what the
+     * trip still shows of that type is written off as weight loss here, at
+     * once, and the vehicle is empty. (Stock that really is left is weighed
+     * when the vehicle is unloaded: see TripService::end.)
+     *
+     * @param  list<int>  $emptied  order item ids
+     */
+    private function loseWhatTheVehicleDidNotHave(Order $order, array $emptied, ?User $by): void
+    {
+        $trip = $order->trip;
+
+        if ($trip === null || $emptied === []) {
+            return;
+        }
+
+        // One loss per type, kept with the first line of that type.
+        foreach ($order->items->whereIn('id', $emptied)->unique('poultry_type') as $item) {
+            $left = $this->stock->tripBalance($trip, $item->poultry_type);
+
+            if ($left >= 0.01) {
+                $this->stock->loss(
+                    $item->poultry_type,
+                    $left,
+                    StockService::SHORT_AT_DELIVERY." ({$order->customer->name} {$order->number()})",
+                    $trip,
+                    $by,
+                    $order->delivered_at?->toDateString(),
+                    $item,
+                );
+            }
+        }
+    }
+
+    /**
+     * The customer called after the delivery: some of the birds were dead.
+     * They do not pay for those, so the bill comes down by the dead quantity
+     * at the rate they pay.
+     *
+     *   Not paid yet: the customer simply owes less.
+     *   Already paid (to the driver or the office): the money above the new
+     *   bill is the customer's credit. It pays their old balance and other
+     *   unpaid deliveries first; the rest is an advance that comes off their
+     *   next delivery. What the driver took does not change.
+     *
+     * Saving again replaces what was written before (0 puts the bill back).
+     * Stock does not move: the birds had already left the vehicle.
+     *
+     * @param  array<int, float>  $dead  order item id => dead quantity in kg / pieces, as stored
+     */
+    public function reportDead(Order $order, array $dead, ?string $note = null, ?User $by = null): Order
+    {
+        if (! $order->status->isDelivered()) {
+            throw new BusinessRuleException(__('Dead birds can only be taken off an order that was delivered.'));
+        }
+
+        $before = (float) $order->total_amount;
+        $credited = 0.0;
+
+        DB::transaction(function () use ($order, $dead, $note, &$credited) {
+            $order->load('items', 'customer');
+
+            foreach ($order->items as $item) {
+                if (! array_key_exists($item->id, $dead)) {
+                    continue;
+                }
+
+                $quantity = round((float) $dead[$item->id], 2);
+
+                if ($quantity < 0) {
+                    throw new BusinessRuleException(__('The dead quantity cannot be less than zero.'));
+                }
+
+                if ($quantity > (float) $item->delivered_quantity) {
+                    throw new BusinessRuleException(__('More :type cannot be dead than was delivered (:quantity).', [
+                        'type' => strtolower(__($item->poultry_type->label())),
+                        'quantity' => $item->poultry_type->formatDelivery($item->delivered_quantity),
+                    ]));
+                }
+
+                $item->dead_quantity = $quantity;
+                $item->amount = round($item->billedQuantity() * $item->netRate(), 2);
+                $item->save();
+            }
+
+            $any = $order->items->contains(fn (OrderItem $i) => (float) $i->dead_quantity > 0);
+
+            $order->update([
+                'total_amount' => round((float) $order->items->sum(fn (OrderItem $i) => (float) $i->amount), 2),
+                'dead_note' => $any ? ($note !== null && trim($note) !== '' ? trim($note) : null) : null,
+                'dead_reported_at' => $any ? now() : null,
+            ]);
+
+            $credited = $this->payments->releaseOverpayment($order, "Dead birds on order {$order->number()}");
+            $this->payments->useAdvance($order->customer);
+        });
+
+        $order->refresh()->load('customer', 'items');
+
+        $deducted = $order->deadAmount();
+        $birds = $order->items
+            ->filter(fn (OrderItem $i) => (float) $i->dead_quantity > 0)
+            ->map(fn (OrderItem $i) => $i->poultry_type->formatDelivery($i->dead_quantity).' '.strtolower($i->poultry_type->label()))
+            ->implode(', ');
+
+        Activity::log(
+            'order.dead_birds',
+            $deducted > 0
+                ? 'Took Rs '.number_format($deducted)." off order {$order->number()} for {$order->customer->name}: dead birds ({$birds})"
+                : "Removed the dead birds deduction from order {$order->number()} for {$order->customer->name}",
+            $order,
+            ['dead' => $birds, 'deducted' => $deducted, 'bill_before' => $before, 'bill_after' => (float) $order->total_amount, 'credited' => $credited],
+            $by,
         );
 
         return $order;
@@ -547,10 +847,12 @@ class OrderService
                 'delivered_at' => null,
                 'total_amount' => 0,
                 'failure_reason' => null,
+                'dead_note' => null,
+                'dead_reported_at' => null,
             ]);
 
             foreach ($order->items as $item) {
-                $item->update(['delivered_quantity' => null, 'amount' => 0]);
+                $item->update(['delivered_quantity' => null, 'dead_quantity' => 0, 'amount' => 0]);
                 $this->stock->syncDelivery($order, $item, $by);
             }
         });

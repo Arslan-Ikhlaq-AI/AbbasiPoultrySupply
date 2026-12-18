@@ -70,6 +70,11 @@ function TripForm({
     const [created, setCreated] = useState(
         trip?.created_date ?? (today < date ? today : date),
     );
+    // Most trips are made on the day they deliver, or the day before: the
+    // created date is filled in by itself and only shown when asked for.
+    const [more, setMore] = useState(
+        trip !== null && trip !== undefined && trip.created_date !== trip.date,
+    );
 
     const others = trips.filter(
         (row) => row.id !== trip?.id && row.date === delivery,
@@ -111,7 +116,7 @@ function TripForm({
     const sharedWith = vehicleId === null ? [] : holders(vehicleId);
     const joins =
         sharedWith.length > 0 && !vehicleFor && trip?.vehicle.id !== vehicleId;
-    const wrongDates = created > delivery;
+    const wrongDates = more && created > delivery;
 
     const pick = (id: number) => {
         if (trip) {
@@ -172,7 +177,17 @@ function TripForm({
                         <input type="hidden" name="trip_date" value={date} />
                     ) : (
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            {!more && (
+                                <input
+                                    type="hidden"
+                                    name="created_date"
+                                    value={
+                                        created > delivery ? delivery : created
+                                    }
+                                />
+                            )}
                             <Field
+                                className={more ? undefined : 'hidden'}
                                 label={t('Created date')}
                                 htmlFor="trip-created"
                                 error={
@@ -187,8 +202,8 @@ function TripForm({
                                 <Input
                                     id="trip-created"
                                     type="date"
-                                    name="created_date"
-                                    required
+                                    name={more ? 'created_date' : undefined}
+                                    required={more}
                                     max={delivery || undefined}
                                     value={created}
                                     onChange={(e) => setCreated(e.target.value)}
@@ -196,6 +211,7 @@ function TripForm({
                                 />
                             </Field>
                             <Field
+                                className={more ? undefined : 'sm:col-span-2'}
                                 label={t('Delivery date')}
                                 htmlFor="trip-delivery"
                                 error={errors.trip_date}
@@ -223,6 +239,15 @@ function TripForm({
                                     )}
                                 />
                             </Field>
+                            {!more && (
+                                <button
+                                    type="button"
+                                    onClick={() => setMore(true)}
+                                    className="justify-self-start text-sm font-semibold text-primary underline-offset-4 hover:underline sm:col-span-2"
+                                >
+                                    {t('Made on another day? Change the created date')}
+                                </button>
+                            )}
                         </div>
                     )}
 

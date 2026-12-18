@@ -342,4 +342,33 @@ class CollectionTest extends TestCase
 
         $this->actingAs($driver)->get(route('reports.daily'))->assertRedirect(route('driver.index'));
     }
+
+    public function test_collection_can_be_marked_done_when_customers_paid_only_part(): void
+    {
+        $this->actingAs($this->accountant);
+        $day = ['date' => '2026-12-09'];
+
+        // The shop paid only part: the step shows the money and is not done.
+        $this->get(route('settlements.close', $day))->assertInertia(fn (Assert $page) => $page
+            ->where('collection.to_receive', 78400)
+            ->where('collection.received', 42400)
+            ->where('collection.owed', 36000)
+            ->where('collection.marked_done', false));
+
+        $this->post(route('settlements.collection.done'), [...$day, 'note' => 'Shop pays on Monday'])->assertRedirect();
+
+        $this->get(route('settlements.close', $day))->assertInertia(fn (Assert $page) => $page
+            ->where('collection.marked_done', true)
+            ->where('collection.marked_by', $this->accountant->name)
+            ->where('collection.note', 'Shop pays on Monday')
+            ->where('collection.owed_when_marked', 36000)
+            // Nothing is written off: the shop still owes.
+            ->where('collection.owed', 36000));
+
+        $this->assertSame(36000.0, $this->shopYesterday->fresh()->outstanding());
+
+        // And it can be opened again.
+        $this->post(route('settlements.collection.reopen'), $day)->assertRedirect();
+        $this->get(route('settlements.close', $day))->assertInertia(fn (Assert $page) => $page->where('collection.marked_done', false));
+    }
 }

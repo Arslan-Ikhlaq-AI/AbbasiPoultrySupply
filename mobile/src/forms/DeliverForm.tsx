@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { api } from '../api';
 import {
+    deliveryQuantity,
+    deliveryWeight,
     fromBase,
     parseNumber,
-    quantity,
     rupees,
-    toBase,
     unitFor,
+    weighedBase,
+    WEIGHT_RULE,
 } from '../format';
 import { colors } from '../theme';
 import type { Order } from '../types';
@@ -15,6 +17,7 @@ import {
     Button,
     Choices,
     ErrorNote,
+    Icon,
     Input,
     Label,
     QuantityField,
@@ -47,28 +50,37 @@ export function DeliverForm({
             ]),
         ),
     );
+    // Ticked when less than the order was given because the vehicle had no more.
+    const [emptied, setEmptied] = useState<Record<number, boolean>>({});
     const [money, setMoney] = useState('');
     const [method, setMethod] = useState<'cash' | 'online'>('cash');
 
-    // Shown as a guide; the server works out the real bill.
-    const bill = order.items.reduce((sum, item) => {
-        const value = values[item.id];
+    /** What was typed for a line, as it is stored (null while it is not a number). */
+    const given = (item: Order['items'][number]): number | null => {
+        const typed = parseNumber(values[item.id].text);
 
-        return (
-            sum +
-            toBase(parseNumber(value.text) ?? 0, value.unit) * (item.rate ?? 0)
-        );
-    }, 0);
+        return typed === null
+            ? null
+            : weighedBase(item.poultry_type, typed, values[item.id].unit);
+    };
+
+    /** How much less than the order (0 when it is all there). */
+    const short = (item: Order['items'][number]): number => {
+        const base = given(item);
+
+        return base === null ? 0 : Math.max(0, item.quantity - base);
+    };
+
+    // Shown as a guide; the server works out the real bill.
+    const bill = order.items.reduce(
+        (sum, item) => sum + (given(item) ?? 0) * (item.rate ?? 0),
+        0,
+    );
 
     const submit = () => {
-        const items = order.items.map((item) => ({
-            id: item.id,
-            delivered_quantity: parseNumber(values[item.id].text),
-            unit: values[item.id].unit,
-        }));
         const amount = money.trim() === '' ? 0 : parseNumber(money);
 
-        if (items.some((item) => item.delivered_quantity === null)) {
+        if (order.items.some((item) => given(item) === null)) {
             return fail('Enter how much you delivered.');
         }
 
@@ -76,13 +88,21 @@ export function DeliverForm({
             return fail('Enter the money received, or leave it empty.');
         }
 
+        const items = order.items.map((item) => {
+            const { text, unit } = values[item.id];
+            const typed = parseNumber(text) ?? 0;
+            const nothing_left = short(item) > 0.01 && !!emptied[item.id];
+
+            // Broiler typed in kg is weight on the customer's scale.
+            return unit === 'kg' && unitFor(item.poultry_type) === 'maund'
+                ? { id: item.id, delivered_weight: typed, nothing_left }
+                : { id: item.id, delivered_quantity: typed, unit, nothing_left };
+        });
+
         void save(
             () =>
                 api.deliver(order.id, {
-                    items: items.map((item) => ({
-                        ...item,
-                        delivered_quantity: item.delivered_quantity ?? 0,
-                    })),
+                    items,
                     amount_collected: amount,
                     method,
                 }),
@@ -101,18 +121,68 @@ export function DeliverForm({
                     <View style={styles.between}>
                         <TypeBadge type={item.poultry_type} />
                         <Text style={styles.ordered}>
-                            Ordered {quantity(item.poultry_type, item.quantity)}
+                            Ordered{' '}
+                            {deliveryQuantity(item.poultry_type, item.quantity)}
                         </Text>
                     </View>
                     <QuantityField
+                        delivery
+                        weigh
                         type={item.poultry_type}
                         value={values[item.id]}
                         onChange={(value) =>
                             setValues((all) => ({ ...all, [item.id]: value }))
                         }
                     />
+                    {short(item) > 0.01 && (
+                        <Pressable
+                            accessibilityRole="checkbox"
+                            accessibilityState={{ checked: !!emptied[item.id] }}
+                            onPress={() =>
+                                setEmptied((all) => ({
+                                    ...all,
+                                    [item.id]: !all[item.id],
+                                }))
+                            }
+                            style={[
+                                styles.tick,
+                                emptied[item.id] && styles.tickOn,
+                            ]}
+                        >
+                            <Icon
+                                name={
+                                    emptied[item.id]
+                                        ? 'checkbox-marked'
+                                        : 'checkbox-blank-outline'
+                                }
+                                color={
+                                    emptied[item.id]
+                                        ? colors.orange
+                                        : colors.muted
+                                }
+                            />
+                            <View style={{ flex: 1 }}>
+                                <Text style={styles.tickTitle}>
+                                    The vehicle had no more (
+                                    {missing(item.poultry_type, short(item))}{' '}
+                                    short)
+                                </Text>
+                                <Text style={styles.ordered}>
+                                    What is missing is saved as weight loss.
+                                    Leave this open if the rest is still in
+                                    the vehicle.
+                                </Text>
+                            </View>
+                        </Pressable>
+                    )}
                 </View>
             ))}
+
+            {order.items.some((item) => item.poultry_type === 'broiler') && (
+                <Text style={styles.ordered}>
+                    {WEIGHT_RULE} The bill is for the full maund.
+                </Text>
+            )}
 
             {bill > 0 && (
                 <View style={[styles.between, styles.bill]}>
@@ -151,6 +221,15 @@ export function DeliverForm({
     );
 }
 
+/** "8 kg", "5 pcs": how much less than the order, as the customer counts it. */
+function missing(type: Order['items'][number]['poultry_type'], base: number) {
+    const unit = unitFor(type);
+
+    return unit === 'piece'
+        ? `${base} pcs`
+        : `${Number(deliveryWeight(type, base).toFixed(2))} kg`;
+}
+
 const styles = StyleSheet.create({
     between: {
         flexDirection: 'row',
@@ -164,6 +243,17 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         padding: 14,
     },
+    tick: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 10,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: 12,
+        padding: 12,
+    },
+    tickOn: { borderColor: colors.orange },
+    tickTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
     billLabel: { fontSize: 17, fontWeight: '600', color: colors.muted },
     billValue: { fontSize: 24, fontWeight: '800', color: colors.text },
 });

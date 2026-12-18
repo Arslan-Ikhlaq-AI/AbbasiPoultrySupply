@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DeliverOrderRequest;
+use App\Http\Requests\EndTripRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\UnloadRequest;
 use App\Http\Resources\OrderResource;
@@ -70,6 +71,7 @@ class DriverTaskController extends Controller
             $request->user(),
             $request->validated('note'),
             $request->partial(),
+            $request->emptied($order),
         ));
     }
 
@@ -106,12 +108,16 @@ class DriverTaskController extends Controller
         return response()->json(['data' => ['returned' => (object) $result['returned'], 'lost' => (object) $result['lost']]]);
     }
 
-    /** POST /driver/trips/{trip}/end: everything is done and the vehicle is empty, the trip leaves the app. */
-    public function endTrip(Request $request, Trip $trip, TripService $trips): JsonResponse
+    /**
+     * POST /driver/trips/{trip}/end  {items?: [{poultry_type, quantity, unit}]}
+     * Everything is done: what is left goes back to the warehouse (items = what
+     * really came off) and the trip leaves the app. One step; "unload" first is optional.
+     */
+    public function endTrip(EndTripRequest $request, Trip $trip, TripService $trips): JsonResponse
     {
         $this->tasks->authorizeTrip($this->user($request), $trip);
 
-        return response()->json(['data' => (new TripResource($trips->end($trip, $request->user())))->resolve($request)]);
+        return response()->json(['data' => (new TripResource($trips->end($trip, $request->user(), $request->quantities())))->resolve($request)]);
     }
 
     private function order(Request $request, Order $order): JsonResponse

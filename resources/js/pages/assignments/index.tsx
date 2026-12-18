@@ -1,8 +1,14 @@
 import { Link } from '@inertiajs/react';
-import { CalendarClock, Plus, Truck, Users } from 'lucide-react';
+import { CalendarClock, Plus, Repeat, Truck, Users } from 'lucide-react';
 import { useState } from 'react';
 import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
-import { DateNav, EmptyState, FormDialog, Page } from '@/components/app';
+import {
+    DateNav,
+    EmptyState,
+    FormDialog,
+    Page,
+    PostButton,
+} from '@/components/app';
 import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
 import { HandoverDialog } from '@/components/fleet/handover-dialog';
 import { TripCard } from '@/components/fleet/trip-card';
@@ -42,6 +48,8 @@ type Props = DateNavProps & {
     /** Active drivers and vehicles only. */
     drivers: Driver[];
     vehicles: Vehicle[];
+    /** The last working day's drivers, offered while this day has no trip. */
+    repeat: { date: string; drivers: string[] } | null;
 };
 
 export default function Assignments({
@@ -52,6 +60,7 @@ export default function Assignments({
     unassignedPickups,
     drivers,
     vehicles,
+    repeat,
     ...nav
 }: Props) {
     const [form, setForm] = useState<{
@@ -91,7 +100,7 @@ export default function Assignments({
             eyebrow={t('Deliver')}
             title={t('Trips')}
             description={t(
-                'A trip has a created date, a delivery date, one vehicle and one or more drivers. Give it vendors and orders, then send it. Every driver sees only their own work.',
+                "A trip has a created date, a delivery date, one vehicle and one or more drivers. Give it vendors and orders: they show on the driver's phone at once. Every driver sees only their own work.",
             )}
             actions={
                 <div className="flex flex-wrap gap-2">
@@ -224,17 +233,42 @@ export default function Assignments({
                     <EmptyState
                         icon={Truck}
                         title={t('No trips for this day yet')}
-                        description={t(
-                            'Make a trip: choose its dates, the vehicle and the driver(s). Then give it vendors and orders.',
-                        )}
+                        description={
+                            repeat
+                                ? t(
+                                      'One press makes the same trips as :date: :drivers. Or make a new trip.',
+                                      {
+                                          date: formatDayShort(repeat.date),
+                                          drivers: repeat.drivers.join(', '),
+                                      },
+                                  )
+                                : t(
+                                      'Make a trip: choose the day, the vehicle and the driver(s). Then give it vendors and orders.',
+                                  )
+                        }
                         action={
-                            <Button
-                                onClick={addTrip}
-                                className="h-12 rounded-xl px-5 text-base font-bold"
-                            >
-                                <Plus />
-                                {t('New trip')}
-                            </Button>
+                            <div className="flex flex-wrap justify-center gap-2">
+                                {repeat && (
+                                    <PostButton
+                                        action={AssignmentController.repeat.form()}
+                                        data={{ trip_date: nav.date }}
+                                        className="h-12 rounded-xl px-5 text-base font-bold"
+                                    >
+                                        <Repeat />
+                                        {t('Same trips as :date', {
+                                            date: formatDayShort(repeat.date),
+                                        })}
+                                    </PostButton>
+                                )}
+                                <Button
+                                    onClick={addTrip}
+                                    variant={repeat ? 'outline' : 'default'}
+                                    className="h-12 rounded-xl px-5 text-base font-bold"
+                                >
+                                    <Plus />
+                                    {t('New trip')}
+                                </Button>
+                            </div>
                         }
                         className="bg-card"
                     />
@@ -302,15 +336,11 @@ export default function Assignments({
                             neighbours(ending, trips).next?.driver.name ?? null,
                     }
                 }
-                unloadAction={
-                    ending
-                        ? AssignmentController.emptyVehicle.form(ending.id)
-                        : null
-                }
                 endAction={
                     ending ? AssignmentController.end.form(ending.id) : null
                 }
                 onClose={() => setEndingId(null)}
+                canTakeBack
             />
 
             <FormDialog

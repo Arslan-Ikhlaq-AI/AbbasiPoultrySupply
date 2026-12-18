@@ -4,7 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Enums\SettlementKind;
 use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Models\DaySettlement;
+use App\Models\Trip;
+use App\Services\CollectionService;
 use App\Services\SettlementService;
+use App\Services\StockService;
+use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -23,6 +28,96 @@ class SettlementController extends Controller
     public function drivers(Request $request, SettlementService $settlements): Response
     {
         return $this->page('settlements/drivers', SettlementKind::Driver, $request, $settlements);
+    }
+
+    /**
+     * "Close the day": the four things to finish a day, in order, each with its
+     * state and one button to the place where it is done.
+     */
+    public function close(Request $request, CollectionService $collections, StockService $stock, TripService $tripService): Response
+    {
+        $date = $this->dateFrom($request);
+        $trips = Trip::query()->where('trip_date', $date)->get(['id', 'ended_at']);
+
+        return Inertia::render('settlements/close', [
+            ...$this->dateNav($date),
+            'trips' => [
+                'total' => $trips->count(),
+                'ended' => $trips->whereNotNull('ended_at')->count(),
+                // Nothing left to do on them: they can all end with one press.
+                'ready' => $tripService->readyToEnd($date)->count(),
+                // Types still counted on a vehicle of that day.
+                'stock_out' => $stock->unsettledTripStock($date)->count(),
+            ],
+            'owed' => (float) ($collections->day($date)['totals']['day_outstanding'] ?? 0),
+            'collection' => $this->collection($collections, $date),
+            'driverSettled' => (bool) DaySettlement::for(SettlementKind::Driver, $date)?->isSettled(),
+            'accountSettled' => (bool) DaySettlement::for(SettlementKind::Account, $date)?->isSettled(),
+        ]);
+    }
+
+    /**
+     * Mark "Collect from customers" done for a day although some customers
+     * paid only part (what is unpaid stays owed), or open it again.
+     */
+    public function collectionDone(Request $request, CollectionService $collections, SettlementService $settlements): RedirectResponse
+    {
+        $data = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $amounts = $this->collection($collections, $data['date']);
+
+        $settlements->closeCollection(
+            $data['date'],
+            $request->user(),
+            ['to_receive' => $amounts['to_receive'], 'received' => $amounts['received'], 'owed' => $amounts['owed']],
+            $data['note'] ?? null,
+        );
+
+        $this->toast($amounts['owed'] > 0
+            ? __('Collection marked done. :amount still owed stays under "Who owes".', ['amount' => 'Rs '.number_format($amounts['owed'])])
+            : __('Collection marked done.'));
+
+        return back();
+    }
+
+    public function collectionReopen(Request $request, SettlementService $settlements): RedirectResponse
+    {
+        $data = $request->validate(['date' => ['required', 'date_format:Y-m-d']]);
+
+        $settlements->unsettle(SettlementKind::Collection, $data['date'], $request->user());
+
+        $this->toast(__('Collection step opened again.'));
+
+        return back();
+    }
+
+    /**
+     * The day's deliveries in money: what was to be received, what came in,
+     * what is still owed, and whether a person marked the step done.
+     *
+     * @return array{to_receive: float, received: float, owed: float, marked_done: bool, marked_by: string|null, marked_at: string|null, note: string|null, owed_when_marked: float|null}
+     */
+    private function collection(CollectionService $collections, string $date): array
+    {
+        $totals = $collections->day($date)['totals'] ?? [];
+        $received = round((float) ($totals['paid_driver'] ?? 0) + (float) ($totals['paid_office'] ?? 0) + (float) ($totals['paid_credit'] ?? 0), 2);
+        $owed = round((float) ($totals['day_outstanding'] ?? 0), 2);
+        $marked = DaySettlement::for(SettlementKind::Collection, $date);
+        $done = (bool) $marked?->isSettled();
+
+        return [
+            'to_receive' => round($received + $owed, 2),
+            'received' => $received,
+            'owed' => $owed,
+            'marked_done' => $done,
+            'marked_by' => $done ? $marked->settler?->name : null,
+            'marked_at' => $done ? $marked->settled_at?->toIso8601String() : null,
+            'note' => $done ? $marked->note : null,
+            'owed_when_marked' => $done ? (float) ($marked->snapshot['owed'] ?? 0) : null,
+        ];
     }
 
     public function accounts(Request $request, SettlementService $settlements): Response

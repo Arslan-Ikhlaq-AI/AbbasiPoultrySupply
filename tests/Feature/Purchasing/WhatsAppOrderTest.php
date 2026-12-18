@@ -95,14 +95,16 @@ class WhatsAppOrderTest extends TestCase
     public static function orderMessages(): array
     {
         return [
-            'broiler kg' => ['ORDER BROILER 200 KG', ['broiler' => 200.0]],
+            // A customer's kg is what they get in the hand: 38 kg is one maund (stored as 40).
+            'broiler kg' => ['ORDER BROILER 190 KG', ['broiler' => 200.0]],
+            'broiler kg that is not a round maund' => ['ORDER BROILER 200 KG', ['broiler' => 210.53]],
             'broiler maund' => ['ORDER BROILER 5 MAUND', ['broiler' => 200.0]],
             'breeder' => ['order breeder 50kg', ['breeder' => 50.0]],
             'layer' => ['ORDER LAYER 30', ['layer' => 30.0]],
             'the old piece word means layer' => ['ORDER PIECE 30', ['layer' => 30.0]],
-            'no order word' => ['Broiler 1,200 kg', ['broiler' => 1200.0]],
-            'several lines' => ["Assalam o Alaikum\nORDER\nBroiler 200 kg\nBreeder 50\nLayer 30\nShukriya", ['broiler' => 200.0, 'breeder' => 50.0, 'layer' => 30.0]],
-            'one line with and' => ['Order broiler 100 kg and breeder 40 kg', ['broiler' => 100.0, 'breeder' => 40.0]],
+            'no order word' => ['Broiler 1,140 kg', ['broiler' => 1200.0]],
+            'several lines' => ["Assalam o Alaikum\nORDER\nBroiler 190 kg\nBreeder 50\nLayer 30\nShukriya", ['broiler' => 200.0, 'breeder' => 50.0, 'layer' => 30.0]],
+            'one line with and' => ['Order broiler 95 kg and breeder 40 kg', ['broiler' => 100.0, 'breeder' => 40.0]],
             'tomorrow' => ['kal ke liye broiler 3 maund', ['broiler' => 120.0], true],
             'broiler without a unit is maund' => ['ORDER BROILER 5', ['broiler' => 200.0]],
             'less than one maund' => ['ORDER BROILER 0.25 MAUND', ['broiler' => 10.0]],
@@ -185,7 +187,7 @@ class WhatsAppOrderTest extends TestCase
 
         Bus::assertDispatchedAfterResponse(
             SendWhatsAppReply::class,
-            fn (SendWhatsAppReply $job) => str_contains($job->body, 'order received') && str_contains($job->body, 'Broiler: 5 maund (200 kg)'),
+            fn (SendWhatsAppReply $job) => str_contains($job->body, 'order received') && str_contains($job->body, 'Broiler: 5 maund (190 kg)'),
         );
     }
 
@@ -272,7 +274,7 @@ class WhatsAppOrderTest extends TestCase
         Customer::factory()->create(['phone' => '923001234567']);
 
         $this->send('923001234567', 'BROILER 520', 'wamid.A');
-        $this->send('923001234567', 'ORDER BROILER 100 KG', 'wamid.B');
+        $this->send('923001234567', 'ORDER BROILER 95 KG', 'wamid.B');
 
         $this->assertSame(1, DailyRate::count());
         $this->assertSame('100.00', Order::sole()->items()->sole()->quantity);

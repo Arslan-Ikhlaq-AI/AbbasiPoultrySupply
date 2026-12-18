@@ -29,6 +29,7 @@ class CustomerRequest extends FormRequest
             'is_active' => $this->has('is_active') ? $this->boolean('is_active') : true,
             'opening_balance' => $this->input('opening_balance') ?: 0,
             'credit_limit' => $this->filled('credit_limit') ? $this->input('credit_limit') : null,
+            ...($this->has('usual_driver_id') ? ['usual_driver_id' => $this->input('usual_driver_id') ?: null] : []),
             // An empty discount box means no discount.
             'broiler_discount' => $this->input('broiler_discount') ?: 0,
             'broiler_discount_unit' => $this->input('broiler_discount_unit') ?: 'maund',
@@ -57,6 +58,8 @@ class CustomerRequest extends FormRequest
             'notes' => ['nullable', 'string', 'max:2000'],
             'opening_balance' => ['numeric', 'min:0', 'max:999999999'],
             'credit_limit' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
+            // The driver who normally delivers here: new orders go on their trip by themselves.
+            'usual_driver_id' => ['nullable', 'integer', 'exists:drivers,id'],
             'is_active' => ['boolean'],
             'broiler_discount' => ['numeric', 'min:0', 'max:100000'],
             'broiler_discount_unit' => [Rule::in(['kg', 'maund'])],

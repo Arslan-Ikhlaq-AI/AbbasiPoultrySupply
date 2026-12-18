@@ -158,9 +158,8 @@ export function PlanAddDialog({
     /** Bumped to refill the quantity box ("Use still needed"). */
     const [fill, setFill] = useState(0);
     const [rate, setRate] = useState<number | null>(startRate?.rate ?? null);
-    const [tripId, setTripId] = useState(
-        trips.length === 1 ? String(trips[0].id) : '',
-    );
+    // No driver to start with: the office gives the pickup to a driver itself.
+    const [tripId, setTripId] = useState('');
 
     const picked =
         choice?.mode === 'rate'

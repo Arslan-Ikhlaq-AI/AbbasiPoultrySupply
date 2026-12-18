@@ -162,7 +162,18 @@ export const api = {
     deliver: (
         id: number,
         data: {
-            items: { id: number; delivered_quantity: number; unit: Unit }[];
+            /**
+             * What was handed over: `delivered_quantity` in `unit`, or
+             * `delivered_weight` in kg on the customer's scale. `nothing_left`:
+             * the vehicle had no more, so what is missing is weight loss.
+             */
+            items: {
+                id: number;
+                delivered_quantity?: number;
+                unit?: Unit;
+                delivered_weight?: number;
+                nothing_left?: boolean;
+            }[];
             amount_collected: number;
             method: 'cash' | 'online';
         },
@@ -185,12 +196,25 @@ export const api = {
             '/payments',
             data,
         ),
-    /** Empty the vehicle in the warehouse; the trip can end after this. */
-    unload: (
+    /**
+     * End the trip in one step. `items` = what came off the vehicle into the
+     * warehouse, when something was still in it.
+     */
+    endTrip: (
         id: number,
-        items: { poultry_type: PoultryType; quantity: number; unit: Unit }[],
-    ) => request('POST', `/driver/trips/${id}/unload`, { items }),
-    endTrip: (id: number) => request('POST', `/driver/trips/${id}/end`),
+        items?: {
+            poultry_type: PoultryType;
+            quantity?: number;
+            unit?: Unit;
+            /** Instead of quantity: kg on the scale when it came off. */
+            weight?: number;
+        }[],
+    ) =>
+        request(
+            'POST',
+            `/driver/trips/${id}/end`,
+            items ? { items } : undefined,
+        ),
     returnStock: (data: {
         trip_id: number;
         poultry_type: PoultryType;

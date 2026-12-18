@@ -14,7 +14,17 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { parseNumber, toBase, typeLabel, UNIT_LABEL } from './format';
+import {
+    deliveryWeight,
+    fromBase,
+    fromDeliveryWeight,
+    parseNumber,
+    toBase,
+    typeLabel,
+    UNIT_LABEL,
+    unitFor,
+    weighedBase,
+} from './format';
 import { colors, typeColor } from './theme';
 import type { PoultryType, Unit } from './types';
 
@@ -169,17 +179,50 @@ export function Choices<T extends string>({
 
 export type Quantity = { text: string; unit: Unit };
 
-/** A quantity box with the type's unit; broiler is in maund, with the kg under it. */
+/**
+ * A quantity box with the type's unit; broiler is in maund, with the kg under it.
+ * With `weigh` broiler can also be typed in kg as it was weighed for the
+ * customer or when it came off the vehicle (38 kg a maund): press "kg".
+ */
 export function QuantityField({
     type,
     value,
     onChange,
+    delivery = false,
+    weigh = false,
 }: {
     type: PoultryType;
     value: Quantity;
     onChange: (value: Quantity) => void;
+    /** For a customer: the kg under a maund is the weight they get (38 kg). */
+    delivery?: boolean;
+    /** Offer kg on the scale beside maund. */
+    weigh?: boolean;
 }) {
     const amount = parseNumber(value.text);
+    const canWeigh = weigh && unitFor(type) === 'maund';
+
+    // The same quantity, said in the other unit.
+    const change = (unit: Unit) => {
+        if (unit === value.unit) {
+            return;
+        }
+
+        if (amount === null) {
+            return onChange({ ...value, unit });
+        }
+
+        const base = weighedBase(type, amount, value.unit);
+
+        onChange({
+            text: String(
+                unit === 'kg'
+                    ? deliveryWeight(type, base)
+                    : fromBase(base, unit),
+            ),
+            unit,
+        });
+    };
 
     return (
         <View style={{ gap: 4 }}>
@@ -192,11 +235,54 @@ export function QuantityField({
                     accessibilityLabel={`${typeLabel(type)} quantity`}
                     style={{ flex: 1, fontSize: 24, fontWeight: '700' }}
                 />
-                <Text style={styles.unit}>{UNIT_LABEL[value.unit]}</Text>
+                {canWeigh ? (
+                    <View style={styles.unitSwitch}>
+                        {(['maund', 'kg'] as const).map((unit) => (
+                            <Pressable
+                                key={unit}
+                                accessibilityRole="radio"
+                                accessibilityState={{
+                                    checked: value.unit === unit,
+                                }}
+                                onPress={() => change(unit)}
+                                style={[
+                                    styles.unitOption,
+                                    value.unit === unit && styles.choiceOn,
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        styles.unitOptionText,
+                                        value.unit === unit && {
+                                            color: colors.white,
+                                        },
+                                    ]}
+                                >
+                                    {UNIT_LABEL[unit]}
+                                </Text>
+                            </Pressable>
+                        ))}
+                    </View>
+                ) : (
+                    <Text style={styles.unit}>{UNIT_LABEL[value.unit]}</Text>
+                )}
             </View>
             {value.unit === 'maund' && !!amount && (
                 <Text style={styles.inKg}>
-                    = {Number(toBase(amount, 'maund').toFixed(2))} kg
+                    ={' '}
+                    {Number(
+                        (delivery
+                            ? deliveryWeight(type, toBase(amount, 'maund'))
+                            : toBase(amount, 'maund')
+                        ).toFixed(2),
+                    )}{' '}
+                    kg
+                </Text>
+            )}
+            {canWeigh && value.unit === 'kg' && !!amount && (
+                <Text style={styles.inKg}>
+                    ={' '}
+                    {fromBase(fromDeliveryWeight(type, amount), 'maund')} maund
                 </Text>
             )}
         </View>
@@ -348,6 +434,15 @@ const styles = StyleSheet.create({
     row: { flexDirection: 'row', gap: 10, alignItems: 'center' },
     unit: { fontSize: 18, fontWeight: '700', color: colors.muted, minWidth: 44 },
     inKg: { fontSize: 14, color: colors.muted },
+    unitSwitch: {
+        flexDirection: 'row',
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: colors.border,
+        overflow: 'hidden',
+    },
+    unitOption: { paddingHorizontal: 14, paddingVertical: 14 },
+    unitOptionText: { fontSize: 16, fontWeight: '700', color: colors.muted },
     sheetHeader: {
         flexDirection: 'row',
         alignItems: 'flex-start',

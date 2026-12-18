@@ -110,6 +110,8 @@ class DaySummaryService
                     'kind' => match (true) {
                         $p->order === null => (float) $p->balance_before > 0 ? 'opening' : 'advance',
                         substr((string) $p->order->delivery_date, 0, 10) === $date => 'same_day',
+                        // Paid before the delivery it ended up on: it was an advance on the day.
+                        substr((string) $p->order->delivery_date, 0, 10) > $date => 'advance',
                         default => 'earlier',
                     },
                     'amount' => (float) $p->amount,

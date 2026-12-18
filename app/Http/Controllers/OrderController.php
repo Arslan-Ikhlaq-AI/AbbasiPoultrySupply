@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
+use App\Enums\Unit;
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Http\Requests\DeadBirdsRequest;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\OrderRequest;
 use App\Http\Resources\OrderResource;
@@ -18,14 +20,15 @@ use App\Services\OrderService;
 use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * The central place for customer orders: create, edit, assign, send to
- * drivers and follow delivery and payment status.
+ * The central place for customer orders: create, edit, give to a driver (which
+ * puts them on the driver's phone) and follow delivery and payment status.
  */
 class OrderController extends Controller
 {
@@ -89,6 +92,103 @@ class OrderController extends Controller
             'usualDiscounts' => null,
             'sellingRates' => SellingRate::forDay($date),
         ]);
+    }
+
+    /**
+     * The quick sheet: every customer in a row and a quantity box per type, so
+     * the whole day's orders are typed and saved in one go.
+     */
+    public function quick(Request $request): Response
+    {
+        $date = $this->dateFrom($request);
+
+        $sum = fn ($orders): array => collect(PoultryType::cases())
+            ->mapWithKeys(fn (PoultryType $type) => [
+                $type->value => round((float) collect($orders)->flatMap->items->where('poultry_type', $type)->sum(fn ($item) => (float) $item->quantity), 2),
+            ])
+            ->all();
+
+        $ordered = Order::query()
+            ->with('items')
+            ->where('delivery_date', $date)
+            ->where('status', '!=', OrderStatus::Cancelled)
+            ->get()
+            ->groupBy('customer_id');
+
+        // What each customer took the last time, to fill the sheet with one button.
+        $last = Order::query()
+            ->with('items')
+            ->where('delivery_date', '<', $date)
+            ->where('delivery_date', '>=', Carbon::parse($date)->subDays(30)->toDateString())
+            ->where('status', '!=', OrderStatus::Cancelled)
+            ->orderByDesc('delivery_date')
+            ->orderByDesc('id')
+            ->get()
+            ->unique('customer_id')
+            ->keyBy('customer_id');
+
+        return Inertia::render('orders/quick', [
+            ...$this->dateNav($date),
+            'customers' => Customer::query()->active()->orderBy('name')->get()->map(fn (Customer $customer) => [
+                'id' => $customer->id,
+                'name' => $customer->name,
+                'area' => $customer->area,
+                // Already ordered for this day (kg / pieces per type), or null.
+                'ordered' => $ordered->has($customer->id) ? $sum($ordered[$customer->id]) : null,
+                'last' => $last->has($customer->id) ? $sum([$last[$customer->id]]) : null,
+            ])->values(),
+            'sellingRates' => SellingRate::forDay($date),
+        ]);
+    }
+
+    /** Save the quick sheet: one order per customer that has a quantity. */
+    public function storeQuick(Request $request, OrderService $service): RedirectResponse
+    {
+        $data = $request->validate([
+            'delivery_date' => ['required', 'date_format:Y-m-d'],
+            'rows' => ['required', 'array', 'min:1', 'max:500'],
+            'rows.*.customer_id' => ['required', 'integer', 'distinct', 'exists:customers,id'],
+            'rows.*.items' => ['required', 'array', 'min:1', 'max:'.count(PoultryType::cases())],
+            'rows.*.items.*.poultry_type' => ['required', Rule::enum(PoultryType::class)],
+            'rows.*.items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
+            'rows.*.items.*.unit' => ['nullable', Rule::enum(Unit::class)],
+        ]);
+
+        $count = DB::transaction(function () use ($data, $service, $request): int {
+            foreach ($data['rows'] as $row) {
+                $items = array_map(function (array $item): array {
+                    $type = PoultryType::from($item['poultry_type']);
+                    $unit = Unit::tryFrom((string) ($item['unit'] ?? ''));
+
+                    return [
+                        'poultry_type' => $type,
+                        'quantity' => $type->toBase((float) $item['quantity'], $unit !== null && $type->allows($unit) ? $unit : $type->tradeUnit()),
+                    ];
+                }, array_values($row['items']));
+
+                $service->create($this->one(Customer::class, $row['customer_id']), $data['delivery_date'], $items, null, 'manual', $request->user());
+            }
+
+            return count($data['rows']);
+        });
+
+        $this->toast($count === 1 ? __('1 order saved.') : __(':count orders saved.', ['count' => $count]));
+
+        return to_route('orders.index', ['date' => $data['delivery_date']]);
+    }
+
+    /** The same orders as on the last day that had any, for customers who have none yet. */
+    public function copy(Request $request, OrderService $service): RedirectResponse
+    {
+        $data = $request->validate(['date' => ['required', 'date_format:Y-m-d']]);
+
+        $count = $service->copyLastDay($data['date'], $request->user());
+
+        $this->toast($count === 0
+            ? __('Every customer of the last day already has an order.')
+            : ($count === 1 ? __('1 order copied from the last day.') : __(':count orders copied from the last day.', ['count' => $count])), $count === 0 ? 'info' : 'success');
+
+        return to_route('orders.index', ['date' => $data['date']]);
     }
 
     /** The same form, filled in with an order that has not gone out yet. */
@@ -188,6 +288,7 @@ class OrderController extends Controller
             $request->user(),
             $request->validated('note'),
             $request->partial(),
+            $request->emptied($order),
         );
 
         $this->toast(__('Order :number marked as :status.', ['number' => $order->number(), 'status' => strtolower(__($order->status->label()))]));
@@ -244,6 +345,33 @@ class OrderController extends Controller
     }
 
     /**
+     * The customer called after the delivery: some birds were dead. They come
+     * off the bill; money already paid above the new bill becomes their credit.
+     */
+    public function dead(DeadBirdsRequest $request, Order $order, OrderService $service): RedirectResponse
+    {
+        $order->load('items');
+        $paid = (float) $order->paid_amount;
+
+        $order = $service->reportDead($order, $request->quantities($order), $request->note(), $request->user());
+
+        $deducted = $order->deadAmount();
+        $credited = max(0, round($paid - (float) $order->paid_amount, 2));
+
+        $this->toast(match (true) {
+            $deducted <= 0 => __('The dead birds deduction on order :number was removed.', ['number' => $order->number()]),
+            $credited > 0 => __('Rs :amount taken off order :number. Rs :credit was already paid, so it is now the customer\'s credit.', [
+                'amount' => number_format($deducted),
+                'number' => $order->number(),
+                'credit' => number_format($credited),
+            ]),
+            default => __('Rs :amount taken off order :number for dead birds.', ['amount' => number_format($deducted), 'number' => $order->number()]),
+        });
+
+        return back();
+    }
+
+    /**
      * Give the selected orders to a trip, or to a driver (their trip for the day,
      * made now when there is none). With neither they are taken back.
      */
@@ -263,21 +391,6 @@ class OrderController extends Controller
         });
 
         $this->toast($trip ? __(':count order(s) given to :name.', ['count' => $count, 'name' => $trip->driver->name]) : __(':count order(s) taken back from the driver.', ['count' => $count]));
-
-        return back();
-    }
-
-    /** Push the selected orders to the drivers' mobile app. */
-    public function send(Request $request, OrderService $service): RedirectResponse
-    {
-        $data = $request->validate([
-            'order_ids' => ['required', 'array', 'min:1'],
-            'order_ids.*' => ['integer', 'exists:orders,id'],
-        ]);
-
-        $count = $service->send(Order::query()->findMany($data['order_ids']), $request->user());
-
-        $this->toast($count > 0 ? __(':count order(s) sent to the drivers.', ['count' => $count]) : __('Nothing to send.'), $count > 0 ? 'success' : 'info');
 
         return back();
     }

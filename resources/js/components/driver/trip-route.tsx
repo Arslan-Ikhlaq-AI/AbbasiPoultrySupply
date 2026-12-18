@@ -15,7 +15,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { t } from '@/lib/i18n';
-import { formatQtyLong, POULTRY } from '@/lib/poultry';
+import { formatDeliveryQty, formatQtyLong, POULTRY } from '@/lib/poultry';
 import { isOpenOrder } from '@/lib/trip-route';
 import { cn } from '@/lib/utils';
 import type { Order, Pickup } from '@/types/app';
@@ -81,7 +81,7 @@ function customerStop(order: Order, i: number): Stop {
             .join(', '),
         amounts: order.items.map(
             (item) =>
-                `${POULTRY[item.poultry_type].label} ${formatQtyLong(item.poultry_type, item.delivered_quantity ?? item.quantity)}`,
+                `${POULTRY[item.poultry_type].label} ${formatDeliveryQty(item.poultry_type, item.delivered_quantity ?? item.quantity)}`,
         ),
         state:
             order.status === 'failed'

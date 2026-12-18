@@ -124,9 +124,8 @@ class DemoDataSeeder extends Seeder
         $yTrip = $trips->create($yesterday, $bilal, $shehzore, by: $manager);
         $yPlan = $plans->forDate($yesterday);
         $yVendor = $cheapest($yesterday)->vendor ?? $vendors->firstOrFail();
+        // Given to a driver, so it is on his phone: there is no confirm or send step.
         $yPickup = $plans->addItem($yPlan, $yVendor, PoultryType::Broiler, 600, null, $yTrip);
-        $plans->confirm($yPlan, $manager);
-        $plans->send($yPlan, $manager);
         $plans->collect($yPickup, 600, $driverLogin);
 
         $yOrders = [
@@ -138,7 +137,6 @@ class DemoDataSeeder extends Seeder
         foreach ($yOrders as [$customer, $kg, $cash]) {
             $order = $orders->create($customer, $yesterday, [['poultry_type' => PoultryType::Broiler, 'quantity' => $kg]], by: $manager);
             $orders->assign([$order], $yTrip, $manager);
-            $orders->send([$order->fresh()], $manager);
             $orders->deliver($order->fresh(), [], $cash, PaymentMethod::Cash, $driverLogin);
         }
 
@@ -172,9 +170,6 @@ class DemoDataSeeder extends Seeder
             $pickups[] = $plans->addItem($plan, $rate->vendor, PoultryType::Broiler, $i === 0 ? 300 : 200, null, $i === 0 ? $tripA : $tripB);
         }
 
-        $plans->confirm($plan, $manager);
-        $plans->send($plan, $manager);
-
         if (isset($pickups[0])) {
             $plans->collect($pickups[0], 298, $driverLogin);
         }
@@ -189,7 +184,6 @@ class DemoDataSeeder extends Seeder
 
         $orders->assign([$a, $b], $tripA, $manager);
         $orders->assign([$c], $tripB, $manager);
-        $orders->send([$a->fresh(), $b->fresh()], $manager);
 
         // One delivery is already done, with part of the money taken on the spot.
         $orders->deliver($a->fresh(), [$a->items()->value('id') => 158.5], 50000, PaymentMethod::Cash, $driverLogin);

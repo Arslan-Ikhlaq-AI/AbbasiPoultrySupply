@@ -10,6 +10,7 @@ use App\Enums\WebhookEvent;
 use App\Exceptions\BusinessRuleException;
 use App\Http\Resources\TripResource;
 use App\Models\Driver;
+use App\Models\PurchasePlanItem;
 use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -62,7 +63,12 @@ class TripService
             'created_by' => $by?->id,
         ]);
 
-        return $this->announce($trip, $by);
+        $trip = $this->announce($trip, $by);
+
+        // Waiting orders of the customers this driver normally delivers to are theirs at once.
+        $this->orders->giveToUsualDrivers($date, null, $by);
+
+        return $trip;
     }
 
     /**
@@ -355,8 +361,9 @@ class TripService
     }
 
     /**
-     * Send the whole trip to the driver's app in one go: its vendor pickups and its
-     * orders. Pickups of a plan that is not confirmed (or without a rate) wait.
+     * Kept for the API. Work is on the driver's phone as soon as it is given to
+     * them (see OrderService::assign and PurchasePlanService::push), so there is
+     * normally nothing left to send. Pickups without a rate still wait.
      *
      * @return array{orders: int, pickups: int, waiting: int}
      */
@@ -406,18 +413,13 @@ class TripService
                     throw new BusinessRuleException(__('Enter how much :type you unloaded. There is still :quantity in the vehicle.', ['type' => __($type->label()), 'quantity' => $type->format($left)]));
                 }
 
-                $quantity = $quantities[$type->value];
-                $this->stock->assertOnVehicle($trip, $type, $quantity);
-                $quantity = round(min($quantity, $left), 2);
-                $short = round($left - $quantity, 2);
+                [$back, $short] = $this->comeOff($trip, $type, $left, $quantities[$type->value], $by);
 
-                if ($quantity > 0) {
-                    $this->stock->returnToWarehouse($type, $quantity, $trip, $by);
-                    $returned[$type->value] = $quantity;
+                if ($back > 0) {
+                    $returned[$type->value] = $back;
                 }
 
-                if ($short >= 0.01) {
-                    $this->stock->loss($type, $short, 'Short when the vehicle was unloaded', $trip, $by);
+                if ($short > 0) {
                     $lost[$type->value] = $short;
                 }
             }
@@ -427,22 +429,81 @@ class TripService
     }
 
     /**
-     * The trip is finished: it leaves the driver's app, whatever day it is for.
-     * Everything on it has to be collected and delivered (or marked as not
-     * delivered). What is left stays on the vehicle for the driver who has it
-     * next that day; without one, the vehicle has to be unloaded first.
+     * $quantity of a type comes off the vehicle into the warehouse; what is
+     * missing from the $left that should be on it is written down as a loss.
+     *
+     * @return array{0: float, 1: float} returned, lost
      */
-    public function end(Trip $trip, ?User $by = null): Trip
+    private function comeOff(Trip $trip, PoultryType $type, float $left, float $quantity, ?User $by): array
+    {
+        $this->stock->assertOnVehicle($trip, $type, $quantity);
+        $quantity = round(min($quantity, $left), 2);
+        $short = round($left - $quantity, 2);
+
+        if ($quantity > 0) {
+            $this->stock->returnToWarehouse($type, $quantity, $trip, $by);
+        }
+
+        if ($short >= 0.01) {
+            $this->stock->loss($type, $short, StockService::SHORT_AT_UNLOADING, $trip, $by);
+        }
+
+        return [max(0, $quantity), $short >= 0.01 ? $short : 0.0];
+    }
+
+    /**
+     * Nothing stays on a finished trip, in either direction:
+     *   something is left      -> it goes back to the warehouse ($unloaded says how
+     *                             much really came off; the rest is a loss)
+     *   more went out than in  -> the difference came from the warehouse stock
+     *
+     * @param  array<string, float>  $unloaded  poultry type => kg / pieces that came off; a type left out came back in full
+     */
+    private function emptyVehicle(Trip $trip, array $unloaded, ?User $by): void
+    {
+        foreach (PoultryType::cases() as $type) {
+            $left = $this->stock->tripBalance($trip, $type);
+
+            if ($left >= 0.01) {
+                $this->comeOff($trip, $type, $left, $unloaded[$type->value] ?? $left, $by);
+            } elseif ($left <= -0.01) {
+                $this->stock->settleTrip($trip, $type, 'return', $by);
+            }
+        }
+    }
+
+    /**
+     * The trip is finished, in one step: it leaves the driver's app, whatever
+     * day it is for. Everything on it has to be collected and delivered (or
+     * marked as not delivered). What is left stays on the vehicle for the driver
+     * who has it next that day; without one it goes back to the warehouse here,
+     * and what the driver delivered beyond what was on the vehicle is taken
+     * from the warehouse (see emptyVehicle). So an ended trip never has stock.
+     *
+     * @param  array<string, float>|null  $unloaded  poultry type => what really came off the vehicle (kg / pieces);
+     *                                               left out = everything that should be on it came back
+     * @param  bool  $takeBack  the office ends it with work still open: that work goes back to "not given to anyone yet"
+     */
+    public function end(Trip $trip, ?User $by = null, ?array $unloaded = null, bool $takeBack = false): Trip
     {
         if ($trip->isEnded()) {
             return $trip;
         }
 
-        $this->assertWorkDone($trip, __('The trip cannot end yet: :orders delivery(s) and :pickups pickup(s) are not finished. Finish them, or ask the office to take them back.'));
+        if (! $takeBack) {
+            $this->assertWorkDone($trip, __('The trip cannot end yet: :orders delivery(s) and :pickups pickup(s) are not finished. Finish them, or ask the office to take them back.'));
+        }
 
-        DB::transaction(function () use ($trip, $by): void {
+        DB::transaction(function () use ($trip, $by, $unloaded, $takeBack): void {
+            // A second tap must not unload the same birds again.
+            Trip::query()->whereKey($trip->id)->lockForUpdate()->first();
+
+            if ($takeBack) {
+                $this->takeBack($trip, $by);
+            }
+
             $this->leaveForNextShift($trip, $by);
-            $this->assertEmpty($trip);
+            $this->emptyVehicle($trip, $unloaded ?? [], $by);
 
             $trip->update([
                 'status' => TripStatus::Completed,
@@ -455,6 +516,48 @@ class TripService
         Activity::log('trip.ended', "Ended the trip of {$trip->label()} for {$trip->trip_date}", $trip, user: $by);
 
         return $trip;
+    }
+
+    /**
+     * The trips of a day that can end now: not ended yet, and nothing on them is
+     * still to collect or deliver. In shift order, so stock moves on correctly.
+     *
+     * @return Collection<int, Trip>
+     */
+    public function readyToEnd(string $date): Collection
+    {
+        return Trip::query()
+            ->where('trip_date', $date)
+            ->whereNull('ended_at')
+            ->whereDoesntHave('orders', fn (Builder $q) => $q->whereIn('status', OrderStatus::open()))
+            ->whereDoesntHave('pickups', fn (Builder $q) => $q->where('status', PickupStatus::Pending))
+            ->orderBy('shift')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * End every finished trip of the day in one go. What is left on a vehicle
+     * goes back to the warehouse in full.
+     *
+     * @return int how many trips were ended
+     */
+    public function endFinished(string $date, ?User $by = null): int
+    {
+        $trips = $this->readyToEnd($date);
+
+        DB::transaction(fn () => $trips->each(fn (Trip $trip) => $this->end($trip, $by)));
+
+        return $trips->count();
+    }
+
+    /** Work that was not done leaves the trip: the office can give it to another driver. */
+    private function takeBack(Trip $trip, ?User $by): void
+    {
+        $this->orders->assign($trip->orders()->whereIn('status', OrderStatus::open())->get(), null, $by);
+
+        $trip->pickups()->where('status', PickupStatus::Pending)->with('plan')->get()
+            ->each(fn (PurchasePlanItem $pickup) => $this->plans->assign($pickup, null));
     }
 
     /** What is still on the vehicle goes to the next driver's trip, when there is one. */
@@ -490,24 +593,6 @@ class TripService
         if ($orders + $pickups > 0) {
             throw new BusinessRuleException(strtr($message, [':orders' => (string) $orders, ':pickups' => (string) $pickups]));
         }
-    }
-
-    private function assertEmpty(Trip $trip): void
-    {
-        $left = collect(PoultryType::cases())
-            ->mapWithKeys(fn (PoultryType $type) => [$type->value => $this->stock->tripBalance($trip, $type)])
-            ->filter(fn (float $quantity) => $quantity >= 0.01);
-
-        if ($left->isEmpty()) {
-            return;
-        }
-
-        $stock = $left->map(fn (float $quantity, string $type) => PoultryType::from($type)->format($quantity).' '.__(PoultryType::from($type)->label()))->implode(', ');
-        $next = $trip->nextShift()?->load('driver');
-
-        throw new BusinessRuleException($next === null
-            ? __('There is still :stock in the vehicle. Unload it in the warehouse first, then end the trip.', ['stock' => $stock])
-            : __('There is still :stock in the vehicle. Unload it in the warehouse, or let the office hand it to :name, then end the trip.', ['stock' => $stock, 'name' => $next->driver->name]));
     }
 
     /** Ended by mistake, or there is more to do: back on the driver's app. */

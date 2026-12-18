@@ -54,7 +54,7 @@ export type Rate = {
     note: string | null;
     /** Where to collect the birds, when the vendor said. */
     farm: Farm | null;
-    source: 'manual' | 'whatsapp';
+    source: 'manual' | 'whatsapp' | 'form';
     is_selected: boolean;
     updated_at: string | null;
     vendor: VendorMini;
@@ -144,8 +144,13 @@ export type Pickup = {
     collected_at: string | null;
     /** Name of who entered the collected amount (driver in the app, or office). */
     collected_by: string | null;
-    /** When it went to the driver's app; null while it is not on their phone. */
+    /**
+     * When it went to the driver's app: as soon as it has a driver and a rate.
+     * Null while it is not on their phone.
+     */
     sent_at: string | null;
+    /** The day of the purchase plan it is on, where the page loads it. */
+    plan_date?: string | null;
     note: string | null;
     /** Where to collect, copied from the vendor's rate for the day. */
     farm: Farm | null;
@@ -189,11 +194,15 @@ export type Customer = {
     notes: string | null;
     opening_balance: number;
     credit_limit: number | null;
+    /** The driver who normally delivers here; new orders go on their trip by themselves. */
+    usual_driver_id?: number | null;
     discounts: CustomerDiscounts;
     is_active: boolean;
     /** Created automatically from WhatsApp or the website; details still to be checked. */
     needs_review: boolean;
     source: 'manual' | 'whatsapp' | 'website';
+    /** The customer's own order form (only for office staff who handle orders). */
+    form_url?: string | null;
     /** What the customer owes us (negative = paid in advance). */
     balance: number;
     over_limit: boolean;
@@ -234,7 +243,10 @@ export type OrderItem = {
     id: number;
     poultry_type: PoultryType;
     unit: Unit;
-    /** Ordered, in kg / pieces. */
+    /**
+     * Ordered, in kg / pieces. Broiler counts 40 kg per maund here as everywhere;
+     * the customer gets 38 kg per maund (deliveryWeight in @/lib/poultry).
+     */
     quantity: number;
     rate: number | null;
     /** Taken off the rate, per kg / per piece. */
@@ -242,6 +254,10 @@ export type OrderItem = {
     /** rate - discount: what the customer pays per kg / piece. */
     net_rate: number | null;
     delivered_quantity: number | null;
+    /** Found dead by the customer after the delivery, as stored (kg / pieces). */
+    dead_quantity: number;
+    /** The same as the customer weighed it (kg on their scale, or pieces). */
+    dead_weight: number;
     amount: number;
 };
 
@@ -261,11 +277,14 @@ export type Order = {
     delivery_date: string;
     status: OrderStatus;
     status_label: string;
-    source: 'manual' | 'whatsapp' | 'website';
+    /** link: the customer used their own order form link. */
+    source: 'manual' | 'whatsapp' | 'website' | 'link';
     note: string | null;
     failure_reason: string | null;
     /** Place on the trip's route: 1 = delivered first. */
     stop_number: number | null;
+    /** The trip that delivers it; null while it has no driver. */
+    trip_id?: number | null;
     /** Driver's screen only: an earlier stop has to be done first. */
     locked?: boolean;
     /** When it was pushed to the driver's mobile app. */
@@ -279,6 +298,10 @@ export type Order = {
     rate_pending: boolean;
     /** Delivered quantity x rate: what the customer owes for it. */
     total_amount: number;
+    /** Taken off the bill for birds found dead after delivery (total_amount is after it). */
+    dead_amount: number;
+    dead_note: string | null;
+    dead_reported_at: string | null;
     paid_amount: number;
     outstanding: number;
     payment_status: PaymentStatus | null;

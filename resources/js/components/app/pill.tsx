@@ -6,7 +6,7 @@ import {
     CircleDashed,
     Clock,
     PackageCheck,
-    Send,
+    Smartphone,
     Truck,
     XCircle,
 } from 'lucide-react';
@@ -118,15 +118,15 @@ export function PickupStatusPill({ status }: { status: PickupStatus }) {
     );
 }
 
-/** "Sent to driver" marker for orders and plans pushed to the mobile app. */
-export function SentPill({ sent }: { sent: boolean }) {
-    return sent ? (
-        <Pill tone="good" icon={Send}>
-            {t('Sent to driver')}
-        </Pill>
-    ) : (
-        <Pill tone="muted" icon={Send}>
-            {t('Not sent')}
+/**
+ * Work that is on the driver's phone. Giving work to a driver puts it there
+ * at once, so there is no "not sent" state to show: what still waits says why
+ * (it needs a rate, or it needs checking).
+ */
+export function OnPhonePill() {
+    return (
+        <Pill tone="good" icon={Smartphone}>
+            {t("On driver's phone")}
         </Pill>
     );
 }

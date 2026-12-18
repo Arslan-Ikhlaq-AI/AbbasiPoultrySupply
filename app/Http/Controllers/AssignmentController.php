@@ -7,6 +7,7 @@ use App\Enums\PickupStatus;
 use App\Enums\StockMovementType;
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Http\Requests\EndTripRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\TripRequest;
 use App\Http\Requests\UnloadRequest;
@@ -34,7 +35,8 @@ use Inertia\Response;
 
 /**
  * The trips of a (delivery) day: make a trip with its vehicle, drivers and two
- * dates, then give each driver their pickups and deliveries.
+ * dates, then give each driver their pickups and deliveries. Work given to a
+ * driver is on their phone at once.
  */
 class AssignmentController extends Controller
 {
@@ -56,7 +58,7 @@ class AssignmentController extends Controller
             ->get();
 
         $pickups = PurchasePlanItem::query()
-            ->with('vendor')
+            ->with('vendor', 'plan:id,plan_date')
             // The day's plan, and what a trip already collected before its delivery day.
             ->where(fn ($q) => $q
                 ->whereHas('plan', fn ($plan) => $plan->where('plan_date', $date))
@@ -75,8 +77,15 @@ class AssignmentController extends Controller
 
         $left = $stock->unsettledTripStock($date)->groupBy('trip_id');
 
+        // No trip yet: offer the drivers and vehicles of the last working day in one press.
+        $last = $trips->isEmpty() ? $service->lastDay($date) : null;
+
         return Inertia::render('assignments/index', [
             ...$this->dateNav($date),
+            'repeat' => $last === null ? null : [
+                'date' => $last['date'],
+                'drivers' => $last['trips']->map(fn (Trip $trip) => $trip->label())->values(),
+            ],
             'warehouse' => collect($stock->balances())->map(fn (array $b) => $b['warehouse']),
             'trips' => $trips->map(fn (Trip $trip) => [
                 ...(new TripResource($trip))->resolve($request),
@@ -171,10 +180,7 @@ class AssignmentController extends Controller
         return back(fallback: route('assignments.index', ['date' => $date]));
     }
 
-    /**
-     * Give orders and pickups to this driver in one go, and optionally send
-     * the orders to the mobile app straight away.
-     */
+    /** Give orders and pickups to this driver in one go. */
     public function assign(Request $request, Trip $trip, OrderService $orders, PurchasePlanService $plans): RedirectResponse
     {
         $data = $request->validate([
@@ -257,14 +263,30 @@ class AssignmentController extends Controller
         return back();
     }
 
-    /** Everything is done and the vehicle is empty: the trip leaves the driver's app. */
-    public function end(Request $request, Trip $trip, TripService $trips): RedirectResponse
+    /** Everything is done: what is left goes back to the warehouse and the trip leaves the driver's app. */
+    public function end(EndTripRequest $request, Trip $trip, TripService $trips): RedirectResponse
     {
-        $trips->end($trip, $request->user());
+        $trips->end($trip, $request->user(), $request->quantities(), $request->takeBack());
 
         $this->toast(__('Trip ended. It is no longer on the app of :name.', ['name' => $trip->driver->name]));
 
         return back();
+    }
+
+    /** "Close the day": every trip of the day that has nothing left to do ends at once. */
+    public function endFinished(Request $request, TripService $trips): RedirectResponse
+    {
+        $data = $request->validate(['trip_date' => ['required', 'date_format:Y-m-d']]);
+
+        $count = $trips->endFinished($data['trip_date'], $request->user());
+
+        $this->toast(match ($count) {
+            0 => __('No trip is ready to end. Finish or take back the open work first.'),
+            1 => __('1 trip ended. What was left is back in the warehouse.'),
+            default => __(':count trips ended. What was left is back in the warehouse.', ['count' => $count]),
+        });
+
+        return back(fallback: route('assignments.index', ['date' => $data['trip_date']]));
     }
 
     /** Ended by mistake, or there is more to do. */
@@ -311,30 +333,6 @@ class AssignmentController extends Controller
         $stock->unload($movement, $request->user());
 
         $this->toast(__('Load taken back to the warehouse.'));
-
-        return back();
-    }
-
-    /** Send the whole trip (vendor pickups and orders) to the driver's mobile app. */
-    public function send(Request $request, Trip $trip, TripService $trips): RedirectResponse
-    {
-        $sent = $trips->send($trip, $request->user());
-        $count = $sent['orders'] + $sent['pickups'];
-        $name = $trip->loadMissing('driver')->driver->name;
-
-        $message = $count > 0
-            ? __('Sent to :name: :pickups pickup(s) and :orders order(s).', ['name' => $name, 'pickups' => $sent['pickups'], 'orders' => $sent['orders']])
-            : __('There is nothing new to send to :name.', ['name' => $name]);
-
-        if ($sent['waiting'] > 0) {
-            $message .= ' '.__(':count pickup(s) wait: confirm the purchase plan first.', ['count' => $sent['waiting']]);
-        }
-
-        $this->toast($message, match (true) {
-            $sent['waiting'] > 0 => 'warning',
-            $count > 0 => 'success',
-            default => 'info',
-        });
 
         return back();
     }

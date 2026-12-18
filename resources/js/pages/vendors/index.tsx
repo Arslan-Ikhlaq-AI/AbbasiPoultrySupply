@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import {
     Banknote,
     CheckCircle2,
+    Link2,
     MapPin,
     MessageCircle,
     MoreVertical,
@@ -27,6 +28,7 @@ import {
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
 import { StatCard } from '@/components/dashboard/stat-card';
+import { FormLinkMenuItems, vendorFormMessage } from '@/components/form-link';
 import { ContactButtons } from '@/components/purchasing/contact-buttons';
 import { VendorAvatar } from '@/components/purchasing/vendor-avatar';
 import { VendorKindPill } from '@/components/purchasing/vendor-kind';
@@ -51,7 +53,12 @@ import { t } from '@/lib/i18n';
 import type { PoultryType } from '@/lib/poultry';
 import { formatTradeRate, rateSuffix } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
-import { create, edit, index as vendorsIndex } from '@/routes/vendors';
+import {
+    create,
+    edit,
+    formLink,
+    index as vendorsIndex,
+} from '@/routes/vendors';
 import type { Vendor } from '@/types/purchasing';
 
 type Props = {
@@ -509,7 +516,11 @@ function VendorRow({
 
             {/* Actions */}
             <div className="col-span-2 flex items-center justify-between gap-2 lg:col-span-1 lg:justify-end">
-                <ContactButtons phone={vendor.phone} name={vendor.name} />
+                <ContactButtons
+                    phone={vendor.phone}
+                    name={vendor.name}
+                    message={vendorFormMessage(vendor.form_url)}
+                />
                 <div className="flex items-center gap-2">
                     <Button
                         variant="outline"
@@ -539,6 +550,14 @@ function VendorRow({
                                     {t('Edit vendor')}
                                 </Link>
                             </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <FormLinkMenuItems
+                                url={vendor.form_url}
+                                phone={vendor.phone}
+                                message={vendorFormMessage(vendor.form_url)}
+                                resetUrl={formLink.url(vendor.id)}
+                                sendLabel={t('Send rate form on WhatsApp')}
+                            />
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                                 onSelect={onDelete}
@@ -582,6 +601,8 @@ function RateCell({ vendor }: { vendor: Vendor }) {
                 <p className="mb-1 flex items-center gap-1 text-xs font-medium text-muted-foreground">
                     {vendor.latest_rate.source === 'whatsapp' ? (
                         <MessageCircle className="size-3" />
+                    ) : vendor.latest_rate.source === 'form' ? (
+                        <Link2 className="size-3" />
                     ) : (
                         <PhoneCall className="size-3" />
                     )}

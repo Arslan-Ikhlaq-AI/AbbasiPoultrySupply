@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Check, RotateCcw, Send } from 'lucide-react';
+import { Check, RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
 import { Pill } from '@/components/app';
@@ -15,17 +15,14 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
 import { sameOrder } from '@/lib/route-road';
-import {
-    isOpenOrder,
-    tripStops,
-    truckPlace,
-    usualOrder,
-} from '@/lib/trip-route';
+import { tripStops, truckPlace, usualOrder } from '@/lib/trip-route';
 import { RouteEditor } from './route-editor';
 
 /**
  * The route of one trip. Opens by itself after orders are given to a driver,
  * already in the usual order; anything changed here is for this trip only.
+ * The orders are on the driver's phone already, so there is nothing to send:
+ * a changed route shows there as soon as it is saved.
  */
 export function TripRouteDialog({
     trip,
@@ -65,33 +62,15 @@ function TripRoute({
 }) {
     const saved = tripStops(trip.orders);
     const [stops, setStops] = useState(saved);
-    const [busy, setBusy] = useState<'save' | 'send' | null>(null);
+    const [busy, setBusy] = useState(false);
 
     const usual = usualOrder(stops, trip.orders);
     const isUsual = sameOrder(stops, usual);
     const changed = !sameOrder(stops, saved);
-    const toSend = trip.orders.filter(
-        (o) =>
-            isOpenOrder(o) && o.status !== 'needs_confirmation' && !o.sent_at,
-    ).length;
 
-    const send = () =>
-        router.post(
-            AssignmentController.send.url(trip.id),
-            {},
-            {
-                preserveScroll: true,
-                onStart: () => setBusy('send'),
-                onFinish: () => setBusy(null),
-                onSuccess: onClose,
-            },
-        );
-
-    const save = (then: 'save' | 'send') => {
-        const next = then === 'send' ? send : onClose;
-
+    const save = () => {
         if (!changed) {
-            next();
+            onClose();
 
             return;
         }
@@ -101,12 +80,12 @@ function TripRoute({
             { order_ids: stops.filter((s) => !s.fixed).map((s) => s.id) },
             {
                 preserveScroll: true,
-                onStart: () => setBusy(then),
-                onFinish: () => setBusy(null),
+                onStart: () => setBusy(true),
+                onFinish: () => setBusy(false),
                 // Refused (new deliveries came in): stay open and show the route again.
                 onSuccess: (page) =>
                     (page.flash as { toast?: { type: string } }).toast?.type !==
-                        'error' && next(),
+                        'error' && onClose(),
             },
         );
     };
@@ -161,27 +140,13 @@ function TripRoute({
             <div className="sticky -bottom-4 z-30 -mx-4 -mb-4 flex flex-wrap justify-end gap-2 border-t bg-background/95 px-4 pt-3 pb-4 backdrop-blur sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
                 <Button
                     type="button"
-                    variant={toSend > 0 ? 'outline' : 'default'}
-                    disabled={busy !== null}
-                    onClick={() => save('save')}
+                    disabled={busy}
+                    onClick={save}
                     className="h-12 flex-1 rounded-xl px-6 text-base font-bold sm:flex-none"
                 >
-                    {busy === 'save' ? <Spinner /> : <Check />}
+                    {busy ? <Spinner /> : <Check />}
                     {changed ? t('Save this route') : t('The route is fine')}
                 </Button>
-                {toSend > 0 && (
-                    <Button
-                        type="button"
-                        disabled={busy !== null}
-                        onClick={() => save('send')}
-                        className="h-12 flex-1 rounded-xl px-6 text-base font-bold sm:flex-none"
-                    >
-                        {busy === 'send' ? <Spinner /> : <Send />}
-                        {changed
-                            ? t('Save and send to driver app')
-                            : t('Send to driver app')}
-                    </Button>
-                )}
             </div>
         </>
     );

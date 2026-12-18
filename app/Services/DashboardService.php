@@ -216,7 +216,10 @@ class DashboardService
             })->values(),
             'plan' => [
                 'status' => $plan?->status->value,
-                'sent' => $plan !== null && $plan->sent_at !== null && $this->allPickupsSent($plan),
+                // Every pickup still to collect is on a driver's phone.
+                'sent' => $plan !== null && $plan->sent_at !== null && $this->pickupsWaiting($plan) === 0,
+                // Still to collect and not on a phone: no driver or no rate yet.
+                'waiting' => $plan === null ? 0 : $this->pickupsWaiting($plan),
                 'pickups' => $pickups->count(),
                 'collected' => $pickups->where('status', PickupStatus::Collected)->count(),
                 'estimated_cost' => round($pickups->sum(fn (PurchasePlanItem $i) => $i->estimatedAmount()), 2),
@@ -232,6 +235,7 @@ class DashboardService
                 'needs_confirmation' => $live->where('status', OrderStatus::NeedsConfirmation)->count(),
                 'open' => $open->count(),
                 'unassigned' => $open->whereNull('trip_id')->count(),
+                // With a driver but not on the phone: they still need checking.
                 'not_sent' => $open->whereNotNull('trip_id')->whereNull('sent_at')->count(),
                 'delivered' => $delivered->count(),
                 'failed' => $live->where('status', OrderStatus::Failed)->count(),
@@ -265,10 +269,13 @@ class DashboardService
         ];
     }
 
-    /** Every pickup still to collect is on a driver's phone. */
-    private function allPickupsSent(PurchasePlan $plan): bool
+    /**
+     * Pickups still to collect that are not on a driver's phone: they have no
+     * driver or no rate yet. (With both, a pickup goes out by itself.)
+     */
+    private function pickupsWaiting(PurchasePlan $plan): int
     {
-        return $plan->items()->where('status', PickupStatus::Pending)->whereNull('sent_at')->doesntExist();
+        return $plan->items->where('status', PickupStatus::Pending)->whereNull('sent_at')->count();
     }
 
     /**
@@ -280,7 +287,9 @@ class DashboardService
     private function steps(int $rates, ?PurchasePlan $plan, int $pickups, int $orders, $open, int $trips, int $delivered, int $owing, int $unsettled): array
     {
         $unassigned = $open->whereNull('trip_id')->count();
-        $notSent = $open->whereNotNull('trip_id')->whereNull('sent_at')->count();
+        // With a driver, but not on the phone until a person has checked them.
+        $toCheck = $open->whereNotNull('trip_id')->whereNull('sent_at')->count();
+        $waiting = $plan === null ? 0 : $this->pickupsWaiting($plan);
 
         return [
             [
@@ -301,11 +310,12 @@ class DashboardService
                 'key' => 'plan',
                 'title' => __('Plan purchase'),
                 'detail' => match (true) {
-                    $plan?->isConfirmed() === true => __(':pickups pickup(s) confirmed', ['pickups' => $pickups]),
-                    $pickups > 0 => __('Plan not confirmed yet'),
-                    default => __('Choose vendors and quantities'),
+                    $pickups === 0 => __('Choose vendors and quantities'),
+                    $waiting > 0 => __(':count pickup(s) need a driver or a rate', ['count' => $waiting]),
+                    default => __(':pickups pickup(s) with the drivers', ['pickups' => $pickups]),
                 },
-                'done' => $plan?->isConfirmed() === true,
+                // Done when every pickup still to collect is on a driver's phone.
+                'done' => $pickups > 0 && $waiting === 0,
                 'href' => route('purchase-plan.index', absolute: false),
             ],
             [
@@ -314,11 +324,11 @@ class DashboardService
                 'detail' => match (true) {
                     $trips === 0 => __('No trip made for today'),
                     $unassigned > 0 => __(':unassigned order(s) have no driver', ['unassigned' => $unassigned]),
-                    $notSent > 0 => __(':not_sent order(s) not sent to the driver', ['not_sent' => $notSent]),
+                    $toCheck > 0 => __(':count order(s) need checking', ['count' => $toCheck]),
                     default => __(':trips driver(s) ready', ['trips' => $trips]),
                 },
-                // Pickups count too: a vendor added after sending must also reach the driver.
-                'done' => $trips > 0 && $unassigned === 0 && $notSent === 0 && ($plan === null || $pickups === 0 || $this->allPickupsSent($plan)),
+                // Pickups count too: every vendor has to reach a driver as well.
+                'done' => $trips > 0 && $unassigned === 0 && $toCheck === 0 && $waiting === 0,
                 'href' => route('assignments.index', absolute: false),
             ],
             [
@@ -373,7 +383,7 @@ class DashboardService
             if ($toDeliver > 0 && $available < $toDeliver) {
                 $alerts[] = [
                     'level' => 'critical',
-                    'message' => __(':type: :quantity still to deliver, but only :quantity2 is in stock or planned.', ['type' => __($type->label()), 'quantity' => $type->format($toDeliver), 'quantity2' => $type->format($available)]),
+                    'message' => __(':type: :quantity still to deliver, but only :quantity2 is in stock or planned.', ['type' => __($type->label()), 'quantity' => $type->formatDelivery($toDeliver), 'quantity2' => $type->format($available)]),
                     'href' => route('purchase-plan.index', absolute: false),
                 ];
             }

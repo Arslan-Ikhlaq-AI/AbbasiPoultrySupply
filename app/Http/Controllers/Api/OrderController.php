@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\DeadBirdsRequest;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\OrderRequest;
 use App\Http\Resources\OrderResource;
@@ -111,6 +112,7 @@ class OrderController extends Controller
             $request->user(),
             $request->validated('note'),
             $request->partial(),
+            $request->emptied($order),
         ));
     }
 
@@ -119,6 +121,17 @@ class OrderController extends Controller
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return $this->resource($this->orders->fail($order, $data['reason'], $request->user()));
+    }
+
+    /** POST /orders/{order}/dead  {items: [{id, dead_quantity}], note}: birds found dead come off the bill. */
+    public function dead(DeadBirdsRequest $request, Order $order): OrderResource
+    {
+        return $this->resource($this->orders->reportDead(
+            $order->load('items'),
+            $request->quantities($order),
+            $request->note(),
+            $request->user(),
+        ));
     }
 
     public function reopen(Request $request, Order $order): OrderResource

@@ -38,6 +38,14 @@ class StockService
     /** The reason saved on the loss when a bulk purchase arrives short. */
     public const SHORT_ON_ARRIVAL = 'Short on arrival';
 
+    /**
+     * Birds weighed less at the end than they should by the standard. Both
+     * reasons start with "Weight loss", so the stock report adds them up there.
+     */
+    public const SHORT_AT_DELIVERY = 'Weight loss: the vehicle had less than the order';
+
+    public const SHORT_AT_UNLOADING = 'Weight loss: less came off the vehicle than it should have';
+
     public function __construct(private readonly WebhookDispatcher $webhooks) {}
 
     /**
@@ -169,7 +177,10 @@ class StockService
         $purchase->delete();
     }
 
-    /** Re-writes the stock movement of a delivered order line. */
+    /**
+     * Re-writes the stock movement of a delivered order line. A weight loss found
+     * at this delivery goes with it (see loss); OrderService::deliver writes it again.
+     */
     public function syncDelivery(Order $order, OrderItem $item, ?User $by = null): void
     {
         StockMovement::query()->where('order_item_id', $item->id)->delete();
@@ -292,8 +303,12 @@ class StockService
         Activity::log('stock.unloaded', "Took back {$type->format((float) $movement->quantity)} of {$type->label()} loaded by mistake", $movement->trip, user: $by);
     }
 
-    /** Dead birds, weight loss or missing stock. */
-    public function loss(PoultryType $type, float $quantity, string $reason, ?Trip $trip = null, ?User $by = null, ?string $date = null): StockMovement
+    /**
+     * Dead birds, weight loss or missing stock. With $delivery the loss was found
+     * at that delivery (the vehicle had less than the order): it belongs to it,
+     * and goes away when the delivery is corrected, reopened or deleted.
+     */
+    public function loss(PoultryType $type, float $quantity, string $reason, ?Trip $trip = null, ?User $by = null, ?string $date = null, ?OrderItem $delivery = null): StockMovement
     {
         $this->assertPositive($quantity);
 
@@ -305,6 +320,7 @@ class StockService
             'warehouse_change' => $trip ? 0 : -$quantity,
             'vehicle_change' => $trip ? -$quantity : 0,
             'trip_id' => $trip?->id,
+            'order_item_id' => $delivery?->id,
             'reason' => $reason,
             'created_by' => $by?->id,
         ]);

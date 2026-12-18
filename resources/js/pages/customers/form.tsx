@@ -58,6 +58,8 @@ type Props = {
     sellingRates: Rates;
     /** Everyone on the delivery route, first stop first. */
     route: RouteStop[];
+    /** Active drivers, to choose who normally delivers here. */
+    drivers: { id: number; name: string }[];
 };
 
 type DiscountUnit = CustomerDiscount['unit'];
@@ -131,7 +133,12 @@ function inUnit(baseRate: number, unit: DiscountUnit): number {
 }
 
 /** The page to add a customer, or change one. */
-export default function CustomerForm({ customer, sellingRates, route }: Props) {
+export default function CustomerForm({
+    customer,
+    sellingRates,
+    route,
+    drivers,
+}: Props) {
     const [discounts, setDiscounts] = useState<Discounts>(() =>
         startDiscounts(customer),
     );
@@ -420,6 +427,36 @@ export default function CustomerForm({ customer, sellingRates, route }: Props) {
                                 icon={NotebookPen}
                                 title={t('Notes')}
                             >
+                                <Field
+                                    label={t('Usual driver')}
+                                    htmlFor="customer-driver"
+                                    error={errors.usual_driver_id}
+                                    hint={t(
+                                        "New orders of this customer go on this driver's trip by themselves.",
+                                    )}
+                                    optional
+                                >
+                                    <select
+                                        id="customer-driver"
+                                        name="usual_driver_id"
+                                        defaultValue={
+                                            customer?.usual_driver_id ?? ''
+                                        }
+                                        className="h-12 w-full rounded-xl border bg-background px-3 text-base"
+                                    >
+                                        <option value="">
+                                            {t('No usual driver')}
+                                        </option>
+                                        {drivers.map((driver) => (
+                                            <option
+                                                key={driver.id}
+                                                value={driver.id}
+                                            >
+                                                {driver.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </Field>
                                 <Field
                                     label={t('Notes')}
                                     htmlFor="customer-notes"

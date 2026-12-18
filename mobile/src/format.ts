@@ -1,6 +1,16 @@
 import type { OrderStatus, Pickup, PoultryType, Unit } from './types';
 
+/** A maund when it is bought, and in every number the server sends. */
 export const KG_PER_MAUND = 40;
+
+/**
+ * A maund of broiler when it is handed to the customer: 2 kg of every maund is
+ * the standard weight loss on the way. The customer pays for the full maund,
+ * so quantities stay at 40 kg per maund; only the weight shown is lighter.
+ */
+export const DELIVERY_KG_PER_MAUND = 38;
+
+export const WEIGHT_RULE = `1 maund of broiler is ${KG_PER_MAUND} kg from the vendor and ${DELIVERY_KG_PER_MAUND} kg to the customer.`;
 
 export const TYPE_LABEL: Record<PoultryType, string> = {
     broiler: 'Broiler',
@@ -43,12 +53,49 @@ export function rupees(amount: number): string {
 
 /** A stored quantity the way people deal: "10 maund (400 kg)", "50 kg", "40 pcs" */
 export function quantity(type: PoultryType, value: number | null): string {
-    const amount = value ?? 0;
+    return withWeight(type, value ?? 0, value ?? 0);
+}
+
+/** For a customer, with the weight they get: "10 maund (380 kg)". */
+export function deliveryQuantity(
+    type: PoultryType,
+    value: number | null,
+): string {
+    return withWeight(type, value ?? 0, deliveryWeight(type, value ?? 0));
+}
+
+/** What the customer gets on the scale for a stored quantity: 400 of broiler is 380 kg. */
+export function deliveryWeight(type: PoultryType, value: number): number {
+    return unitFor(type) === 'maund'
+        ? Number(((value * DELIVERY_KG_PER_MAUND) / KG_PER_MAUND).toFixed(2))
+        : value;
+}
+
+/** The other way: kg on the scale after the road, as it is stored. 38 kg of broiler is 40 (one maund). */
+export function fromDeliveryWeight(type: PoultryType, kg: number): number {
+    return unitFor(type) === 'maund'
+        ? Number(((kg * KG_PER_MAUND) / DELIVERY_KG_PER_MAUND).toFixed(2))
+        : kg;
+}
+
+/**
+ * What a driver typed for a delivery or when unloading, as it is stored.
+ * Broiler typed in kg is weight on the scale, 38 kg a maund.
+ */
+export function weighedBase(
+    type: PoultryType,
+    amount: number,
+    unit: Unit,
+): number {
+    return unit === 'kg' ? fromDeliveryWeight(type, amount) : toBase(amount, unit);
+}
+
+function withWeight(type: PoultryType, amount: number, kg: number): string {
     const unit = unitFor(type);
     const text = `${number.format(fromBase(amount, unit))} ${UNIT_LABEL[unit]}`;
 
     return unit === 'maund' && amount > 0
-        ? `${text} (${number.format(amount)} kg)`
+        ? `${text} (${number.format(kg)} kg)`
         : text;
 }
 

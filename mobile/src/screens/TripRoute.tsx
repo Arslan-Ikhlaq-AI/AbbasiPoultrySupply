@@ -1,5 +1,11 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { isFinished, pickupPlace, quantity, typeLabel } from '../format';
+import {
+    deliveryQuantity,
+    isFinished,
+    pickupPlace,
+    quantity,
+    typeLabel,
+} from '../format';
 import { colors } from '../theme';
 import type { Order, Pickup, TripWork } from '../types';
 import { Icon, Sheet } from '../ui';
@@ -60,7 +66,7 @@ function customerStop(order: Order, i: number): Stop {
             .join(', '),
         amounts: order.items.map(
             (item) =>
-                `${typeLabel(item.poultry_type)} ${quantity(item.poultry_type, item.delivered_quantity ?? item.quantity)}`,
+                `${typeLabel(item.poultry_type)} ${deliveryQuantity(item.poultry_type, item.delivered_quantity ?? item.quantity)}`,
         ),
         state:
             order.status === 'failed'

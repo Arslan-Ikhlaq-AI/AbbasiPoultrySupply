@@ -15,7 +15,7 @@ import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { t } from '@/lib/i18n';
-import { farmText, formatQtyLong } from '@/lib/poultry';
+import { farmText, formatDeliveryQty, formatQtyLong } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import type {
     FleetDriver,
@@ -188,7 +188,7 @@ export function UnassignedPanel({
                                         className="inline-flex items-center gap-2 text-sm font-semibold"
                                     >
                                         <TypeBadge type={item.poultry_type} />
-                                        {formatQtyLong(
+                                        {formatDeliveryQty(
                                             item.poultry_type,
                                             item.quantity,
                                         )}

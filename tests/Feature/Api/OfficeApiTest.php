@@ -92,15 +92,21 @@ class OfficeApiTest extends TestCase
             ->assertJsonPath('data.rate', 520) // taken from the vendor's rate for the day
             ->json('data.id');
 
-        $this->postJson("/api/v1/purchase-plans/{$today}/items", ['vendor_id' => $b->id, 'poultry_type' => 'broiler', 'quantity' => 5, 'unit' => 'maund', 'rate' => 525, 'trip_id' => $trip->id])
+        // With a driver and a rate it is on the driver's phone at once.
+        $second = $this->postJson("/api/v1/purchase-plans/{$today}/items", ['vendor_id' => $b->id, 'poultry_type' => 'broiler', 'quantity' => 5, 'unit' => 'maund', 'rate' => 525, 'trip_id' => $trip->id])
             ->assertCreated()
-            ->assertJsonPath('data.quantity', 200);
+            ->assertJsonPath('data.quantity', 200)
+            ->json('data');
+        $this->assertNotNull($second['sent_at']);
+        $this->getJson("/api/v1/purchase-plans/{$today}")->assertOk()->assertJsonPath('data.status', 'confirmed');
 
+        // The old confirm and send calls still answer, for systems that use them.
         $this->postJson("/api/v1/purchase-plans/{$today}/confirm")->assertOk()->assertJsonPath('data.status', 'confirmed');
 
-        // One pickup still has no driver.
+        // One pickup still has no driver: "send" says so. Giving it a driver sends it.
         $this->postJson("/api/v1/purchase-plans/{$today}/send")->assertUnprocessable();
-        $this->postJson("/api/v1/purchase-plan-items/{$first}/assign", ['trip_id' => $trip->id])->assertOk();
+        $given = $this->postJson("/api/v1/purchase-plan-items/{$first}/assign", ['trip_id' => $trip->id])->assertOk()->json('data');
+        $this->assertNotNull($given['sent_at']);
         $this->postJson("/api/v1/purchase-plans/{$today}/send")->assertOk()->assertJsonCount(2, 'data.items');
 
         $this->postJson("/api/v1/purchase-plan-items/{$first}/collect", ['poultry_type' => 'broiler', 'quantity' => 295])
@@ -150,8 +156,11 @@ class OfficeApiTest extends TestCase
             'vehicle_id' => Vehicle::factory()->create()->id,
         ])->assertCreated()->json('data');
 
+        // Given to a driver: on their phone at once. The old "send" call still answers.
         $this->postJson('/api/v1/orders/assign', ['order_ids' => [$order['id']], 'trip_id' => $trip['id']])->assertOk()->assertJsonPath('assigned', 1);
+        $this->assertNotNull($this->getJson("/api/v1/orders/{$order['id']}")->assertOk()->json('data.sent_at'));
         $this->postJson('/api/v1/orders/send', ['order_ids' => [$order['id']]])->assertOk()->assertJsonPath('sent', 1);
+        $this->postJson("/api/v1/trips/{$trip['id']}/send")->assertOk()->assertJsonPath('waiting_pickups', 0);
         $this->getJson("/api/v1/trips/{$trip['id']}")->assertOk()->assertJsonCount(1, 'data.orders');
 
         $this->postJson("/api/v1/orders/{$order['id']}/deliver", [

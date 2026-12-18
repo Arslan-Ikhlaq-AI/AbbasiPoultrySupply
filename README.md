@@ -14,10 +14,10 @@ the next thing to do highlighted.
 | Step       | Page                                                           | What happens                                                                                                                                       |
 | ---------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1. Buy     | **Vendor rates**                                               | Vendors and brokers send rates on WhatsApp (or you type them). Compare per type, cheapest first, and tick who you buy from today.                  |
-|            | **Purchase plan**                                              | Choose vendors and quantities, split a quantity between vendors, give each pickup to a driver or trip, confirm, and send it to the drivers' app.           |
+|            | **Purchase plan**                                              | On top: what customers ordered and how much is still to buy. Then three steps: **1 Buy** (press a vendor of the day to add it), **2 Give to driver** (press the driver's name; it shows in the driver's app at once), **3 Collect**. The step to do next is orange, a finished one is green. |
 |            | **Vendors**                                                    | Vendors and brokers, what you owe each, and payments to them.                                                                                      |
-| 2. Sell    | **Orders**                                                     | Orders arrive on WhatsApp or are typed in. Set the day's selling rates, give orders to drivers or trips, send them to the app, follow delivery and payment. |
-| 3. Deliver | **Trips & drivers**                                            | Make trips (created date, delivery date, vehicle, one or more drivers), give them vendors and orders, send them to the app.                         |
+| 2. Sell    | **Orders**                                                     | Orders arrive on WhatsApp or are typed in. Set the day's selling rates, give orders to drivers or trips (they show in the app at once), follow delivery and payment. |
+| 3. Deliver | **Trips & drivers**                                            | Make trips (created date, delivery date, vehicle, one or more drivers), give them vendors and orders. The driver sees them in the app at once. |
 |            | **Drivers & vehicles**                                         | Who and what you have; create a driver's app login here.                                                                                           |
 | 4. Money   | **Payments**                                                   | The Munshi's page: who owes what, for which deliveries; record full or part payments.                                                              |
 |            | **Customers**                                                  | Details, order history, payment history, balance, credit limit.                                                                                    |
@@ -49,21 +49,60 @@ are one trip. Work is given to a trip or to a driver; a driver without a trip ge
 
 - Vendors show in the driver app on the created date and on the delivery date. They have no fixed order.
 - Customers show on the delivery date only, and have to be delivered in route order.
-- At the end the driver unloads what is left into the warehouse; only then can the trip be ended.
+- **End trip** is one step. What is left on the vehicle goes back to the warehouse (the number is filled in; type
+  less and the difference is saved as a loss), and what was delivered beyond what was on the vehicle is taken from the
+  warehouse by itself, so an ended trip never has stock. The office can also end a trip that still has open work by
+  taking that work back.
+
+### Shortcuts for the daily work
+
+- **Giving is sending**: work given to a driver shows on their phone at once. There is no Confirm or Send step.
+- **Orders → Quick sheet**: every customer in one table; each row with a number becomes an order. **Same as last day**
+  copies the last day's orders for the customers who have none yet.
+- **Purchase plan → Fill the plan for me**: adds one pickup per type for what is still missing, from the cheapest vendor
+  rate of the day (a rate chosen on the rates page wins).
+- **Usual driver** (on the customer): a new order goes to that driver's trip of the day by itself.
+- **Trips → Same trips as last day**: the same drivers on the same vehicles.
+- **Collect money → Paid in full, cash**: two presses on the same button, no form.
+- **Close the day**: the four things that finish a day, in order, each with one button. Trips with nothing left to do
+  end together with one press.
 
 ### Poultry types and units
 
-| Type    | Dealt in         | Stored in | Shown as                      |
-| ------- | ---------------- | --------- | ----------------------------- |
-| Broiler | maund            | kg        | `10 maund (400 kg)`           |
-| Breeder | kg               | kg        | `50 kg`                       |
-| Layer   | piece            | pieces    | pieces                        |
+| Type    | Dealt in         | Stored in | Shown as                                                          |
+| ------- | ---------------- | --------- | ----------------------------------------------------------------- |
+| Broiler | maund            | kg        | `10 maund (400 kg)` bought, `10 maund (380 kg)` for a customer    |
+| Breeder | kg               | kg        | `50 kg`                                                           |
+| Layer   | piece            | pieces    | pieces                                                            |
 
 Broiler is dealt in maund only (1 maund = 40 kg): every page types and shows its quantities, rates and discounts in
 maund, with the kg beside it, so 10 kg is 0.25 maund. CSV files are in maund too. The database and the API keep kg and
 Rs per kg (4 decimals, so a rate per maund comes back exactly as typed). Convert with `PoultryType` in PHP
 (`toTrade`, `rateToTrade`, `format`, `formatRate`) and `@/lib/poultry` in React (`formatQty`, `formatQtyLong`,
 `rateText`, `toBaseRate`); never print a stored broiler number directly.
+
+**Broiler weight loss.** Broiler loses weight on the way to the customer. The standard is 2 kg per maund: a maund is
+bought as 40 kg and delivered as 38 kg, and the customer pays for the full maund (`Unit::KG_PER_MAUND`,
+`Unit::DELIVERY_KG_PER_MAUND`; the same two numbers are in `@/lib/poultry` and `mobile/src/format.ts`).
+
+- Broiler is counted in maund from the vendor to the customer and stored at 40 kg per maund everywhere, orders and
+  deliveries included. So 10 maund collected and 10 maund delivered leaves the vehicle empty, the bill is 10 maund,
+  and nobody has to write down the 20 kg as a loss.
+- Only the kg shown beside a customer's maund is the lighter one. Use `PoultryType::formatDelivery` /
+  `deliveryWeight` in PHP, `formatDeliveryQty` and `<QuantityInput delivery>` in React, `deliveryQuantity` in the
+  mobile app, wherever a quantity is ordered by or delivered to a customer. Pickups, purchases and stock keep `format`.
+- A customer who writes kg on WhatsApp means weight in the hand: `ORDER BROILER 190 KG` is 5 maund
+  (`PoultryType::soldToBase`).
+- **More weight loss than the standard.** The last customer was to get 1 maund (38 kg) and the vehicle had only
+  30 kg. On **Delivered** the driver presses **kg**, types 30 and ticks **The vehicle had no more**: the customer is
+  billed for the 30 kg, and what the trip still shows of broiler (8 kg here) is saved as a loss with the reason
+  "Weight loss" at once, so the vehicle is empty. The loss belongs to that delivery and goes away when the delivery is
+  reopened or deleted (`OrderService::deliver`, `StockService::SHORT_AT_DELIVERY`).
+- **Something is left.** Without the tick the rest stays on the vehicle. On **End trip** the driver types what really
+  came off (maund, or kg on the scale); what is missing is saved as weight loss too (`StockService::SHORT_AT_UNLOADING`).
+- **Less or more than the order.** The bill always follows what was handed over.
+- On the driver's vehicle page everything after the road shows at 38 kg a maund; only what was just collected or
+  loaded shows at 40. "Standard weight loss" (2 kg a maund) and "Weight loss in all" make the kg add up.
 
 ### Roles
 
@@ -216,7 +255,7 @@ templates approved by Meta and are not sent by this app.
 - **REST API** for the mobile app and other systems: `/api/v1`, token sign-in (Laravel Sanctum).
   Full reference with examples: [docs/API.md](docs/API.md).
 - **Outgoing webhooks**: add an address on the Webhooks page and the app POSTs signed JSON to it when a rate is
-  received, an order is created, a plan is confirmed or sent, orders are assigned or sent, a vehicle is
+  received, an order is created, pickups or orders reach a driver's app, orders are assigned, a vehicle is
   assigned, poultry is collected, a delivery completes / is partial / fails, a payment is collected, or
   stock is returned. Failed deliveries are retried and listed with a "Try again" button.
   Details and signature check: [docs/API.md](docs/API.md#13-webhooks-events-sent-by-the-app).

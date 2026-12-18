@@ -1,24 +1,26 @@
-import { Link } from '@inertiajs/react';
-import { Plus, TrendingDown } from 'lucide-react';
+import { PackageCheck, ShoppingCart, Truck, Wand2 } from 'lucide-react';
 import { useState } from 'react';
-import { DateStepper, EmptyState, Page } from '@/components/app';
+import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
+import { DateStepper, Page, PostButton } from '@/components/app';
 import {
     CollectDialog,
     EditDialog,
     RemoveDialog,
 } from '@/components/purchasing/pickup-dialogs';
-import { PickupCollection } from '@/components/purchasing/pickup-collection';
-import { PickupList } from '@/components/purchasing/pickup-list';
-import { PlanAddDialog } from '@/components/purchasing/plan-add-dialog';
+import {
+    PlanAddDialog,
+    stillNeeded,
+} from '@/components/purchasing/plan-add-dialog';
 import type { PlanNeed } from '@/components/purchasing/plan-add-dialog';
 import { PlanAssignDialog } from '@/components/purchasing/plan-assign-dialog';
-import { PlanNeeds } from '@/components/purchasing/plan-needs';
-import { PlanOverview } from '@/components/purchasing/plan-overview';
-import { Button } from '@/components/ui/button';
+import { PlanBuy } from '@/components/purchasing/plan-buy';
+import { PlanOrders } from '@/components/purchasing/plan-orders';
+import { PlanCollect, PlanGive } from '@/components/purchasing/plan-pickups';
+import { StepSection, StepStrip } from '@/components/purchasing/plan-step';
+import type { PlanStep, StepState } from '@/components/purchasing/plan-step';
 import { t } from '@/lib/i18n';
 import type { PoultryType } from '@/lib/poultry';
 import { index as purchasePlanIndex } from '@/routes/purchase-plan';
-import { index as ratesIndex } from '@/routes/rates';
 import type {
     DateNavProps,
     Pickup,
@@ -44,10 +46,11 @@ type Props = DateNavProps & {
 };
 
 /**
- * The day's purchase plan, top to bottom:
- *   1. the plan card (status, steps, figures, the next button) beside "what we need";
- *   2. the pickups, with filters, as a list or grouped by driver;
- *   3. collected vs planned: what the drivers really picked up.
+ * The day's purchase plan, made to be read without many words:
+ *   - on top, what the customers ordered and how much is still to buy;
+ *   - then three steps, top to bottom: 1 buy from vendors, 2 give each
+ *     pickup to a driver, 3 collect.
+ * The step to do next is orange, a finished one is green.
  */
 export default function PurchasePlan({
     plan,
@@ -65,10 +68,8 @@ export default function PurchasePlan({
         open: boolean;
         /** Changes on every opening so the pop-up starts empty. */
         turn: number;
-        rateId: number | null;
         type: PoultryType | null;
-        quantity: number | null;
-    }>({ open: false, turn: 0, rateId: null, type: null, quantity: null });
+    }>({ open: false, turn: 0, type: null });
     const [assigning, setAssigning] = useState<{
         open: boolean;
         turn: number;
@@ -80,142 +81,156 @@ export default function PurchasePlan({
 
     const items = plan.items;
     const active = items.filter((i) => i.status !== 'cancelled');
-
-    // Ticked on the rates page but not in the plan yet.
-    const suggestions = rates.filter(
-        (r) =>
-            r.is_selected &&
-            !active.some(
-                (i) =>
-                    i.vendor.id === r.vendor.id &&
-                    i.poultry_type === r.poultry_type,
-            ),
+    const pending = active.filter((i) => i.status === 'pending');
+    const noDriver = pending.filter((i) => i.trip === null);
+    const collected = active.filter((i) => i.status === 'collected');
+    const short = needs.some((need) => stillNeeded(need) > 0);
+    // A type that is short and has a vendor rate: the plan can fill itself.
+    const canFill = needs.some(
+        (need) =>
+            stillNeeded(need) > 0 &&
+            rates.some((r) => r.poultry_type === need.poultry_type),
     );
 
-    const openAdd = (
-        options: {
-            rateId?: number;
-            type?: PoultryType;
-            quantity?: number;
-        } = {},
-    ) =>
+    const openAdd = (type?: PoultryType) =>
         setAdding((a) => ({
             open: true,
             turn: a.turn + 1,
-            rateId: options.rateId ?? null,
-            type: options.type ?? null,
-            quantity: options.quantity ?? null,
+            type: type ?? null,
         }));
 
     const openAssign = (ids: number[]) =>
         setAssigning((a) => ({ open: true, turn: a.turn + 1, ids }));
 
-    const unassignedIds = items
-        .filter((i) => i.status === 'pending' && i.trip === null)
-        .map((i) => i.id);
+    // Each step is done, or not; the first one that is not done is the one to do now.
+    // With nothing to buy and nothing in the plan, no step is waiting.
+    const ordered = needs.some((need) => need.ordered > 0);
+    const idle = active.length === 0 && !short;
+    const done = [
+        !short && (active.length > 0 || ordered),
+        active.length > 0 && noDriver.length === 0,
+        active.length > 0 && pending.length === 0,
+    ];
+    const now = idle ? -1 : done.indexOf(false);
+    const state = (i: number): StepState =>
+        done[i] ? 'done' : i === now ? 'now' : 'later';
 
-    const nothingYet = rates.length === 0 && items.length === 0;
+    const steps: PlanStep[] = [
+        {
+            number: 1,
+            title: t('Buy'),
+            icon: ShoppingCart,
+            state: state(0),
+            hint: idle
+                ? t('Nothing to buy')
+                : active.length === 0
+                  ? t('Choose vendors')
+                  : active.length === 1
+                    ? t('1 in the plan')
+                    : t(':count in the plan', { count: active.length }),
+        },
+        {
+            number: 2,
+            title: t('Give to driver'),
+            icon: Truck,
+            state: state(1),
+            hint:
+                noDriver.length > 0
+                    ? t(':count waiting', { count: noDriver.length })
+                    : active.length > 0
+                      ? t('Done')
+                      : t('Who collects it'),
+        },
+        {
+            number: 3,
+            title: t('Collect'),
+            icon: PackageCheck,
+            state: state(2),
+            hint: t(':collected of :count collected', {
+                collected: collected.length,
+                count: active.length,
+            }),
+        },
+    ];
 
     return (
         <Page
             eyebrow={t('Buy')}
             title={t('Purchase plan')}
             description={t(
-                'Pick vendors, confirm the plan, and send the pickups to the drivers.',
+                'Three steps: buy from vendors, give to a driver, collect.',
             )}
             actions={
-                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-                    <DateStepper
-                        {...nav}
-                        href={(d) =>
-                            purchasePlanIndex.url({ query: { date: d } })
-                        }
-                        className="flex-1 sm:flex-none"
-                    />
-                    <Button
-                        onClick={() => openAdd()}
-                        className="h-11 rounded-xl px-5 font-bold shadow-md shadow-primary/20"
-                    >
-                        <Plus />
-                        {t('Add vendor')}
-                    </Button>
-                </div>
+                <DateStepper
+                    {...nav}
+                    href={(d) => purchasePlanIndex.url({ query: { date: d } })}
+                    className="w-full sm:w-auto"
+                />
             }
         >
-            {nothingYet ? (
-                <EmptyState
-                    icon={TrendingDown}
-                    title={t('No vendor rates for this day yet')}
-                    description={t(
-                        'First save the rates from your vendors. Then come back here to plan the purchase.',
-                    )}
-                    action={
-                        <div className="flex flex-wrap justify-center gap-2">
-                            <Button
-                                asChild
-                                className="h-11 rounded-xl px-5 font-bold"
-                            >
-                                <Link
-                                    href={ratesIndex.url({ query: { date } })}
-                                >
-                                    <TrendingDown />
-                                    {t('Go to vendor rates')}
-                                </Link>
-                            </Button>
-                            {vendors.length > 0 && (
-                                <Button
-                                    variant="outline"
-                                    onClick={() => openAdd()}
-                                    className="h-11 rounded-xl px-5 font-semibold"
-                                >
-                                    <Plus />
-                                    {t('Add vendor without a rate')}
-                                </Button>
+            <PlanOrders
+                planId={plan.id}
+                needs={needs}
+                estimatedCost={estimatedCost}
+            />
+
+            <StepStrip steps={steps} />
+
+            <StepSection
+                step={steps[0]}
+                description={t('Press a vendor to add it to the plan.')}
+                action={
+                    canFill && (
+                        <PostButton
+                            action={PurchasePlanController.fill.form(plan.id)}
+                            className="h-12 w-full rounded-xl px-5 text-base font-bold sm:w-auto"
+                            title={t(
+                                'Adds what is still needed from the cheapest vendor. You can change the numbers after.',
                             )}
-                        </div>
-                    }
-                    className="border-2 bg-card py-16"
+                        >
+                            <Wand2 />
+                            {t('Fill the plan for me')}
+                        </PostButton>
+                    )
+                }
+            >
+                <PlanBuy
+                    date={date}
+                    needs={needs}
+                    rates={rates}
+                    items={items}
+                    onOther={openAdd}
                 />
-            ) : (
-                <>
-                    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-                        <PlanOverview
-                            plan={plan}
-                            items={items}
-                            estimatedCost={estimatedCost}
-                            onAdd={() => openAdd()}
-                            onAssign={() => openAssign(unassignedIds)}
-                        />
-                        <PlanNeeds
-                            planId={plan.id}
-                            needs={needs}
-                            onBuy={(type) => openAdd({ type })}
-                        />
-                    </div>
+            </StepSection>
 
-                    <PickupList
-                        items={items}
-                        trips={trips}
-                        date={date}
-                        planSent={plan.sent_at !== null}
-                        suggestions={suggestions}
-                        onAdd={() => openAdd()}
-                        onAddRate={(rateId) => openAdd({ rateId })}
-                        onCollect={setCollecting}
-                        onEdit={setEditing}
-                        onRemove={setRemoving}
-                        onAssign={openAssign}
-                    />
+            <StepSection
+                step={steps[1]}
+                description={t(
+                    "Press the driver's name. It shows on the driver's phone at once.",
+                )}
+            >
+                <PlanGive
+                    items={items}
+                    trips={trips}
+                    onChoose={openAssign}
+                    onEdit={setEditing}
+                    onRemove={setRemoving}
+                />
+            </StepSection>
 
-                    <PickupCollection
-                        items={items}
-                        onCorrect={setCollecting}
-                        onBuyRest={(type, quantity) =>
-                            openAdd({ type, quantity })
-                        }
-                    />
-                </>
-            )}
+            <StepSection
+                step={steps[2]}
+                description={t(
+                    'Press “Collected” when the driver has picked it up.',
+                )}
+            >
+                <PlanCollect
+                    items={items}
+                    onCollect={setCollecting}
+                    onEdit={setEditing}
+                    onRemove={setRemoving}
+                />
+            </StepSection>
 
             <PlanAddDialog
                 key={`add-${adding.turn}`}
@@ -224,12 +239,10 @@ export default function PurchasePlan({
                 date={date}
                 rates={rates}
                 vendors={vendors}
-                trips={trips}
+                trips={trips.filter((trip) => !trip.ended_at)}
                 needs={needs}
                 items={items}
-                initialRateId={adding.rateId}
                 initialType={adding.type}
-                initialQuantity={adding.quantity}
             />
 
             <PlanAssignDialog

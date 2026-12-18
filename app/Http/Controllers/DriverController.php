@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\DeliverOrderRequest;
+use App\Http\Requests\EndTripRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\UnloadRequest;
 use App\Models\Order;
@@ -65,6 +66,7 @@ class DriverController extends Controller
             $request->user(),
             $request->validated('note'),
             $request->partial(),
+            $request->emptied($order),
         );
 
         $this->toast(__('Delivery saved.'));
@@ -112,10 +114,10 @@ class DriverController extends Controller
     }
 
     /** Everything is delivered and the vehicle is empty: the trip leaves the driver's screen. */
-    public function endTrip(Request $request, Trip $trip, DriverTaskService $tasks, TripService $trips): RedirectResponse
+    public function endTrip(EndTripRequest $request, Trip $trip, DriverTaskService $tasks, TripService $trips): RedirectResponse
     {
         $tasks->authorizeTrip($this->user($request), $trip);
-        $trips->end($trip, $request->user());
+        $trips->end($trip, $request->user(), $request->quantities());
 
         $this->toast(__('Trip ended. Well done!'));
 

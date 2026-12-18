@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\EndTripRequest;
 use App\Http\Requests\TripRequest;
 use App\Http\Requests\UnloadRequest;
 use App\Http\Resources\OrderResource;
@@ -166,10 +167,10 @@ class TripController extends Controller
         return response()->json(['returned' => (object) $result['returned'], 'lost' => (object) $result['lost']]);
     }
 
-    /** POST /trips/{trip}/end  Everything done and the vehicle empty: off the driver's app. */
-    public function end(Request $request, Trip $trip): TripResource
+    /** POST /trips/{trip}/end  {items?: [...]}  Everything done: what is left goes back to the warehouse, the trip is off the driver's app. */
+    public function end(EndTripRequest $request, Trip $trip): TripResource
     {
-        return new TripResource($this->trips->end($trip, $request->user()));
+        return new TripResource($this->trips->end($trip, $request->user(), $request->quantities(), $request->takeBack()));
     }
 
     /** POST /trips/{trip}/reopen  Ended by mistake: back on the driver's app. */

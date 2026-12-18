@@ -86,11 +86,15 @@ export type Order = {
 export type TypeStock = {
     poultry_type: PoultryType;
     collected: number;
+    /** kg that what was collected or loaded loses on the way by the standard. Missing from an older server. */
+    standard_loss?: number;
     loaded: number;
     taken_over: number;
     delivered: number;
     returned: number;
     lost: number;
+    /** `lost` as kg on the customer's scale. Missing from an older server. */
+    lost_weight?: number;
     handed_over: number;
     /** Negative = more was delivered than was collected or loaded. */
     on_vehicle: number;

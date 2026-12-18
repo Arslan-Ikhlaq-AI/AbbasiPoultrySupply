@@ -9,7 +9,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * One day closed off in the driver or the account settlement report.
+ * One day closed off in the driver or the account settlement report, or its
+ * customer collection marked done (kind "collection": the snapshot keeps what
+ * was to be received, what came in and what was still owed at that moment).
  *
  * @property int $id
  * @property SettlementKind $kind

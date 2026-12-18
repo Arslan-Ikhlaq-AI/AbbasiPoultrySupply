@@ -2,7 +2,7 @@
 
 namespace App\Enums;
 
-/** The two daily settlement reports. */
+/** The daily settlement reports, and the steps of closing a day that are marked done. */
 enum SettlementKind: string
 {
     /** What each driver collected, delivered and handed in. */
@@ -11,11 +11,18 @@ enum SettlementKind: string
     /** Everything that came in and went out of the business. */
     case Account = 'account';
 
+    /**
+     * "Collect from customers" marked done although some customers paid only
+     * part: what is still unpaid stays under "Who owes".
+     */
+    case Collection = 'collection';
+
     public function label(): string
     {
         return match ($this) {
             self::Driver => 'Driver settlement',
             self::Account => 'Account settlement',
+            self::Collection => 'Customer collection',
         };
     }
 }

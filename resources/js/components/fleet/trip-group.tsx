@@ -148,14 +148,17 @@ export function TripGroup({
                     </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    <Button
-                        variant="outline"
-                        onClick={() => setLoading(true)}
-                        className="h-11 rounded-xl bg-card px-4 font-semibold"
-                    >
-                        <PackagePlus />
-                        {t('Load from warehouse')}
-                    </Button>
+                    {/* Nothing is loaded onto a trip that every driver has ended. */}
+                    {drivers.some((d) => !d.ended_at) && (
+                        <Button
+                            variant="outline"
+                            onClick={() => setLoading(true)}
+                            className="h-11 rounded-xl bg-card px-4 font-semibold"
+                        >
+                            <PackagePlus />
+                            {t('Load from warehouse')}
+                        </Button>
+                    )}
                     <Button
                         variant="outline"
                         onClick={onAddDriver}
@@ -202,20 +205,22 @@ export function TripGroup({
                                         {load.note}
                                     </span>
                                 )}
-                                <PostButton
-                                    action={AssignmentController.unload.form([
-                                        load.trip.id,
-                                        load.id,
-                                    ])}
-                                    variant="ghost"
-                                    className="ms-auto h-9 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground"
-                                    title={t(
-                                        'Entered by mistake: put it back in the warehouse',
-                                    )}
-                                >
-                                    <Undo2 />
-                                    {t('Take back')}
-                                </PostButton>
+                                {/* An ended trip has nothing left to take back. */}
+                                {!load.trip.ended_at && (
+                                    <PostButton
+                                        action={AssignmentController.unload.form(
+                                            [load.trip.id, load.id],
+                                        )}
+                                        variant="ghost"
+                                        className="ms-auto h-9 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground"
+                                        title={t(
+                                            'Entered by mistake: put it back in the warehouse',
+                                        )}
+                                    >
+                                        <Undo2 />
+                                        {t('Take back')}
+                                    </PostButton>
+                                )}
                             </li>
                         ))}
                     </ul>

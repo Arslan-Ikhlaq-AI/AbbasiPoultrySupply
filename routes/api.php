@@ -147,6 +147,8 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::middleware('allow:payments')->group(function () {
             // One delivery day, customer by customer (default: yesterday).
             Route::get('collections', [CollectionController::class, 'index'])->name('collections.index');
+            // The customer called: some birds were dead. They come off the bill of that delivery.
+            Route::post('orders/{order}/dead', [OrderController::class, 'dead'])->name('orders.dead');
 
             Route::get('customers', [CustomerController::class, 'index'])->name('customers.index');
             Route::get('customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');

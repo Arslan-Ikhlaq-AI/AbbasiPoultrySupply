@@ -13,6 +13,8 @@ use App\Http\Controllers\DeliveryRouteController;
 use App\Http\Controllers\DriverController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FleetController;
+use App\Http\Controllers\FormLinks\CustomerOrderFormController;
+use App\Http\Controllers\FormLinks\VendorRateFormController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
@@ -35,6 +37,15 @@ use Illuminate\Support\Facades\Route;
 // and each person who logs in lands on their own home page (see HomeController).
 Route::get('/', HomeController::class)->name('home');
 
+// Form links: each vendor and customer has their own link, sent to them on WhatsApp.
+// No login: the secret token in the link says who is filling the form.
+Route::middleware('throttle:30,1')->where(['token' => '[A-Za-z0-9]{20,40}'])->group(function () {
+    Route::get('rate/{token}', [VendorRateFormController::class, 'show'])->name('vendor-form.show');
+    Route::post('rate/{token}', [VendorRateFormController::class, 'store'])->name('vendor-form.store');
+    Route::get('order/{token}', [CustomerOrderFormController::class, 'show'])->name('customer-form.show');
+    Route::post('order/{token}', [CustomerOrderFormController::class, 'store'])->name('customer-form.store');
+});
+
 /*
 | Who may open what (see App\Enums\UserRole):
 |   office      everyone who works in the office (owner, manager, accountant)
@@ -51,6 +62,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // 1. Vendors and their daily rates
         Route::resource('vendors', VendorController::class)->except(['show']);
         Route::post('vendors/{vendor}/payments', [VendorController::class, 'pay'])->name('vendors.pay');
+        // A new rate form link, when the old one was shared by mistake.
+        Route::post('vendors/{vendor}/form-link', [VendorController::class, 'resetFormLink'])->name('vendors.form-link');
 
         // Money going out: what we owe vendors, paying them, and every payment made.
         Route::get('payments/vendors', [VendorPaymentController::class, 'index'])->name('vendor-payments.index');
@@ -72,12 +85,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('purchase-plan/items/{item}/assign', [PurchasePlanController::class, 'assignItem'])->name('purchase-plan.items.assign');
         Route::post('purchase-plan/items/{item}/collect', [PurchasePlanController::class, 'collectItem'])->name('purchase-plan.items.collect');
         Route::post('purchase-plan/items/{item}/undo', [PurchasePlanController::class, 'undoCollect'])->name('purchase-plan.items.undo');
-        Route::post('purchase-plan/{plan}/confirm', [PurchasePlanController::class, 'confirm'])->name('purchase-plan.confirm');
+        // Giving a pickup to a driver puts it on their phone: there is no confirm or send step.
         Route::post('purchase-plan/{plan}/assign', [PurchasePlanController::class, 'assignDriver'])->name('purchase-plan.assign');
-        Route::post('purchase-plan/{plan}/reopen', [PurchasePlanController::class, 'reopen'])->name('purchase-plan.reopen');
-        Route::post('purchase-plan/{plan}/send', [PurchasePlanController::class, 'send'])->name('purchase-plan.send');
         // Skip warehouse stock for a type, use part of it, or buy extra to fill it.
         Route::post('purchase-plan/{plan}/stock', [PurchasePlanController::class, 'stock'])->name('purchase-plan.stock');
+        // "Fill the plan for me": what is still needed, from the cheapest vendors.
+        Route::post('purchase-plan/{plan}/fill', [PurchasePlanController::class, 'fill'])->name('purchase-plan.fill');
 
         // Special days: buy straight into the warehouse
         Route::get('bulk-purchases', [BulkPurchaseController::class, 'index'])->name('bulk-purchases.index');
@@ -91,6 +104,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('customers', [CustomerController::class, 'store'])->name('customers.store');
         Route::put('customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
         Route::delete('customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.destroy');
+        // A new order form link, when the old one was shared by mistake.
+        Route::post('customers/{customer}/form-link', [CustomerController::class, 'resetFormLink'])->name('customers.form-link');
 
         // The usual delivery route: which customer is visited first, second, third...
         Route::get('delivery-route', [DeliveryRouteController::class, 'index'])->name('delivery-route.index');
@@ -98,10 +113,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
         Route::get('orders/create', [OrderController::class, 'create'])->name('orders.create');
+        // The quick sheet (all customers at once) and "same orders as the last day".
+        Route::get('orders/quick', [OrderController::class, 'quick'])->name('orders.quick');
+        Route::post('orders/quick', [OrderController::class, 'storeQuick'])->name('orders.quick.store');
+        Route::post('orders/copy', [OrderController::class, 'copy'])->name('orders.copy');
         Route::post('orders', [OrderController::class, 'store'])->name('orders.store');
         Route::get('orders/{order}/edit', [OrderController::class, 'edit'])->name('orders.edit');
+        // Giving an order to a driver puts it on their phone.
         Route::post('orders/assign', [OrderController::class, 'assign'])->name('orders.assign');
-        Route::post('orders/send', [OrderController::class, 'send'])->name('orders.send');
         Route::post('orders/selling-rate', [OrderController::class, 'sellingRate'])->name('orders.selling-rate');
         Route::put('orders/{order}', [OrderController::class, 'update'])->name('orders.update');
         Route::post('orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
@@ -121,11 +140,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Orders and pickups to a trip, or to a driver (who gets a trip when they have none).
         Route::post('assignments/give', [AssignmentController::class, 'give'])->name('assignments.give');
         Route::post('assignments/repeat', [AssignmentController::class, 'repeat'])->name('assignments.repeat');
+        Route::post('assignments/end-finished', [AssignmentController::class, 'endFinished'])->name('assignments.end-finished');
         Route::put('assignments/{trip}', [AssignmentController::class, 'update'])->name('assignments.update');
         Route::delete('assignments/{trip}', [AssignmentController::class, 'destroy'])->name('assignments.destroy');
         Route::post('assignments/{trip}/assign', [AssignmentController::class, 'assign'])->name('assignments.assign');
         Route::put('assignments/{trip}/route', [AssignmentController::class, 'route'])->name('assignments.route');
-        Route::post('assignments/{trip}/send', [AssignmentController::class, 'send'])->name('assignments.send');
         Route::post('assignments/{trip}/handover', [AssignmentController::class, 'handover'])->name('assignments.handover');
         // Finished and settled: off the driver's app (and back on it, when ended by mistake).
         Route::post('assignments/{trip}/end', [AssignmentController::class, 'end'])->name('assignments.end');
@@ -177,6 +196,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // The accountant's day: yesterday's deliveries customer by customer, what was
         // paid to the driver, what is still due, and everyone else who still owes.
         Route::get('collections', [CollectionController::class, 'index'])->name('collections.index');
+        // The customer called: some birds were dead. They come off the bill of that delivery.
+        Route::post('orders/{order}/dead', [OrderController::class, 'dead'])->name('orders.dead');
 
         Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
         Route::post('payments', [PaymentController::class, 'store'])->name('payments.store');
@@ -207,6 +228,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('reports/summary/export', [SummaryReportController::class, 'export'])->name('reports.summary-export');
 
         // End-of-day settlement: one page for the drivers, one for the accounts.
+        // "Close the day": what is still open for a day, in order.
+        Route::get('settlements/close', [SettlementController::class, 'close'])->name('settlements.close');
+        // "Collect from customers" done although some paid only part (the rest stays owed), or open again.
+        Route::post('settlements/collection/done', [SettlementController::class, 'collectionDone'])->name('settlements.collection.done');
+        Route::post('settlements/collection/reopen', [SettlementController::class, 'collectionReopen'])->name('settlements.collection.reopen');
         Route::get('settlements/drivers', [SettlementController::class, 'drivers'])->name('settlements.drivers');
         Route::get('settlements/accounts', [SettlementController::class, 'accounts'])->name('settlements.accounts');
         // Every trip (one vehicle with all its drivers) for the chosen days.

@@ -4,12 +4,19 @@ import {
     Flag,
     PackageCheck,
     RotateCcw,
+    Trash2,
     Truck,
     X,
 } from 'lucide-react';
 import { useState } from 'react';
 import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
-import { EmptyState, Page, Pill, PostButton } from '@/components/app';
+import {
+    EmptyState,
+    FormDialog,
+    Page,
+    Pill,
+    PostButton,
+} from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
 import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
 import type { LeftOver } from '@/components/fleet/end-trip-dialog';
@@ -71,6 +78,7 @@ export default function Trips({ filters, today, counts, trips }: Props) {
     const [endingId, setEndingId] = useState<number | null>(null);
     // Looked up again after unloading, so the pop-up sees the empty vehicle.
     const ending = trips.data.find((trip) => trip.id === endingId) ?? null;
+    const [deleting, setDeleting] = useState<Row | null>(null);
     const filtered =
         filters.q !== '' || filters.from !== '' || filters.to !== '';
     const go = (change: Partial<Filters>) =>
@@ -170,6 +178,7 @@ export default function Trips({ filters, today, counts, trips }: Props) {
                                 trip={trip}
                                 isToday={trip.date === today}
                                 onEnd={() => setEndingId(trip.id)}
+                                onDelete={() => setDeleting(trip)}
                             />
                         ))}
                     </ul>
@@ -187,15 +196,35 @@ export default function Trips({ filters, today, counts, trips }: Props) {
                         handTo: ending.next_driver,
                     }
                 }
-                unloadAction={
-                    ending
-                        ? AssignmentController.emptyVehicle.form(ending.id)
-                        : null
-                }
                 endAction={
                     ending ? AssignmentController.end.form(ending.id) : null
                 }
                 onClose={() => setEndingId(null)}
+                canTakeBack
+            />
+
+            {/* The server refuses when the driver already collected, delivered or loaded. */}
+            <FormDialog
+                open={deleting !== null}
+                onOpenChange={(open) => !open && setDeleting(null)}
+                title={t('Delete this trip?')}
+                description={
+                    deleting
+                        ? t(
+                              ':label. Their pickups and deliveries go back to "Not given to anyone yet".',
+                              {
+                                  label: `${deleting.label} · ${formatDate(deleting.date)}`,
+                              },
+                          )
+                        : ''
+                }
+                action={
+                    deleting
+                        ? AssignmentController.destroy.form(deleting.id)
+                        : null
+                }
+                submitLabel={t('Delete trip')}
+                destructive
             />
         </Page>
     );
@@ -205,17 +234,19 @@ function TripRow({
     trip,
     isToday,
     onEnd,
+    onDelete,
 }: {
     trip: Row;
     isToday: boolean;
     onEnd: () => void;
+    onDelete: () => void;
 }) {
     const collected = trip.pickups_count - trip.pickups_open;
     const finished = trip.orders_count - trip.orders_open;
     const shift = shiftLabel(trip);
 
     return (
-        <li className="grid gap-x-5 gap-y-3 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto_14rem] lg:items-center">
+        <li className="grid gap-x-5 gap-y-3 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto_17rem] lg:items-center">
             <div className="min-w-0">
                 <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
                     {formatDate(trip.date)}
@@ -318,6 +349,16 @@ function TripRow({
                         {t('End trip')}
                     </Button>
                 )}
+                <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={onDelete}
+                    className="size-11 rounded-xl text-destructive hover:text-destructive"
+                    aria-label={t('Delete trip')}
+                    title={t('Delete trip')}
+                >
+                    <Trash2 />
+                </Button>
             </div>
         </li>
     );

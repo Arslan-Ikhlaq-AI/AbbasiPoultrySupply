@@ -28,13 +28,15 @@ use Illuminate\Support\Carbon;
  * @property string|null $payments_max_paid_on
  * @property string|null $note
  * @property string|null $failure_reason
+ * @property string|null $dead_note
+ * @property Carbon|null $dead_reported_at
  * @property int|null $created_by
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable([
     'customer_id', 'delivery_date', 'status', 'source', 'trip_id', 'stop_number', 'sent_at', 'delivered_at',
-    'total_amount', 'paid_amount', 'note', 'failure_reason', 'created_by',
+    'total_amount', 'paid_amount', 'note', 'failure_reason', 'dead_note', 'dead_reported_at', 'created_by',
 ])]
 class Order extends Model
 {
@@ -50,6 +52,7 @@ class Order extends Model
             'stop_number' => 'integer',
             'sent_at' => 'datetime',
             'delivered_at' => 'datetime',
+            'dead_reported_at' => 'datetime',
             'total_amount' => 'decimal:2',
             'paid_amount' => 'decimal:2',
         ];
@@ -115,10 +118,20 @@ class Order extends Model
         $delivered = $this->status->isDelivered();
 
         return round($this->items->sum(function (OrderItem $i) use ($delivered) {
-            $quantity = $delivered ? (float) $i->delivered_quantity : (float) $i->quantity;
+            $quantity = $delivered ? $i->billedQuantity() : (float) $i->quantity;
 
             return $quantity * ((float) $i->rate - $i->netRate());
         }), 2);
+    }
+
+    /** Money taken off the bill for birds the customer found dead after the delivery. */
+    public function deadAmount(): float
+    {
+        if (! $this->status->isDelivered()) {
+            return 0.0;
+        }
+
+        return round($this->items->sum(fn (OrderItem $i) => $i->deadAmount()), 2);
     }
 
     /**

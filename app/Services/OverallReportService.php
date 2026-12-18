@@ -18,6 +18,7 @@ use App\Models\VendorPayment;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The overall summary for any two dates: orders, sales, vendor purchases and
@@ -309,8 +310,11 @@ class OverallReportService
             ->get()
             ->keyBy('k');
 
+        // Money taken at the door counts for the driver of the delivery it was taken
+        // on (the first row of its receipt), wherever the money was put afterwards.
         $taken = Payment::query()
-            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->join('payments as taken_on', 'taken_on.id', '=', DB::raw('(select min(p.id) from payments p where p.receipt = payments.receipt)'))
+            ->join('orders', 'orders.id', '=', 'taken_on.order_id')
             ->join('trips', 'trips.id', '=', 'orders.trip_id')
             ->selectRaw('trips.driver_id as k, SUM(payments.amount) as total')
             ->where('payments.source', PaymentSource::Delivery)

@@ -124,6 +124,26 @@ class TripTest extends TestCase
         $this->assertNotNull($load->fresh());
     }
 
+    public function test_a_trip_is_deleted_only_while_nothing_was_done_on_it(): void
+    {
+        $this->day();
+
+        $this->post(route('assignments.load', $this->arslan), ['poultry_type' => 'broiler', 'quantity' => 100])->assertSessionHasNoErrors();
+
+        // Stock is on the vehicle: refused with an error toast, and the trip stays.
+        $this->from(route('trips.index'))
+            ->delete(route('assignments.destroy', $this->arslan))
+            ->assertRedirect(route('trips.index'))
+            ->assertInertiaFlash('toast.type', 'error');
+        $this->assertNotNull($this->arslan->fresh());
+
+        // Nothing loaded, collected or delivered: gone, and back on the page it was deleted from.
+        $this->from(route('trips.index'))
+            ->delete(route('assignments.destroy', $this->bilal))
+            ->assertRedirect(route('trips.index'));
+        $this->assertNull($this->bilal->fresh());
+    }
+
     public function test_the_driver_settlement_puts_both_drivers_of_a_vehicle_on_one_trip(): void
     {
         $this->day();

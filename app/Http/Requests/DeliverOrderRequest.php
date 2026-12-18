@@ -25,8 +25,12 @@ class DeliverOrderRequest extends FormRequest
             // Leave "items" out to deliver exactly what was ordered.
             'items' => ['nullable', 'array'],
             'items.*.id' => ['required', 'integer'],
-            'items.*.delivered_quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'items.*.delivered_quantity' => ['required_without:items.*.delivered_weight', 'nullable', 'numeric', 'min:0', 'max:1000000'],
             'items.*.unit' => ['nullable', Rule::enum(Unit::class)],
+            // Instead of delivered_quantity: the kg on the customer's scale (38 kg is a maund of broiler).
+            'items.*.delivered_weight' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            // That was all of this type in the vehicle: what is missing is saved as weight loss.
+            'items.*.nothing_left' => ['nullable', 'boolean'],
             'amount_collected' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'method' => ['nullable', Rule::enum(PaymentMethod::class)],
             'note' => ['nullable', 'string', 'max:500'],
@@ -51,6 +55,12 @@ class DeliverOrderRequest extends FormRequest
                 continue; // not a line of this order
             }
 
+            if (($row['delivered_weight'] ?? '') !== '' && $row['delivered_weight'] !== null) {
+                $quantities[(int) $row['id']] = $type->fromDeliveryWeight((float) $row['delivered_weight']);
+
+                continue;
+            }
+
             $unit = Unit::tryFrom((string) ($row['unit'] ?? ''));
 
             $quantities[(int) $row['id']] = $type->toBase(
@@ -60,6 +70,25 @@ class DeliverOrderRequest extends FormRequest
         }
 
         return $quantities;
+    }
+
+    /**
+     * The order lines of which the driver gave all that was in the vehicle.
+     *
+     * @return list<int> order item ids
+     */
+    public function emptied(Order $order): array
+    {
+        $ids = $order->items->modelKeys();
+        $emptied = [];
+
+        foreach ($this->validated('items') ?? [] as $row) {
+            if (filter_var($row['nothing_left'] ?? false, FILTER_VALIDATE_BOOLEAN) && in_array((int) $row['id'], $ids, true)) {
+                $emptied[] = (int) $row['id'];
+            }
+        }
+
+        return $emptied;
     }
 
     public function amountCollected(): float

@@ -187,6 +187,8 @@ class DailyRateController extends Controller
             'phone' => $vendor->phone,
             'phone_display' => $vendor->phoneDisplay(),
             'location' => $vendor->location,
+            // The vendor's own rate form, sent with the WhatsApp reminder.
+            'form_url' => $vendor->formUrl(),
         ];
     }
 }

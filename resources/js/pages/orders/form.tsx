@@ -826,6 +826,7 @@ function TypeLine({
                         defaultValue={line.quantity}
                         autoFocus={line.quantity === null}
                         onChange={(quantity) => onChange({ quantity })}
+                        delivery
                     />
                 </Field>
                 <Field

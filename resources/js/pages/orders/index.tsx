@@ -2,8 +2,10 @@ import { Link, router } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     AlertTriangle,
+    CopyPlus,
     Ban,
     BadgePercent,
+    Bird,
     CheckCircle2,
     ClipboardList,
     Clock,
@@ -12,7 +14,8 @@ import {
     Plus,
     RotateCcw,
     Search,
-    Send,
+    Smartphone,
+    TableProperties,
     Trash2,
     Truck,
     Undo2,
@@ -40,6 +43,7 @@ import {
 import { Panel } from '@/components/dashboard/panel';
 import { SourceMark } from '@/components/customers/customer-marks';
 import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
+import { DeadBirdsDialog } from '@/components/orders/dead-birds-dialog';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { Button } from '@/components/ui/button';
@@ -56,8 +60,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
+    formatBaseQty,
     formatQty,
-    formatQtyLong,
+    formatDeliveryQty,
     POULTRY,
     POULTRY_TYPES,
     formatTradeRate,
@@ -67,7 +72,7 @@ import {
 import type { PoultryType } from '@/lib/poultry';
 import { tripLabel } from '@/lib/trips';
 import { cn } from '@/lib/utils';
-import { create, edit, index as ordersIndex } from '@/routes/orders';
+import { create, edit, index as ordersIndex, quick } from '@/routes/orders';
 import type {
     DateNavProps,
     DayRate,
@@ -125,6 +130,8 @@ export default function Orders({
     const [cancelling, setCancelling] = useState<Order | null>(null);
     const [deleting, setDeleting] = useState<Order | null>(null);
     const [fixingRates, setFixingRates] = useState<Order | null>(null);
+    // The customer called: some birds of this delivery were dead.
+    const [deadBirds, setDeadBirds] = useState<Order | null>(null);
     // The orders being given to a driver: the ticked ones, or one from its row.
     const [assigning, setAssigning] = useState<Order[] | null>(null);
     const [rateType, setRateType] = useState<PoultryType | null>(null);
@@ -219,18 +226,40 @@ export default function Orders({
             eyebrow={t('Sell')}
             title={t('All orders')}
             description={t(
-                'Every customer order for the day: who gets what, which driver takes it, and what is paid.',
+                'Every customer order for the day: who gets what, which driver takes it, and what is paid. An order you give to a driver shows on their phone at once.',
             )}
             actions={
-                <Button
-                    asChild
-                    className="h-11 rounded-xl px-5 font-bold shadow-md shadow-primary/20"
-                >
-                    <Link href={create({ query: { date: nav.date } })}>
-                        <Plus />
-                        {t('New order')}
-                    </Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {/* Most customers order the same every day. */}
+                    <PostButton
+                        action={OrderController.copy.form()}
+                        data={{ date: nav.date }}
+                        variant="outline"
+                        className="h-11 rounded-xl px-4 font-semibold"
+                    >
+                        <CopyPlus />
+                        {t('Same as last day')}
+                    </PostButton>
+                    <Button
+                        asChild
+                        variant="outline"
+                        className="h-11 rounded-xl px-4 font-semibold"
+                    >
+                        <Link href={quick({ query: { date: nav.date } })}>
+                            <TableProperties />
+                            {t('Quick sheet')}
+                        </Link>
+                    </Button>
+                    <Button
+                        asChild
+                        className="h-11 rounded-xl px-5 font-bold shadow-md shadow-primary/20"
+                    >
+                        <Link href={create({ query: { date: nav.date } })}>
+                            <Plus />
+                            {t('New order')}
+                        </Link>
+                    </Button>
+                </div>
             }
         >
             <DateNav
@@ -442,6 +471,7 @@ export default function Orders({
                                     onCancel={() => setCancelling(order)}
                                     onDelete={() => setDeleting(order)}
                                     onFixRates={() => setFixingRates(order)}
+                                    onDeadBirds={() => setDeadBirds(order)}
                                     onAssign={() => setAssigning([order])}
                                 />
                             ))}
@@ -464,8 +494,8 @@ export default function Orders({
                         <X />
                         {t('Clear')}
                     </Button>
+                    {/* Giving is sending: the orders show on the driver's phone at once. */}
                     <Button
-                        variant="outline"
                         onClick={() =>
                             setAssigning(
                                 orders.filter((o) => chosen.includes(o.id)),
@@ -476,15 +506,6 @@ export default function Orders({
                         <UserRound />
                         {t('Give to driver or trip')}
                     </Button>
-                    <PostButton
-                        action={OrderController.send.form()}
-                        data={{ order_ids: chosen }}
-                        onDone={() => setSelected([])}
-                        className="h-10 rounded-xl font-semibold"
-                    >
-                        <Send />
-                        {t('Send to driver app')}
-                    </PostButton>
                 </div>
             )}
 
@@ -492,6 +513,28 @@ export default function Orders({
                 order={delivering}
                 onClose={() => setDelivering(null)}
                 action={(id) => OrderController.deliver.form(id)}
+            />
+
+            {/* Birds found dead after the delivery come off the bill */}
+            <DeadBirdsDialog
+                order={
+                    deadBirds && {
+                        id: deadBirds.id,
+                        number: deadBirds.number,
+                        customer: deadBirds.customer?.name ?? '',
+                        paid: deadBirds.paid_amount,
+                        note: deadBirds.dead_note,
+                        items: deadBirds.items.map((item) => ({
+                            id: item.id,
+                            poultry_type: item.poultry_type,
+                            delivered_quantity: item.delivered_quantity ?? 0,
+                            dead_quantity: item.dead_quantity,
+                            net_rate: item.net_rate,
+                        })),
+                    }
+                }
+                onClose={() => setDeadBirds(null)}
+                action={(id) => OrderController.dead.form(id)}
             />
 
             {/* Give the selected orders to a driver or a trip */}
@@ -821,6 +864,7 @@ function OrderRow({
     onCancel,
     onDelete,
     onFixRates,
+    onDeadBirds,
     onAssign,
 }: {
     order: Order;
@@ -831,6 +875,7 @@ function OrderRow({
     onCancel: () => void;
     onDelete: () => void;
     onFixRates: () => void;
+    onDeadBirds: () => void;
     /** Give this one order to a driver (or another driver). */
     onAssign: () => void;
 }) {
@@ -926,7 +971,7 @@ function OrderRow({
                         <span className="tabular-nums">
                             {delivered && item.delivered_quantity !== null
                                 ? t(':delivered_quantity of :quantity', {
-                                      delivered_quantity: formatQty(
+                                      delivered_quantity: formatDeliveryQty(
                                           item.poultry_type,
                                           item.delivered_quantity,
                                       ),
@@ -935,11 +980,25 @@ function OrderRow({
                                           item.quantity,
                                       ),
                                   })
-                                : formatQtyLong(
+                                : formatDeliveryQty(
                                       item.poultry_type,
                                       item.quantity,
                                   )}
                         </span>
+                        {delivered && item.dead_quantity > 0 && (
+                            <span
+                                className="inline-flex items-center gap-0.5 rounded-full bg-status-critical/12 px-1.5 py-0.5 text-[11px] font-bold text-status-critical-text tabular-nums"
+                                title={t('Dead birds')}
+                            >
+                                <Bird className="size-3" />
+                                {t(':quantity dead', {
+                                    quantity: formatBaseQty(
+                                        item.poultry_type,
+                                        item.dead_weight,
+                                    ),
+                                })}
+                            </span>
+                        )}
                         {item.discount > 0 && (
                             <span
                                 className="inline-flex items-center gap-0.5 rounded-full bg-status-good/12 px-1.5 py-0.5 text-[11px] font-bold text-status-good-text tabular-nums"
@@ -977,6 +1036,7 @@ function OrderRow({
                                 </span>
                             </p>
                         )}
+                        {/* With a driver it is on the phone, unless it still needs checking. */}
                         {open && (
                             <p
                                 className={cn(
@@ -986,10 +1046,14 @@ function OrderRow({
                                         : 'text-status-warning-text',
                                 )}
                             >
-                                <Send className="size-3" />
+                                {order.sent_at ? (
+                                    <Smartphone className="size-3" />
+                                ) : (
+                                    <AlertTriangle className="size-3" />
+                                )}
                                 {order.sent_at
-                                    ? t('Sent to driver')
-                                    : t('Not sent yet')}
+                                    ? t("On driver's phone")
+                                    : t('Check it first')}
                             </p>
                         )}
                     </div>
@@ -1034,6 +1098,16 @@ function OrderRow({
                               : t('expected')
                           : t('no rate yet')}
                 </p>
+                {order.dead_amount > 0 && (
+                    <p
+                        className="text-[11px] font-semibold text-status-critical-text tabular-nums"
+                        title={order.dead_note ?? undefined}
+                    >
+                        {t(':amount off for dead birds', {
+                            amount: formatRupees(Math.round(order.dead_amount)),
+                        })}
+                    </p>
+                )}
                 {order.discount_amount > 0 && (
                     <p className="text-[11px] font-semibold text-status-good-text tabular-nums">
                         {t(':amount off', {
@@ -1154,6 +1228,12 @@ function OrderRow({
                             <DropdownMenuItem onSelect={onFixRates}>
                                 <Pencil />
                                 {t('Change the rate')}
+                            </DropdownMenuItem>
+                        )}
+                        {delivered && (
+                            <DropdownMenuItem onSelect={onDeadBirds}>
+                                <Bird />
+                                {t('Dead birds')}
                             </DropdownMenuItem>
                         )}
                         {!open && (

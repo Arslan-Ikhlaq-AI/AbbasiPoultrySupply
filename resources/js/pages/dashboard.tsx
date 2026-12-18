@@ -62,7 +62,10 @@ type Props = {
     }[];
     plan: {
         status: "draft" | "confirmed" | null;
+        /** Every pickup still to collect is on a driver's phone. */
         sent: boolean;
+        /** Pickups still without a driver or a rate, so no driver has them. */
+        waiting: number;
         pickups: number;
         collected: number;
         estimated_cost: number;
@@ -470,18 +473,15 @@ export default function Dashboard({
                             plan.pickups > 0 && (
                                 <Pill
                                     tone={
-                                        plan.sent
-                                            ? "good"
-                                            : plan.status === "confirmed"
-                                              ? "info"
-                                              : "warning"
+                                        plan.waiting === 0 ? "good" : "warning"
                                     }
                                 >
-                                    {plan.sent
-                                        ? t("Sent to drivers")
-                                        : plan.status === "confirmed"
-                                          ? t("Confirmed")
-                                          : t("Not confirmed")}
+                                    {plan.waiting === 0
+                                        ? t("With the drivers")
+                                        : t(
+                                              ":count need a driver or a rate",
+                                              { count: plan.waiting },
+                                          )}
                                 </Pill>
                             )
                         }
@@ -657,8 +657,7 @@ export default function Dashboard({
                         }
                     />
                     {(orders.needs_confirmation > 0 ||
-                        orders.unassigned > 0 ||
-                        orders.not_sent > 0) && (
+                        orders.unassigned > 0) && (
                         <div className="flex flex-wrap gap-2 px-4 pt-3 sm:px-6">
                             {orders.needs_confirmation > 0 && (
                                 <Pill tone="warning" icon={AlertTriangle}>
@@ -672,13 +671,6 @@ export default function Dashboard({
                                 <Pill tone="warning" icon={Truck}>
                                     {t(":unassigned without a driver", {
                                         unassigned: orders.unassigned,
-                                    })}
-                                </Pill>
-                            )}
-                            {orders.not_sent > 0 && (
-                                <Pill tone="warning" icon={Send}>
-                                    {t(":not_sent not sent to the driver", {
-                                        not_sent: orders.not_sent,
                                     })}
                                 </Pill>
                             )}

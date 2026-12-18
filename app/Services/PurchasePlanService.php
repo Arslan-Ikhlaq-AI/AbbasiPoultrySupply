@@ -23,10 +23,16 @@ use App\Models\Vendor;
 use App\Services\Webhooks\WebhookDispatcher;
 use App\Support\Activity;
 use App\Support\Farm;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
  * The daily purchase plan: who we buy from, how much, and who collects it.
+ *
+ * Giving is sending: a pickup shows on the driver's phone as soon as it has a
+ * driver and a rate (see push). There is no separate "confirm" or "send" step
+ * in the office any more; confirm(), reopen() and send() are kept for systems
+ * that still call them through the API.
  */
 class PurchasePlanService
 {
@@ -52,7 +58,7 @@ class PurchasePlanService
         $dayRate = $this->dayRate($vendor, $type, $plan->plan_date);
         $rate ??= $dayRate === null ? null : (float) $dayRate->rate;
 
-        return $plan->items()->create([
+        $item = $plan->items()->create([
             'vendor_id' => $vendor->id,
             'poultry_type' => $type,
             'quantity' => $quantity,
@@ -62,6 +68,10 @@ class PurchasePlanService
             // Where to collect: the farm the vendor named with the day's rate.
             ...($dayRate === null ? [] : Farm::of($dayRate)->columns()),
         ]);
+
+        $this->push($plan);
+
+        return $item->refresh();
     }
 
     public function updateItem(PurchasePlanItem $item, float $quantity, ?float $rate, ?string $note = null): PurchasePlanItem
@@ -76,7 +86,10 @@ class PurchasePlanService
 
         $item->update(['quantity' => $quantity, 'rate' => $rate, 'note' => $note]);
 
-        return $item;
+        // A rate typed in now may be all the driver was waiting for.
+        $this->push($item->plan);
+
+        return $item->refresh();
     }
 
     public function removeItem(PurchasePlanItem $item): void
@@ -92,13 +105,15 @@ class PurchasePlanService
         $this->assertPending($item);
         $this->assertTripDate($item->plan, $trip);
 
-        // A new driver has not seen it yet: it waits to be sent to them.
+        // A new driver has not seen it yet: it goes to their phone now (see push).
         $item->update([
             'trip_id' => $trip?->id,
             'sent_at' => $item->trip_id === $trip?->id ? $item->sent_at : null,
         ]);
 
-        return $item;
+        $this->push($item->plan);
+
+        return $item->refresh();
     }
 
     /**
@@ -117,12 +132,81 @@ class PurchasePlanService
             ? $query->whereNull('trip_id')
             : $query->whereIn('id', $itemIds);
 
-        // Pickups that change driver wait to be sent to the new one.
+        // Pickups that change driver go to the new one's phone (see push).
         $query->where(fn ($q) => $q->whereNull('trip_id')->orWhere('trip_id', '!=', $trip->id));
 
-        return $query->update(['trip_id' => $trip->id, 'sent_at' => null]);
+        $count = $query->update(['trip_id' => $trip->id, 'sent_at' => null]);
+
+        $this->push($plan);
+
+        return $count;
     }
 
+    /**
+     * Giving is sending. Every pickup of the plan that is ready (still to
+     * collect, with a driver and a rate) and not on its driver's phone yet goes
+     * there now. Called after anything that can make a pickup ready: added,
+     * given to a driver, or its rate typed in. One without a rate waits.
+     *
+     * @return int how many pickups went out
+     */
+    public function push(PurchasePlan $plan, ?User $by = null): int
+    {
+        $ready = $plan->items()
+            ->where('status', PickupStatus::Pending)
+            ->whereNull('sent_at')
+            ->whereNotNull('trip_id')
+            ->whereNotNull('rate')
+            ->get();
+
+        if ($ready->isEmpty()) {
+            return 0;
+        }
+
+        $firstTime = $plan->sent_at === null;
+        $newlyConfirmed = ! $plan->isConfirmed();
+
+        DB::transaction(function () use ($plan, $ready, $newlyConfirmed, $by) {
+            PurchasePlanItem::query()->whereKey($ready->modelKeys())->update(['sent_at' => now()]);
+
+            // Something is with a driver, so the plan counts as confirmed and sent.
+            $plan->update([
+                'sent_at' => now(),
+                ...($newlyConfirmed ? [
+                    'status' => PlanStatus::Confirmed,
+                    'confirmed_by' => $by->id ?? Auth::id(),
+                    'confirmed_at' => now(),
+                ] : []),
+            ]);
+
+            Trip::query()
+                ->whereIn('id', $ready->pluck('trip_id')->unique())
+                ->where('status', TripStatus::Planned)
+                ->update(['status' => TripStatus::Dispatched, 'dispatched_at' => now()]);
+        });
+
+        Activity::log(
+            'plan.sent',
+            $firstTime
+                ? "Sent the purchase plan for {$plan->plan_date} to the drivers ({$ready->count()} pickup(s))"
+                : "Sent {$ready->count()} new pickup(s) of the purchase plan for {$plan->plan_date} to the drivers",
+            $plan,
+            user: $by,
+        );
+
+        if ($newlyConfirmed) {
+            $this->webhooks->dispatch(WebhookEvent::PurchasePlanConfirmed, ['plan' => $this->payload($plan)]);
+        }
+
+        $this->webhooks->dispatch(WebhookEvent::PurchasePlanSent, ['plan' => $this->payload($plan)]);
+
+        return $ready->count();
+    }
+
+    /**
+     * Kept for the API. The office no longer confirms a plan: it counts as
+     * confirmed as soon as a pickup goes to a driver (see push).
+     */
     public function confirm(PurchasePlan $plan, ?User $by = null): PurchasePlan
     {
         if ($plan->items()->where('status', '!=', PickupStatus::Cancelled)->doesntExist()) {
@@ -131,6 +215,10 @@ class PurchasePlanService
 
         if ($plan->items()->whereNull('rate')->where('status', PickupStatus::Pending)->exists()) {
             throw new BusinessRuleException(__('Enter the rate for every vendor before confirming the plan.'));
+        }
+
+        if ($plan->isConfirmed()) {
+            return $plan;
         }
 
         $plan->update([
@@ -147,8 +235,8 @@ class PurchasePlanService
     }
 
     /**
-     * Back to draft, e.g. to change it after confirming by mistake. Pickups
-     * already sent stay on the drivers' phones.
+     * Kept for the API. Nothing depends on the status any more: a plan can be
+     * changed at any time, and pickups already sent stay on the drivers' phones.
      */
     public function reopen(PurchasePlan $plan): PurchasePlan
     {
@@ -158,61 +246,29 @@ class PurchasePlanService
     }
 
     /**
-     * Push the pickups that are not on the drivers' phones yet to the mobile
-     * app: the whole plan the first time, then any vendor added (or moved to
-     * another driver) after that. Drivers only see pickups that were sent.
+     * Kept for the API. Pickups go to the drivers by themselves (see push), so
+     * this only checks that none is left behind, and says what is missing.
      */
     public function send(PurchasePlan $plan, ?User $by = null): PurchasePlan
     {
-        if (! $plan->isConfirmed()) {
-            throw new BusinessRuleException(__('Confirm the plan first, then send it to the drivers.'));
-        }
+        $this->push($plan, $by);
 
-        $toSend = $plan->items()->where('status', PickupStatus::Pending)->whereNull('sent_at');
+        $waiting = $plan->items()->where('status', PickupStatus::Pending)->whereNull('sent_at');
 
-        if ((clone $toSend)->doesntExist()) {
-            throw new BusinessRuleException(__('Every pickup is already with the drivers.'));
-        }
-
-        if ((clone $toSend)->whereNull('trip_id')->exists()) {
+        if ((clone $waiting)->whereNull('trip_id')->exists()) {
             throw new BusinessRuleException(__('Choose a driver for every pickup before sending the plan.'));
         }
 
-        if ((clone $toSend)->whereNull('rate')->exists()) {
+        if ((clone $waiting)->whereNull('rate')->exists()) {
             throw new BusinessRuleException(__('Enter the rate for every vendor before sending the plan.'));
         }
-
-        $firstTime = $plan->sent_at === null;
-        $tripIds = (clone $toSend)->distinct()->pluck('trip_id');
-        Trip::query()->findMany($tripIds)->each(fn (Trip $trip) => $trip->assertNotEnded());
-
-        DB::transaction(function () use ($plan, $toSend, $tripIds) {
-            $toSend->update(['sent_at' => now()]);
-            $plan->update(['sent_at' => now()]);
-
-            Trip::query()
-                ->whereIn('id', $tripIds)
-                ->where('status', TripStatus::Planned)
-                ->update(['status' => TripStatus::Dispatched, 'dispatched_at' => now()]);
-        });
-
-        Activity::log(
-            'plan.sent',
-            $firstTime
-                ? "Sent the purchase plan for {$plan->plan_date} to the drivers"
-                : "Sent new pickups of the purchase plan for {$plan->plan_date} to the drivers",
-            $plan,
-            user: $by,
-        );
-
-        $this->webhooks->dispatch(WebhookEvent::PurchasePlanSent, ['plan' => $this->payload($plan)]);
 
         return $plan;
     }
 
     /**
-     * Push the pickups of one trip that are not on the driver's phone yet (see
-     * TripService::send). Those of a plan still in draft, or without a rate, wait.
+     * Kept for the API (see TripService::send). The pickups of one trip are on
+     * the driver's phone already; those without a rate still wait.
      *
      * @return array{sent: int, waiting: int}
      */
@@ -220,31 +276,16 @@ class PurchasePlanService
     {
         $trip->assertNotEnded();
 
-        [$ready, $waiting] = $trip->pickups()
-            ->with('plan')
-            ->where('status', PickupStatus::Pending)
-            ->whereNull('sent_at')
-            ->get()
-            ->partition(fn (PurchasePlanItem $item) => $item->plan->isConfirmed() && $item->rate !== null);
+        $waiting = $trip->pickups()->where('status', PickupStatus::Pending)->whereNull('sent_at');
+        $before = (clone $waiting)->count();
 
-        if ($ready->isNotEmpty()) {
-            DB::transaction(function () use ($ready, $trip) {
-                PurchasePlanItem::query()->whereKey($ready->modelKeys())->update(['sent_at' => now()]);
-                PurchasePlan::query()->whereKey($ready->pluck('purchase_plan_id')->unique())->update(['sent_at' => now()]);
+        PurchasePlan::query()
+            ->findMany((clone $waiting)->distinct()->pluck('purchase_plan_id'))
+            ->each(fn (PurchasePlan $plan) => $this->push($plan, $by));
 
-                if ($trip->status === TripStatus::Planned) {
-                    $trip->update(['status' => TripStatus::Dispatched, 'dispatched_at' => now()]);
-                }
-            });
+        $after = (clone $waiting)->count();
 
-            Activity::log('plan.sent', "Sent {$ready->count()} pickup(s) to {$trip->loadMissing('driver', 'vehicle')->label()}", $trip, user: $by);
-
-            foreach ($ready->pluck('plan')->unique('id') as $plan) {
-                $this->webhooks->dispatch(WebhookEvent::PurchasePlanSent, ['plan' => $this->payload($plan->refresh())]);
-            }
-        }
-
-        return ['sent' => $ready->count(), 'waiting' => $waiting->count()];
+        return ['sent' => $before - $after, 'waiting' => $after];
     }
 
     /**
@@ -329,6 +370,67 @@ class PurchasePlanService
 
             return $item;
         });
+    }
+
+    /**
+     * Fill the plan by itself. For every type, what customers ordered and the
+     * warehouse does not cover is added as one pickup from the cheapest vendor
+     * of the day (among those ticked on the rates page, when any is ticked).
+     * The person then only corrects numbers or splits a pickup.
+     *
+     * @param  array<string, float>  $demand  ordered per type (kg / pieces)
+     * @param  array<string, array{warehouse: float, vehicle: float}>  $balances
+     * @return array{added: list<PurchasePlanItem>, no_rate: list<PoultryType>}
+     */
+    public function fill(PurchasePlan $plan, array $demand, array $balances): array
+    {
+        $added = [];
+        $noRate = [];
+
+        DB::transaction(function () use ($plan, $demand, $balances, &$added, &$noRate): void {
+            foreach (PoultryType::cases() as $type) {
+                $ordered = (float) ($demand[$type->value] ?? 0);
+
+                $planned = (float) $plan->items()
+                    ->where('poultry_type', $type)
+                    ->where('status', '!=', PickupStatus::Cancelled)
+                    ->get()
+                    ->sum(fn (PurchasePlanItem $i) => (float) ($i->status === PickupStatus::Collected ? $i->collected_quantity : $i->quantity));
+
+                $missing = round(
+                    $ordered
+                    - $this->fromStock($plan, $type, $ordered, (float) ($balances[$type->value]['warehouse'] ?? 0))
+                    + (float) $plan->stockOption($type)['extra']
+                    - $planned,
+                    2,
+                );
+
+                if ($missing < 0.01) {
+                    continue;
+                }
+
+                $rates = DailyRate::query()
+                    ->with('vendor')
+                    ->where('poultry_type', $type)
+                    ->settlingOn($plan->plan_date)
+                    ->whereHas('vendor', fn ($q) => $q->where('is_active', true))
+                    ->orderBy('rate')
+                    ->orderBy('id')
+                    ->get();
+
+                $cheapest = $rates->firstWhere('is_selected', true) ?? $rates->first();
+
+                if ($cheapest === null) {
+                    $noRate[] = $type;
+
+                    continue;
+                }
+
+                $added[] = $this->addItem($plan, $cheapest->vendor, $type, $missing);
+            }
+        });
+
+        return ['added' => $added, 'no_rate' => $noRate];
     }
 
     public function cancelItem(PurchasePlanItem $item): PurchasePlanItem

@@ -46,6 +46,8 @@ class VendorController extends Controller
                 // What we owe this vendor.
                 'balance' => $vendor->balance(),
                 'rates_count' => $vendor->rates_count,
+                // The vendor's own rate form, to send on WhatsApp.
+                'form_url' => $vendor->formUrl(),
                 'latest_rate' => $vendor->latestRate ? [
                     'rate' => (float) $vendor->latestRate->rate,
                     'date' => $vendor->latestRate->rate_date,
@@ -127,6 +129,16 @@ class VendorController extends Controller
         $this->toast(__(':name deleted.', ['name' => $vendor->name]));
 
         return to_route('vendors.index');
+    }
+
+    /** Make a new rate form link for the vendor: the old one stops working. */
+    public function resetFormLink(Vendor $vendor): RedirectResponse
+    {
+        $vendor->resetFormLink();
+
+        $this->toast(__('New rate link made for :name. The old link no longer works.', ['name' => $vendor->name]));
+
+        return back();
     }
 
     /** Record money paid to a vendor. */

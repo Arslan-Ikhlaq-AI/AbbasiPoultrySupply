@@ -21,6 +21,8 @@ class PickupResource extends JsonResource
     {
         return [
             'id' => $this->id,
+            // The day of its purchase plan. Only where the plan is loaded (the Trips page links to it).
+            'plan_date' => $this->whenLoaded('plan', fn () => $this->plan?->plan_date),
             'poultry_type' => $this->poultry_type->value,
             'unit' => $this->poultry_type->baseUnit()->value,
             'quantity' => (float) $this->quantity,
@@ -31,7 +33,7 @@ class PickupResource extends JsonResource
             'collected_at' => $this->collected_at?->toIso8601String(),
             // Who entered the collected amount (the driver's or office user's name), when loaded.
             'collected_by' => $this->relationLoaded('collector') ? $this->collector?->name : null,
-            // When it went to the driver's app; null while it is not on their phone yet.
+            // When it went to the driver's app: as soon as it has a driver and a rate. Null until then.
             'sent_at' => $this->sent_at?->toIso8601String(),
             'note' => $this->note,
             // Where to collect: {name, address, phone, phone_display}, or null when the vendor gave no farm.

@@ -6,7 +6,7 @@ import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
     formatQty,
-    formatQtyLong,
+    formatDeliveryQty,
     formatTradeRate,
     POULTRY,
     rateSuffix,
@@ -654,7 +654,7 @@ function TypesPanel({ report }: { report: CustomerReport }) {
                         </div>
                         <div className="text-end">
                             <p className="font-bold tabular-nums">
-                                {formatQtyLong(
+                                {formatDeliveryQty(
                                     type.poultry_type,
                                     type.quantity,
                                 )}

@@ -61,11 +61,6 @@ class DeliveryRouteTest extends TestCase
         app(OrderService::class)->assign($orders, $trip ?? $this->trip);
     }
 
-    private function send(Trip $trip): void
-    {
-        app(OrderService::class)->send($trip->orders()->get());
-    }
-
     /** @return list<string> */
     private function usualRoute(): array
     {
@@ -210,7 +205,6 @@ class DeliveryRouteTest extends TestCase
     {
         $this->route('A', 'B', 'C');
         $this->give([$c = $this->order('C'), $b = $this->order('B'), $a = $this->order('A')]);
-        $this->send($this->trip);
         Sanctum::actingAs($this->driverUser);
 
         $this->getJson('/api/v1/driver/tasks')
@@ -236,7 +230,6 @@ class DeliveryRouteTest extends TestCase
     {
         $this->route('A', 'B');
         $this->give([$a = $this->order('A'), $b = $this->order('B')]);
-        $this->send($this->trip);
         $office = auth()->user();
 
         $this->actingAs($this->driverUser)->post(route('driver.deliver', $b));
@@ -247,12 +240,16 @@ class DeliveryRouteTest extends TestCase
         $this->assertSame(OrderStatus::Delivered, $b->fresh()->status);
     }
 
-    public function test_an_order_not_sent_yet_does_not_hold_the_driver_up(): void
+    public function test_an_order_that_still_needs_checking_does_not_hold_the_driver_up(): void
     {
         $this->route('A', 'B');
         $this->give([$b = $this->order('B')]);
-        $this->send($this->trip);
-        $this->give([$this->order('A')]); // first on the route, but not on the phone yet
+
+        // First on the route, but from the website: not on the phone until it is checked.
+        $a = $this->order('A');
+        $a->update(['status' => OrderStatus::NeedsConfirmation]);
+        $this->give([$a]);
+        $this->assertNull($a->fresh()->sent_at);
         Sanctum::actingAs($this->driverUser);
 
         $this->getJson('/api/v1/driver/tasks')
@@ -266,7 +263,6 @@ class DeliveryRouteTest extends TestCase
     {
         $this->route('A', 'B');
         $this->give([$this->order('A'), $b = $this->order('B')]);
-        $this->send($this->trip);
 
         $this->post(route('orders.deliver', $b))->assertSessionHasNoErrors();
         $this->assertSame(OrderStatus::Delivered, $b->fresh()->status);

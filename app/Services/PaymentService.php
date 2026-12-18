@@ -179,6 +179,144 @@ class PaymentService
     }
 
     /**
+     * The bill of a delivery came down after it was paid (birds found dead).
+     * The money paid above the new bill is the customer's again: it is taken
+     * off this delivery's payments, newest first, and kept under the same
+     * receipt as the customer's credit. That credit pays their old balance
+     * first; the rest is an advance (see useAdvance).
+     *
+     * Nothing is added or lost: every receipt keeps its total, so the cash a
+     * driver took still adds up. For the same reason the first payment taken
+     * at the door stays on its delivery (even at Rs 0): reports find the
+     * driver through it.
+     *
+     * @return float the money that became credit
+     */
+    public function releaseOverpayment(Order $order, string $why): float
+    {
+        $excess = round((float) $order->paid_amount - (float) $order->total_amount, 2);
+
+        if ($excess <= 0) {
+            return 0.0;
+        }
+
+        return DB::transaction(function () use ($order, $excess, $why): float {
+            $opening = $order->customer->openingOutstanding();
+            $released = 0.0;
+
+            $payments = Payment::query()->where('order_id', $order->id)->orderByDesc('id')->get();
+
+            foreach ($payments as $payment) {
+                $take = min(round($excess - $released, 2), (float) $payment->amount);
+
+                if ($take <= 0) {
+                    continue;
+                }
+
+                $toOpening = min($take, $opening);
+                $opening = round($opening - $toOpening, 2);
+
+                foreach ([[$toOpening, $opening + $toOpening, 'Opening balance'], [round($take - $toOpening, 2), 0.0, 'Advance']] as [$amount, $before, $label]) {
+                    if ($amount > 0) {
+                        $payment->replicate()->fill([
+                            'order_id' => null,
+                            'amount' => $amount,
+                            'balance_before' => $before,
+                            'balance_after' => round(max(0, $before - $amount), 2),
+                            'note' => "{$label}. {$why}",
+                        ])->save();
+                    }
+                }
+
+                $left = round((float) $payment->amount - $take, 2);
+
+                if ($left > 0 || $this->takenAtTheDoor($payment)) {
+                    $payment->update(['amount' => $left, 'balance_before' => round((float) $payment->balance_after + $left, 2)]);
+                } else {
+                    $payment->delete();
+                }
+
+                $released = round($released + $take, 2);
+            }
+
+            $order->update(['paid_amount' => round((float) $order->paid_amount - $released, 2)]);
+
+            return $released;
+        });
+    }
+
+    /** The first row of a receipt the driver wrote at the door: it says whose cash the receipt is. */
+    private function takenAtTheDoor(Payment $payment): bool
+    {
+        return $payment->source === PaymentSource::Delivery
+            && ! Payment::query()->withBounced()->where('receipt', $payment->receipt)->where('id', '<', $payment->id)->exists();
+    }
+
+    /**
+     * Money the customer has with us above everything they owe from before
+     * (an advance) pays their unpaid deliveries, oldest first. The payment rows
+     * move onto those deliveries; no money is added.
+     *
+     * @return float how much of the advance was used
+     */
+    public function useAdvance(Customer $customer): float
+    {
+        return DB::transaction(function () use ($customer): float {
+            // Rows without a delivery pay the old balance first; what is above it is the advance.
+            $rows = Payment::query()
+                ->where('customer_id', $customer->id)
+                ->whereNull('order_id')
+                ->where('amount', '>', 0)
+                ->orderByRaw('balance_before > 0')
+                ->orderByDesc('id')
+                ->get()
+                ->all();
+
+            $available = round(array_sum(array_map(fn (Payment $p) => (float) $p->amount, $rows)) - (float) $customer->opening_balance, 2);
+
+            if ($available <= 0) {
+                return 0.0;
+            }
+
+            $orders = $customer->orders()
+                ->whereIn('status', OrderStatus::delivered())
+                ->whereColumn('paid_amount', '<', 'total_amount')
+                ->orderBy('delivery_date')
+                ->orderBy('id')
+                ->get();
+
+            $used = 0.0;
+
+            foreach ($orders as $order) {
+                while ($available > 0 && $rows !== [] && ($owed = $order->outstanding()) > 0) {
+                    $row = $rows[0];
+                    $pay = round(min($available, $owed, (float) $row->amount), 2);
+
+                    if ($pay <= 0) {
+                        break 2;
+                    }
+
+                    $on = ['order_id' => $order->id, 'balance_before' => $owed, 'balance_after' => round($owed - $pay, 2)];
+
+                    if ($pay >= (float) $row->amount) {
+                        $row->update($on);
+                        array_shift($rows);
+                    } else {
+                        $row->update(['amount' => round((float) $row->amount - $pay, 2)]);
+                        $row->replicate()->fill([...$on, 'amount' => $pay])->save();
+                    }
+
+                    $order->update(['paid_amount' => round((float) $order->paid_amount + $pay, 2)]);
+                    $available = round($available - $pay, 2);
+                    $used = round($used + $pay, 2);
+                }
+            }
+
+            return $used;
+        });
+    }
+
+    /**
      * The money of a cheque / transfer reached the account.
      *
      * @return Collection<int, Payment>

@@ -10,11 +10,21 @@ import { t } from '@/lib/i18n';
  *   layer    in pieces
  * Quantities and rates always travel in the base unit: kg for broiler and
  * breeder, pieces for layer. People type and read them in the trade unit.
+ *
+ * Broiler loses weight on the way to the customer. The standard is 2 kg per
+ * maund: a maund is bought as 40 kg and delivered as 38 kg, and the customer
+ * pays for the full maund. Broiler travels at 40 kg per maund everywhere,
+ * orders included; only the weight shown for a customer is the lighter one
+ * (deliveryWeight, formatDeliveryQty).
  */
 export type PoultryType = 'broiler' | 'breeder' | 'layer';
 export type Unit = 'kg' | 'maund' | 'piece';
 
+/** A maund when it is bought, and in every number that travels. */
 export const KG_PER_MAUND = 40;
+
+/** A maund of broiler when it is handed to the customer. */
+export const DELIVERY_KG_PER_MAUND = 38;
 
 export type PoultryInfo = {
     value: PoultryType;
@@ -119,6 +129,40 @@ export function formatQtyLong(
     return factor(type) === 1 || !quantity
         ? text
         : `${text} (${formatBaseQty(type, quantity)})`;
+}
+
+/** What the customer gets on the scale for a stored quantity: 400 of broiler (10 maund) is 380 kg. */
+export function deliveryWeight(type: PoultryType, quantity: number): number {
+    return type === 'broiler'
+        ? round((quantity * DELIVERY_KG_PER_MAUND) / KG_PER_MAUND, 2)
+        : quantity;
+}
+
+/** The other way: kg on the customer's scale as it is stored. 38 kg of broiler is 40 (one maund). */
+export function fromDeliveryWeight(type: PoultryType, weight: number): number {
+    return type === 'broiler'
+        ? round((weight * KG_PER_MAUND) / DELIVERY_KG_PER_MAUND, 2)
+        : weight;
+}
+
+/** Ordered by or delivered to a customer: "10 maund (380 kg)". */
+export function formatDeliveryQty(
+    type: PoultryType,
+    quantity: number | null,
+): string {
+    const text = formatQty(type, quantity);
+
+    return factor(type) === 1 || !quantity
+        ? text
+        : `${text} (${formatBaseQty(type, deliveryWeight(type, quantity))})`;
+}
+
+/** Said where both weights show: "1 maund is 40 kg from the vendor and 38 kg to the customer." */
+export function weightRuleText(): string {
+    return t(
+        '1 maund of broiler is :bought kg from the vendor and :delivered kg to the customer.',
+        { bought: KG_PER_MAUND, delivered: DELIVERY_KG_PER_MAUND },
+    );
 }
 
 /** "per maund", "per kg", "per piece": said under a type's name. */

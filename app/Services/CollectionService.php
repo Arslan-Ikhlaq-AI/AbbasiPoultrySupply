@@ -50,6 +50,7 @@ class CollectionService
 
         // Every delivery not fully paid, on any day.
         $unpaid = Order::query()
+            ->with('items')
             ->whereIn('status', OrderStatus::delivered())
             ->whereColumn('paid_amount', '<', 'total_amount')
             ->orderBy('delivery_date')
@@ -83,6 +84,9 @@ class CollectionService
                     'total' => round((float) $day->sum('total'), 2),
                     'paid_driver' => round((float) $day->sum('paid_driver'), 2),
                     'paid_office' => round((float) $day->sum('paid_office'), 2),
+                    'paid_credit' => round((float) $day->sum('paid_credit'), 2),
+                    // Taken off the day's bills for birds found dead after delivery.
+                    'deducted' => round((float) $day->sum('deducted'), 2),
                     'outstanding' => round((float) $day->sum('outstanding'), 2),
                 ];
 
@@ -126,6 +130,8 @@ class CollectionService
                 'sales' => round((float) $delivered->sum('day.total'), 2),
                 'paid_driver' => round((float) $delivered->sum('day.paid_driver'), 2),
                 'paid_office' => round((float) $delivered->sum('day.paid_office'), 2),
+                'paid_credit' => round((float) $delivered->sum('day.paid_credit'), 2),
+                'deducted' => round((float) $delivered->sum('day.deducted'), 2),
                 'day_outstanding' => round((float) $delivered->sum('day.outstanding'), 2),
                 'customers_closed' => $delivered->whereIn('day.status', self::DONE)->count(),
                 // What the customers of the day owe for older deliveries and old balances.
@@ -166,7 +172,7 @@ class CollectionService
     }
 
     /**
-     * @param  array<string, float>  $paid  how this order was paid: driver / office / waiting
+     * @param  array<string, float>  $paid  how this order was paid: driver / office / credit / waiting
      * @return array<string, mixed>
      */
     private function orderRow(Order $order, array $paid, CarbonInterface $today, bool $withItems): array
@@ -181,6 +187,12 @@ class CollectionService
             // Taken by the driver at the door, and collected later by the office.
             'paid_driver' => round($paid['driver'] ?? 0, 2),
             'paid_office' => round($paid['office'] ?? 0, 2),
+            // Money the customer already had with us before this delivery (an advance,
+            // or credit for dead birds on an earlier one).
+            'paid_credit' => round($paid['credit'] ?? 0, 2),
+            // Taken off the bill for birds found dead after the delivery ("total" is after it).
+            'deducted' => $order->deadAmount(),
+            'dead_note' => $order->dead_note,
             // Cheques and transfers counted as paid but not in the account yet.
             'waiting' => round($paid['waiting'] ?? 0, 2),
             'outstanding' => $order->outstanding(),
@@ -190,13 +202,19 @@ class CollectionService
         if ($withItems) {
             $row['status'] = $order->status->value;
             $row['driver'] = $order->trip?->driver?->name;
-            $row['items'] = $order->items->map(fn (OrderItem $item) => [
-                'poultry_type' => $item->poultry_type->value,
-                'quantity' => (float) $item->delivered_quantity,
-                'rate' => $item->rate === null ? null : $item->netRate(),
-                'amount' => (float) $item->amount,
-            ])->values()->all();
         }
+
+        // Always sent: the "Dead birds" pop-up works on any delivery in the list.
+        $row['items'] = $order->items->map(fn (OrderItem $item) => [
+            'id' => $item->id,
+            'poultry_type' => $item->poultry_type->value,
+            'quantity' => (float) $item->delivered_quantity,
+            // Found dead by the customer: stored like the quantity, and as they weighed it.
+            'dead_quantity' => (float) $item->dead_quantity,
+            'dead_weight' => (float) $item->poultry_type->deliveryWeight($item->dead_quantity),
+            'rate' => $item->rate === null ? null : $item->netRate(),
+            'amount' => (float) $item->amount,
+        ])->values()->all();
 
         return $row;
     }
@@ -206,20 +224,21 @@ class CollectionService
      * "paid_to_driver": the customer paid the driver everything at the door;
      * "partial" or "unpaid" otherwise.
      *
-     * @param  array{total: float, paid_driver: float, paid_office: float, outstanding: float}  $day
+     * @param  array{total: float, paid_driver: float, paid_office: float, paid_credit: float, deducted: float, outstanding: float}  $day
      */
     private function dayStatus(array $day): string
     {
         return match (true) {
-            $day['outstanding'] <= 0 && $day['paid_office'] <= 0 && $day['paid_driver'] > 0 => 'paid_to_driver',
+            $day['outstanding'] <= 0 && $day['paid_office'] + $day['paid_credit'] <= 0 && $day['paid_driver'] > 0 => 'paid_to_driver',
             $day['outstanding'] <= 0 => 'closed',
-            $day['paid_driver'] + $day['paid_office'] > 0 => 'partial',
+            $day['paid_driver'] + $day['paid_office'] + $day['paid_credit'] > 0 => 'partial',
             default => 'unpaid',
         };
     }
 
     /**
-     * How each order was paid: order id => [driver, office, waiting].
+     * How each order was paid: order id => [driver, office, credit, waiting].
+     * "credit" is money paid before the delivery day: it was already with us.
      *
      * @param  array<int, mixed>  $orderIds
      * @return array<int, array<string, float>>
@@ -233,14 +252,19 @@ class CollectionService
         $result = [];
 
         Payment::query()
-            ->selectRaw('order_id, source, status, SUM(amount) as total')
-            ->whereIn('order_id', array_unique($orderIds))
-            ->groupBy('order_id', 'source', 'status')
+            ->join('orders', 'orders.id', '=', 'payments.order_id')
+            ->selectRaw('payments.order_id, payments.source, payments.status, payments.paid_on, orders.delivery_date, SUM(payments.amount) as total')
+            ->whereIn('payments.order_id', array_unique($orderIds))
+            ->groupBy('payments.order_id', 'payments.source', 'payments.status', 'payments.paid_on', 'orders.delivery_date')
             ->toBase()
             ->get()
             ->each(function ($row) use (&$result) {
                 $id = (int) $row->order_id;
-                $key = $row->source === PaymentSource::Delivery->value ? 'driver' : 'office';
+                $key = match (true) {
+                    substr((string) $row->paid_on, 0, 10) < substr((string) $row->delivery_date, 0, 10) => 'credit',
+                    $row->source === PaymentSource::Delivery->value => 'driver',
+                    default => 'office',
+                };
                 $result[$id][$key] = ($result[$id][$key] ?? 0) + (float) $row->total;
 
                 if ($row->status === ClearanceStatus::Pending->value) {

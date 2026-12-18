@@ -95,10 +95,25 @@ class InboundMessageHandler
             WhatsAppMessageStatus::NeedsReview,
             WhatsAppMessageStatus::InvalidFormat,
             WhatsAppMessageStatus::Unsupported => $isCustomer
-                ? "Sorry, we couldn't read your order.\nPlease send it like:\n".OrderMessageParser::EXAMPLE
-                : "Sorry, we couldn't read a rate in your message.\nPlease send it like:\nBROILER 20800 MAUND\nFARM Al-Noor Poultry Farm\nADDRESS Sheikhupura Road\nCONTACT 0300 1234567",
+                ? "Sorry, we couldn't read your order.\nPlease send it like:\n".OrderMessageParser::EXAMPLE.$this->formLinkLine($message)
+                : "Sorry, we couldn't read a rate in your message.\nPlease send it like:\nBROILER 20800 MAUND\nFARM Al-Noor Poultry Farm\nADDRESS Sheikhupura Road\nCONTACT 0300 1234567".$this->formLinkLine($message),
             default => null, // Unknown or inactive senders and repeats get no reply.
         };
+    }
+
+    /** "Or fill this form: ..." with the sender's own form link, when we know who they are. */
+    private function formLinkLine(WhatsAppMessage $message): string
+    {
+        $isCustomer = $message->kind === 'order' || ($message->customer_id !== null && $message->vendor_id === null);
+        $owner = $isCustomer ? $message->customer : $message->vendor;
+
+        if ($owner === null || ! $owner->is_active) {
+            return '';
+        }
+
+        return $isCustomer
+            ? "\n\nOr place your order here:\n".$owner->formUrl()
+            : "\n\nOr fill in your rate here:\n".$owner->formUrl();
     }
 
     private function process(WhatsAppMessage $log, string $type): void
@@ -326,7 +341,7 @@ class InboundMessageHandler
         }
 
         $lines = $order->items->map(
-            fn (OrderItem $item) => $item->poultry_type->label().': '.$item->poultry_type->format($item->quantity),
+            fn (OrderItem $item) => $item->poultry_type->label().': '.$item->poultry_type->formatDelivery($item->quantity),
         );
 
         $reply = sprintf(

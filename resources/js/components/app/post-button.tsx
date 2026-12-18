@@ -9,7 +9,7 @@ type FormDataValue = string | number | boolean | null | FormDataValue[];
 
 /**
  * A button that does one thing on the server straight away ("Confirm",
- * "Send to driver"). Give it a wayfinder form action and optional data.
+ * "Mark paid"). Give it a wayfinder form action and optional data.
  * For anything that needs a "are you sure?", use FormDialog instead.
  */
 export function PostButton({

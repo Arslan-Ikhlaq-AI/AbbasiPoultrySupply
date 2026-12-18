@@ -1,4 +1,4 @@
-import { Globe, MessageCircle } from 'lucide-react';
+import { Link2, Globe, MessageCircle } from 'lucide-react';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -7,10 +7,19 @@ import { cn } from '@/lib/utils';
 export function SourceMark({
     source,
 }: {
-    source: 'manual' | 'whatsapp' | 'website';
+    source: 'manual' | 'whatsapp' | 'website' | 'link';
 }) {
     if (source === 'manual') {
         return null;
+    }
+
+    if (source === 'link') {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-orange/12 px-2 py-0.5 text-[11px] font-semibold text-brand-orange">
+                <Link2 className="size-3" aria-hidden="true" />
+                {t('Order link')}
+            </span>
+        );
     }
 
     if (source === 'website') {

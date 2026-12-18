@@ -346,13 +346,20 @@ class SettlementService
             return [];
         }
 
-        // receipt => the order it was taken on (the first row of a receipt is that order).
-        $receipts = Payment::query()
+        $touching = Payment::query()
             ->where('source', PaymentSource::Delivery)
             ->whereIn('order_id', $orderIds)
+            ->distinct()
+            ->pluck('receipt');
+
+        // receipt => the order it was taken on (the first row of a receipt is that order).
+        // A receipt taken on another delivery that only spilled onto one of these is left out.
+        $receipts = Payment::query()
+            ->whereIn('receipt', $touching)
             ->orderBy('id')
             ->get(['receipt', 'order_id'])
             ->unique('receipt')
+            ->filter(fn (Payment $first) => in_array($first->order_id, $orderIds))
             ->pluck('order_id', 'receipt');
 
         $result = [];
@@ -775,6 +782,47 @@ class SettlementService
             "Settled the {$kind->value} report for {$date}",
             $settlement,
             ['date' => $date],
+            $by,
+        );
+
+        return $settlement;
+    }
+
+    /**
+     * Mark "Collect from customers" done for a day, even when some customers
+     * paid only part. Nothing about the money changes: what is unpaid stays
+     * owed (under "Who owes"). The amounts at this moment are kept.
+     *
+     * @param  array{to_receive: float, received: float, owed: float}  $amounts
+     */
+    public function closeCollection(string $date, User $by, array $amounts, ?string $note = null): DaySettlement
+    {
+        if ($date > today()->toDateString()) {
+            throw new BusinessRuleException(__('A day that has not happened yet cannot be settled.'));
+        }
+
+        $settlement = DB::transaction(function () use ($date, $by, $amounts, $note) {
+            $settlement = DaySettlement::query()->lockForUpdate()->firstOrNew(['kind' => SettlementKind::Collection, 'settlement_date' => $date]);
+
+            if ($settlement->isSettled()) {
+                throw new BusinessRuleException(__('Collection for this day is already marked done.'));
+            }
+
+            $settlement->fill([
+                'note' => $note,
+                'snapshot' => $amounts,
+                'settled_at' => now(),
+                'settled_by' => $by->id,
+            ])->save();
+
+            return $settlement;
+        });
+
+        Activity::log(
+            'settlement.collection.settled',
+            "Marked customer collection done for {$date}",
+            $settlement,
+            ['date' => $date, ...$amounts],
             $by,
         );
 

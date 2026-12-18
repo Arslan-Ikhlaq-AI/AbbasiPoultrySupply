@@ -26,6 +26,7 @@ import {
 import { ContactLinks } from '@/components/customers/contact-links';
 import { SourceMark } from '@/components/customers/customer-marks';
 import { DiscountChips } from '@/components/customers/discount-chips';
+import { customerFormMessage, FormLinkButton } from '@/components/form-link';
 import { Panel } from '@/components/dashboard/panel';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { formatDate } from '@/components/payments/format';
@@ -35,9 +36,14 @@ import { PaymentHistory } from '@/components/payments/payment-history';
 import { Button } from '@/components/ui/button';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatQtyLong } from '@/lib/poultry';
+import { formatDeliveryQty, formatQty } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
-import { edit, index as customersIndex, show } from '@/routes/customers';
+import {
+    edit,
+    formLink,
+    index as customersIndex,
+    show,
+} from '@/routes/customers';
 import { create as orderCreate, index as ordersIndex } from '@/routes/orders';
 import type { Customer, Order, Payment } from '@/types/app';
 
@@ -133,6 +139,17 @@ export default function CustomerShow({
                         name={customer.name}
                         labels
                     />
+                    {customer.form_url && customer.is_active && (
+                        <FormLinkButton
+                            label={t('Order link')}
+                            className="h-11 rounded-xl bg-card px-4 font-semibold"
+                            url={customer.form_url}
+                            phone={customer.phone}
+                            message={customerFormMessage(customer.form_url)}
+                            resetUrl={formLink.url(customer.id)}
+                            sendLabel={t('Send order link on WhatsApp')}
+                        />
+                    )}
                     {can.operations && (
                         <Button
                             asChild
@@ -496,7 +513,7 @@ function OrderRow({
                             <TypeBadge type={item.poultry_type} />
                             {delivered && item.delivered_quantity !== null
                                 ? t(':delivered_quantity of :quantity', {
-                                      delivered_quantity: formatQty(
+                                      delivered_quantity: formatDeliveryQty(
                                           item.poultry_type,
                                           item.delivered_quantity,
                                       ),
@@ -505,7 +522,7 @@ function OrderRow({
                                           item.quantity,
                                       ),
                                   })
-                                : formatQtyLong(
+                                : formatDeliveryQty(
                                       item.poultry_type,
                                       item.quantity,
                                   )}

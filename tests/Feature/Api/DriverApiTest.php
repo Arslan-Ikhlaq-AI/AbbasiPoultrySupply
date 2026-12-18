@@ -42,69 +42,79 @@ class DriverApiTest extends TestCase
         $this->setSellingRates();
     }
 
-    /** A confirmed plan with one pickup on the driver's trip. */
-    private function pickup(bool $sent = true): PurchasePlanItem
+    /**
+     * One pickup on the driver's trip. With a rate it is on the driver's phone
+     * at once; without one it waits until the office types the rate.
+     */
+    private function pickup(bool $rated = true): PurchasePlanItem
     {
         $plans = app(PurchasePlanService::class);
         $plan = $plans->forDate(today()->toDateString());
-        $item = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, 400, 520, $this->trip);
-        $plans->confirm($plan);
 
-        if ($sent) {
-            $plans->send($plan);
-        }
-
-        return $item;
+        return $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, 400, $rated ? 520 : null, $this->trip);
     }
 
-    private function order(bool $sent = true, ?Trip $trip = null): Order
+    /**
+     * One order given to the driver, so it is on their phone at once. An order
+     * that still needs checking (website, unknown WhatsApp number) waits.
+     */
+    private function order(bool $checked = true, ?Trip $trip = null): Order
     {
         $orders = app(OrderService::class);
-        $order = $orders->create(Customer::factory()->create(), today()->toDateString(), [
-            ['poultry_type' => PoultryType::Broiler, 'quantity' => 200, 'rate' => 560],
-        ]);
+        $order = $orders->create(
+            Customer::factory()->create(),
+            today()->toDateString(),
+            [['poultry_type' => PoultryType::Broiler, 'quantity' => 200, 'rate' => 560]],
+            status: $checked ? OrderStatus::Pending : OrderStatus::NeedsConfirmation,
+        );
         $orders->assign([$order], $trip ?? $this->trip);
-
-        if ($sent) {
-            $orders->send([$order->fresh()]);
-        }
 
         return $order->fresh();
     }
 
-    public function test_a_vendor_added_after_sending_reaches_the_driver_only_when_sent(): void
+    public function test_a_vendor_added_later_reaches_the_driver_at_once(): void
     {
         $first = $this->pickup();
         $plans = app(PurchasePlanService::class);
         $plan = $first->plan;
         Sanctum::actingAs($this->user);
 
-        $late = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Layer, 300, 25, $this->trip);
-
-        // Not on the phone yet, and the driver cannot collect it.
         $this->getJson('/api/v1/driver/tasks')->assertJsonCount(1, 'data.pickups')->assertJsonPath('data.pickups.0.id', $first->id);
-        $this->postJson("/api/v1/driver/pickups/{$late->id}/collect", ['poultry_type' => 'layer', 'quantity' => 300])->assertForbidden();
 
-        $plans->send($plan->fresh());
+        // Given to the driver with a rate: on the phone straight away, nothing to send.
+        $late = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Layer, 300, 25, $this->trip);
 
         $this->getJson('/api/v1/driver/tasks')->assertJsonCount(2, 'data.pickups');
         $this->assertNotNull($late->fresh()->sent_at);
+
+        // Without a rate it waits, and the driver cannot collect it.
+        $noRate = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Breeder, 100, null, $this->trip);
+
+        $this->assertNull($noRate->fresh()->sent_at);
+        $this->getJson('/api/v1/driver/tasks')->assertJsonCount(2, 'data.pickups');
+        $this->postJson("/api/v1/driver/pickups/{$noRate->id}/collect", ['poultry_type' => 'breeder', 'quantity' => 100])->assertForbidden();
+
+        // The rate is typed in: now it is on the phone as well.
+        $plans->updateItem($noRate->fresh(), 100, 410);
+
+        $this->getJson('/api/v1/driver/tasks')->assertJsonCount(3, 'data.pickups');
     }
 
-    public function test_the_driver_only_sees_tasks_that_were_sent_to_them(): void
+    public function test_the_driver_only_sees_work_that_is_ready(): void
     {
-        $this->pickup(sent: false);
-        $hidden = $this->order(sent: false);
+        $pickup = $this->pickup(rated: false);
+        $hidden = $this->order(checked: false);
         Sanctum::actingAs($this->user);
 
+        // A pickup without a rate and an order that still needs checking wait.
         $this->getJson('/api/v1/driver/tasks')
             ->assertOk()
             ->assertJsonPath('data.trip.id', $this->trip->id)
             ->assertJsonCount(0, 'data.pickups')
             ->assertJsonCount(0, 'data.deliveries');
 
-        app(PurchasePlanService::class)->send(app(PurchasePlanService::class)->forDate(today()->toDateString()));
-        app(OrderService::class)->send([$hidden]);
+        app(PurchasePlanService::class)->updateItem($pickup, 400, 520);
+        app(OrderService::class)->confirm($hidden);
         $this->order(trip: Trip::factory()->create()); // another driver's order
 
         $this->getJson('/api/v1/driver/tasks')
@@ -175,7 +185,6 @@ class DriverApiTest extends TestCase
         ])->map(function (array $items) use ($orders) {
             $order = $orders->create(Customer::factory()->create(), today()->toDateString(), $items);
             $orders->assign([$order], $this->trip);
-            $orders->send([$order->fresh()]);
 
             return $order->fresh();
         })->all();
@@ -276,11 +285,11 @@ class DriverApiTest extends TestCase
         $this->postJson("/api/v1/driver/orders/{$order->id}/deliver", [])->assertUnprocessable();
     }
 
-    public function test_a_driver_cannot_touch_another_drivers_tasks_or_unsent_ones(): void
+    public function test_a_driver_cannot_touch_another_drivers_tasks_or_ones_not_ready(): void
     {
         $others = $this->order(trip: Trip::factory()->create());
-        $unsent = $this->order(sent: false);
-        $pickup = $this->pickup(sent: false);
+        $unsent = $this->order(checked: false);
+        $pickup = $this->pickup(rated: false);
         Sanctum::actingAs($this->user);
 
         $this->postJson("/api/v1/driver/orders/{$others->id}/deliver", [])->assertForbidden();

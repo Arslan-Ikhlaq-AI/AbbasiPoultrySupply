@@ -3,6 +3,7 @@
 namespace Tests\Feature\Operations;
 
 use App\Enums\PoultryType;
+use App\Enums\TripStatus;
 use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Driver;
@@ -74,7 +75,6 @@ class TripFlowTest extends TestCase
         $plans = app(PurchasePlanService::class);
         $plan = $plans->forDate($date);
         $item = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, $kg, 520);
-        $plans->confirm($plan->refresh());
 
         return $item->fresh();
     }
@@ -215,16 +215,22 @@ class TripFlowTest extends TestCase
         $this->assertNull($order->fresh()->trip_id);
     }
 
-    public function test_the_whole_trip_is_sent_and_shows_by_its_dates(): void
+    public function test_work_given_to_a_trip_is_on_the_phone_at_once_and_shows_by_its_dates(): void
     {
         $trip = $this->trip(self::TOMORROW);
         $pickup = $this->pickup(self::TODAY);
         $order = $this->order(self::TOMORROW);
-        $this->post(route('assignments.give'), ['date' => self::TOMORROW, 'trip_id' => $trip->id, 'order_ids' => [$order->id], 'pickup_ids' => [$pickup->id]]);
 
+        // Nothing given yet: nothing on the phone.
         $this->assertSame([], $this->phone($this->bilal)['trips']);
 
-        $this->actingAs($this->office)->post(route('assignments.send', $trip))->assertRedirect();
+        // Giving is sending: there is no separate step.
+        $this->actingAs($this->office)
+            ->post(route('assignments.give'), ['date' => self::TOMORROW, 'trip_id' => $trip->id, 'order_ids' => [$order->id], 'pickup_ids' => [$pickup->id]])
+            ->assertRedirect();
+        $this->assertNotNull($pickup->fresh()->sent_at);
+        $this->assertNotNull($order->fresh()->sent_at);
+        $this->assertSame(TripStatus::Dispatched, $trip->fresh()->status);
 
         // Created today: the vendor is there, the customer waits for the delivery date.
         $today = $this->phone($this->bilal)['trips'][0];
@@ -249,7 +255,6 @@ class TripFlowTest extends TestCase
         $trip = $this->trip(self::TOMORROW);
         $order = $this->order(self::TOMORROW);
         app(OrderService::class)->assign([$order], $trip);
-        app(OrderService::class)->send([$order->fresh()]);
 
         $this->assertSame([], $this->phone($this->bilal)['trips']);
         $this->travelTo(self::TOMORROW.' 08:00');
@@ -262,8 +267,6 @@ class TripFlowTest extends TestCase
         [$first, $second, $pickup] = [$this->order(), $this->order(), $this->pickup()];
         $this->post(route('assignments.give'), ['date' => self::TODAY, 'trip_id' => $bilals->id, 'order_ids' => [$first->id], 'pickup_ids' => [$pickup->id]]);
         $this->post(route('assignments.give'), ['date' => self::TODAY, 'trip_id' => $hamzas->id, 'order_ids' => [$second->id]]);
-        $this->post(route('assignments.send', $bilals));
-        $this->post(route('assignments.send', $hamzas));
 
         $his = $this->phone($this->bilal)['trips'];
         $this->assertCount(1, $his);
@@ -281,7 +284,6 @@ class TripFlowTest extends TestCase
         $trip = $this->trip();
         [$pickup, $order] = [$this->pickup(), $this->order()];
         $this->post(route('assignments.give'), ['date' => self::TODAY, 'trip_id' => $trip->id, 'order_ids' => [$order->id], 'pickup_ids' => [$pickup->id]]);
-        $this->post(route('assignments.send', $trip));
 
         $unload = fn (array $items) => $this->postJson("/api/v1/driver/trips/{$trip->id}/unload", ['items' => $items]);
         $end = fn () => $this->postJson("/api/v1/driver/trips/{$trip->id}/end");
@@ -292,7 +294,6 @@ class TripFlowTest extends TestCase
         $unload([['poultry_type' => 'broiler', 'quantity' => 300]])->assertUnprocessable();
         $this->postJson("/api/v1/driver/orders/{$order->id}/deliver")->assertOk();
 
-        $end()->assertUnprocessable();
         // More than is in the vehicle, or a type left out.
         $unload([['poultry_type' => 'broiler', 'quantity' => 250]])->assertUnprocessable();
         $unload([['poultry_type' => 'layer', 'quantity' => 0]])->assertUnprocessable();
@@ -317,8 +318,6 @@ class TripFlowTest extends TestCase
         $stock->load(PoultryType::Broiler, 60, $theirs);
         $items = fn (int $kg) => ['items' => [['poultry_type' => 'broiler', 'quantity' => $kg, 'unit' => 'kg']]];
 
-        $this->post(route('assignments.end', $theirs));
-        $this->assertNull($theirs->fresh()->ended_at);
         $this->post(route('assignments.empty', $theirs), $items(60))->assertSessionHasNoErrors();
         $this->post(route('assignments.end', $theirs));
         $this->assertNotNull($theirs->fresh()->ended_at);
@@ -329,6 +328,72 @@ class TripFlowTest extends TestCase
         $this->post(route('driver.trips.end', $his))->assertRedirect(route('driver.index'));
         $this->assertNotNull($his->fresh()->ended_at);
         $this->assertSame(100.0, $stock->warehouseBalance(PoultryType::Broiler));
+    }
+
+    public function test_a_trip_ends_in_one_step_and_nothing_stays_on_the_vehicle(): void
+    {
+        $stock = app(StockService::class);
+        $stock->adjustTo(PoultryType::Broiler, 100, 'Counted');
+        [$his, $theirs] = [$this->trip(), $this->trip(driver: $this->hamza)];
+        $stock->load(PoultryType::Broiler, 40, $his);
+        $stock->load(PoultryType::Broiler, 60, $theirs);
+
+        // The office says 58 kg came off: 58 go back to the warehouse, 2 are a loss.
+        $this->post(route('assignments.end', $theirs), ['items' => [['poultry_type' => 'broiler', 'quantity' => 58, 'unit' => 'kg']]])->assertSessionHasNoErrors();
+        $this->assertNotNull($theirs->fresh()->ended_at);
+        $this->assertSame(0.0, $stock->tripBalance($theirs, PoultryType::Broiler));
+        $this->assertSame(58.0, $stock->warehouseBalance(PoultryType::Broiler));
+
+        // More than is in the vehicle is refused, and the trip stays open.
+        $this->post(route('assignments.end', $his), ['items' => [['poultry_type' => 'broiler', 'quantity' => 90, 'unit' => 'kg']]]);
+        $this->assertNull($his->fresh()->ended_at);
+
+        // The driver just ends it: everything left comes back.
+        Sanctum::actingAs($this->bilal->user);
+        $this->postJson("/api/v1/driver/trips/{$his->id}/end")->assertOk();
+        $this->assertNotNull($his->fresh()->ended_at);
+        $this->assertSame(0.0, $stock->tripBalance($his, PoultryType::Broiler));
+        $this->assertSame(98.0, $stock->warehouseBalance(PoultryType::Broiler));
+    }
+
+    public function test_what_was_delivered_beyond_the_vehicle_comes_from_the_warehouse_when_the_trip_ends(): void
+    {
+        $stock = app(StockService::class);
+        $stock->adjustTo(PoultryType::Broiler, 500, 'Counted');
+        $trip = $this->trip();
+        $order = $this->order();
+        $this->post(route('assignments.give'), ['date' => self::TODAY, 'trip_id' => $trip->id, 'order_ids' => [$order->id]]);
+
+        // Nothing was collected or loaded: the order is delivered from warehouse birds.
+        app(OrderService::class)->deliver($order->fresh());
+        $short = $stock->tripBalance($trip, PoultryType::Broiler);
+        $this->assertLessThan(0, $short);
+
+        $this->post(route('assignments.end', $trip))->assertSessionHasNoErrors();
+
+        $this->assertNotNull($trip->fresh()->ended_at);
+        $this->assertSame(0.0, $stock->tripBalance($trip, PoultryType::Broiler));
+        $this->assertSame(500.0 + $short, $stock->warehouseBalance(PoultryType::Broiler));
+        $this->assertCount(0, $stock->unsettledTripStock());
+    }
+
+    public function test_the_office_ends_a_trip_and_takes_the_unfinished_work_back(): void
+    {
+        $trip = $this->trip();
+        $order = $this->order();
+        $this->post(route('assignments.give'), ['date' => self::TODAY, 'trip_id' => $trip->id, 'order_ids' => [$order->id]]);
+
+        // An open delivery stops the trip from ending...
+        $this->post(route('assignments.end', $trip));
+        $this->assertNull($trip->fresh()->ended_at);
+
+        // ...unless the office takes it back: it is free to give to another driver.
+        $this->post(route('assignments.end', $trip), ['take_back' => 1])->assertSessionHasNoErrors();
+
+        $this->assertNotNull($trip->fresh()->ended_at);
+        $this->assertNull($order->fresh()->trip_id);
+        $this->assertNull($order->fresh()->sent_at);
+        $this->assertTrue($order->fresh()->status->isOpen());
     }
 
     public function test_orders_and_the_plan_can_be_given_to_a_driver_from_their_own_pages(): void

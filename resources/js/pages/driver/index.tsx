@@ -6,7 +6,6 @@ import {
     RefreshCw,
     Route,
     Truck,
-    Warehouse,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
@@ -210,7 +209,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                     <p className="text-base">
                         {unloading
                             ? t(
-                                  'There is still :stock in the vehicle. Unload it in the warehouse, then end the trip.',
+                                  'There is still :stock in the vehicle. Give it back in the warehouse and end the trip.',
                                   { stock: stockText(left) },
                               )
                             : left.length > 0
@@ -226,14 +225,8 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                         onClick={() => setEnding(true)}
                         className="h-14 w-full rounded-xl text-lg font-bold"
                     >
-                        {unloading ? (
-                            <Warehouse className="size-6" />
-                        ) : (
-                            <Flag className="size-6" />
-                        )}
-                        {unloading
-                            ? t('Unload in the warehouse')
-                            : t('End trip')}
+                        <Flag className="size-6" />
+                        {t('End trip')}
                     </Button>
                 </section>
             )}
@@ -330,7 +323,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                     {!allDone && total > 0 && (
                         <p className="text-center text-base text-muted-foreground">
                             {t(
-                                'When every pickup and delivery is finished, you can unload the vehicle and end the trip here.',
+                                'When every pickup and delivery is finished, you can end the trip here.',
                             )}
                         </p>
                     )}
@@ -350,7 +343,6 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                           }
                         : null
                 }
-                unloadAction={DriverController.unload.form(trip.id)}
                 endAction={DriverController.endTrip.form(trip.id)}
                 onClose={() => setEnding(false)}
             />

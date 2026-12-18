@@ -54,18 +54,13 @@ class EndTripTest extends TestCase
         return Trip::factory()->create(['driver_id' => $this->driver->id, 'trip_date' => $date]);
     }
 
-    private function pickup(Trip $trip, bool $send = true): PurchasePlanItem
+    /** With a rate it is on the driver's phone at once; without one it waits. */
+    private function pickup(Trip $trip, bool $rated = true): PurchasePlanItem
     {
         $plans = app(PurchasePlanService::class);
         $plan = $plans->forDate($trip->trip_date);
-        $item = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, 400, 520, $trip);
-        $plans->confirm($plan);
 
-        if ($send) {
-            $plans->send($plan);
-        }
-
-        return $item->fresh();
+        return $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, 400, $rated ? 520 : null, $trip)->fresh();
     }
 
     private function order(Trip $trip): Order
@@ -73,7 +68,6 @@ class EndTripTest extends TestCase
         $orders = app(OrderService::class);
         $order = $orders->create(Customer::factory()->create(), $trip->trip_date, [['poultry_type' => PoultryType::Broiler, 'quantity' => 200, 'rate' => 560]]);
         $orders->assign([$order], $trip);
-        $orders->send([$order->fresh()]);
 
         return $order->fresh();
     }
@@ -89,12 +83,12 @@ class EndTripTest extends TestCase
     public function test_work_shows_on_the_day_it_was_made_and_on_the_day_it_is_for(): void
     {
         $tomorrow = $this->trip(self::TOMORROW);
-        $item = $this->pickup($tomorrow, send: false);
+        $item = $this->pickup($tomorrow, rated: false);
 
-        // Given to the driver but not sent yet.
+        // Given to the driver, but it has no rate yet: not on the phone.
         $this->assertSame([], $this->onTheApp());
 
-        app(PurchasePlanService::class)->send($item->plan);
+        app(PurchasePlanService::class)->updateItem($item, 400, 520);
 
         // Made this evening for tomorrow: already there.
         $this->assertSame([$tomorrow->id], $this->onTheApp());
@@ -141,12 +135,10 @@ class EndTripTest extends TestCase
         // Everything delivered, but it stays until the driver ends it.
         $this->assertSame([$today->id, $tomorrow->id], $this->onTheApp());
 
-        // 200 kg are still in the vehicle: first the warehouse, then the end.
-        $this->postJson("/api/v1/driver/trips/{$today->id}/end")->assertUnprocessable();
-        $this->assertNull($today->fresh()->ended_at);
-        $this->postJson("/api/v1/driver/trips/{$today->id}/unload", ['items' => [['poultry_type' => 'broiler', 'quantity' => 200]]])->assertOk();
-
-        $this->postJson("/api/v1/driver/trips/{$today->id}/end")->assertOk()->assertJsonPath('data.status', 'completed');
+        // 200 kg are still in the vehicle: they go back to the warehouse in the same step.
+        $this->postJson("/api/v1/driver/trips/{$today->id}/end", ['items' => [['poultry_type' => 'broiler', 'quantity' => 200]]])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'completed');
 
         $this->assertSame([$tomorrow->id], $this->onTheApp());
         $this->getJson('/api/v1/driver/tasks')->assertJsonPath('data.trip.id', $tomorrow->id)->assertJsonPath('data.trip_ended', false);

@@ -79,12 +79,17 @@ class VehicleStockService
             'unit' => $type->baseUnit()->value,
             // Came onto the vehicle.
             'collected' => $sum('collected'),
+            // The kg that what was collected or loaded loses on the way by the standard (broiler:
+            // 2 kg a maund). It is not stock: the maund count stays. Shown so the kg add up.
+            'standard_loss' => $type->standardLoss($sum('collected') + $sum('loaded')),
             'loaded' => $sum('loaded'),
             'taken_over' => round($sum('taken_over') + $fromLastDriver, 2),
             // Went off the vehicle.
             'delivered' => $sum('delivered'),
             'returned' => $sum('returned'),
             'lost' => $sum('loss'),
+            // "lost" on the customer's scale: 0.211 maund of broiler that was not there is 8 kg.
+            'lost_weight' => (float) $type->deliveryWeight($sum('loss')),
             'handed_over' => $sum('handed_over'),
             'on_vehicle' => round((float) $mine->sum(fn (StockMovement $m) => (float) $m->vehicle_change) + $fromLastDriver, 2),
             // Still ahead of the driver.
@@ -119,7 +124,10 @@ class VehicleStockService
 
         $steps = [];
 
-        $groups = $movements->groupBy(fn (StockMovement $m) => $m->orderItem !== null ? "order-{$m->orderItem->order_id}" : "movement-{$m->id}");
+        // A weight loss found at a delivery is its own step, after that delivery.
+        $groups = $movements->groupBy(fn (StockMovement $m) => $m->orderItem !== null && $m->type === StockMovementType::Delivered
+            ? "order-{$m->orderItem->order_id}"
+            : "movement-{$m->id}");
 
         foreach ($groups as $key => $group) {
             /** @var StockMovement $first */

@@ -13,6 +13,7 @@ import { api } from '../api';
 import {
     dayLabel,
     dayName,
+    deliveryQuantity,
     isFinished,
     pickupPlace,
     quantity,
@@ -20,9 +21,8 @@ import {
 } from '../format';
 import { CollectForm } from '../forms/CollectForm';
 import { DeliverForm } from '../forms/DeliverForm';
-import { EndTripForm } from '../forms/EndTripForm';
+import { EndTripForm, stockLeft } from '../forms/EndTripForm';
 import { FailForm } from '../forms/FailForm';
-import { stockLeft, UnloadForm } from '../forms/UnloadForm';
 import { RouteStrip } from '../RouteStrip';
 import { colors } from '../theme';
 import type { Order, Pickup, Tasks, TripWork } from '../types';
@@ -33,7 +33,6 @@ type OpenForm =
     | { kind: 'collect'; pickup: Pickup }
     | { kind: 'deliver'; order: Order }
     | { kind: 'fail'; order: Order }
-    | { kind: 'unload' }
     | { kind: 'end' }
     | null;
 
@@ -151,7 +150,6 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                         {allDone && (
                             <FinishCard
                                 work={work}
-                                onUnload={() => setForm({ kind: 'unload' })}
                                 onEnd={() => setForm({ kind: 'end' })}
                             />
                         )}
@@ -211,7 +209,7 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                         {!allDone && total > 0 && (
                             <Text style={[styles.muted, styles.center]}>
                                 When every pickup and delivery is finished, you
-                                can unload the vehicle and end the trip here.
+                                can end the trip here.
                             </Text>
                         )}
                     </>
@@ -238,9 +236,6 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
             )}
             {form?.kind === 'fail' && (
                 <FailForm order={form.order} onClose={close} onSaved={saved} />
-            )}
-            {form?.kind === 'unload' && work && (
-                <UnloadForm work={work} onClose={close} onSaved={saved} />
             )}
             {form?.kind === 'end' && work && (
                 <EndTripForm work={work} onClose={close} onSaved={saved} />
@@ -271,14 +266,12 @@ function deliveriesNote({ deliveries_later: later }: TripWork): string {
         : `The orders show here on ${dayLabel(later.date)}.`;
 }
 
-/** All work is done: first empty the vehicle in the warehouse, then end the trip. */
+/** All work is done: end the trip (what is left is given back in the same step). */
 function FinishCard({
     work,
-    onUnload,
     onEnd,
 }: {
     work: TripWork;
-    onUnload: () => void;
     onEnd: () => void;
 }) {
     const left = stockLeft(work);
@@ -297,31 +290,23 @@ function FinishCard({
                 <View key={row.poultry_type} style={styles.between}>
                     <TypeBadge type={row.poultry_type} />
                     <Text style={styles.amount}>
-                        {quantity(row.poultry_type, row.on_vehicle)}
+                        {deliveryQuantity(row.poultry_type, row.on_vehicle)}
                     </Text>
                 </View>
             ))}
             <Text style={styles.muted}>
                 {unloading
-                    ? 'This is still in the vehicle. Unload it in the warehouse, then you can end the trip.'
+                    ? 'This is still in the vehicle. Give it back in the warehouse and end the trip.'
                     : left.length > 0
                       ? `This stays in the vehicle for ${work.next_driver}. End the trip to hand it over.`
                       : 'The vehicle is empty. End the trip to clear it from your screen.'}
             </Text>
-            {unloading ? (
-                <Button
-                    label="Unload in the warehouse"
-                    icon="warehouse"
-                    onPress={onUnload}
-                />
-            ) : (
-                <Button
-                    label="End trip"
-                    icon="flag-checkered"
-                    tone="good"
-                    onPress={onEnd}
-                />
-            )}
+            <Button
+                label="End trip"
+                icon="flag-checkered"
+                tone="good"
+                onPress={onEnd}
+            />
         </View>
     );
 }
@@ -531,7 +516,7 @@ function DeliveryCard({
                     {[
                         customer.area ?? customer.address,
                         ...order.items.map((item) =>
-                            quantity(item.poultry_type, item.quantity),
+                            deliveryQuantity(item.poultry_type, item.quantity),
                         ),
                     ]
                         .filter(Boolean)
@@ -554,7 +539,7 @@ function DeliveryCard({
                 <View key={item.id} style={styles.line}>
                     <TypeBadge type={item.poultry_type} />
                     <Text style={styles.amount}>
-                        {quantity(item.poultry_type, item.quantity)}
+                        {deliveryQuantity(item.poultry_type, item.quantity)}
                     </Text>
                 </View>
             ))}

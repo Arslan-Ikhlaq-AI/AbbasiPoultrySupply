@@ -15,12 +15,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $rate
  * @property string $discount
  * @property string|null $delivered_quantity
+ * @property string $dead_quantity
  * @property string $amount
  */
-#[Fillable(['order_id', 'poultry_type', 'quantity', 'rate', 'discount', 'delivered_quantity', 'amount'])]
+#[Fillable(['order_id', 'poultry_type', 'quantity', 'rate', 'discount', 'delivered_quantity', 'dead_quantity', 'amount'])]
 class OrderItem extends Model
 {
-    protected $attributes = ['amount' => 0, 'discount' => 0];
+    protected $attributes = ['amount' => 0, 'discount' => 0, 'dead_quantity' => 0];
 
     protected function casts(): array
     {
@@ -30,6 +31,7 @@ class OrderItem extends Model
             'rate' => 'decimal:4',
             'discount' => 'decimal:4',
             'delivered_quantity' => 'decimal:2',
+            'dead_quantity' => 'decimal:2',
             'amount' => 'decimal:2',
         ];
     }
@@ -38,6 +40,23 @@ class OrderItem extends Model
     public function netRate(?float $rate = null): float
     {
         return max(0, round(($rate ?? (float) $this->rate) - (float) $this->discount, 4));
+    }
+
+    /**
+     * What the customer pays for: what was handed over, less the birds they
+     * found dead afterwards.
+     */
+    public function billedQuantity(): float
+    {
+        return max(0, round((float) $this->delivered_quantity - (float) $this->dead_quantity, 2));
+    }
+
+    /** Money taken off the bill for the dead birds. */
+    public function deadAmount(): float
+    {
+        $dead = min((float) $this->dead_quantity, (float) $this->delivered_quantity);
+
+        return round(max(0, $dead) * $this->netRate(), 2);
     }
 
     /** @return BelongsTo<Order, $this> */

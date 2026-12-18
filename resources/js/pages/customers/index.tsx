@@ -24,6 +24,7 @@ import {
     Segmented,
 } from '@/components/app';
 import { ContactLinks } from '@/components/customers/contact-links';
+import { customerFormMessage, FormLinkMenuItems } from '@/components/form-link';
 import {
     BalanceLabel,
     SourceMark,
@@ -49,6 +50,7 @@ import { create as orderCreate } from '@/routes/orders';
 import {
     create,
     edit,
+    formLink,
     index as customersIndex,
     show,
 } from '@/routes/customers';
@@ -541,6 +543,22 @@ function CustomerRow({
                                         {t('New order')}
                                     </Link>
                                 </DropdownMenuItem>
+                            )}
+                            {customer.form_url && customer.is_active && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <FormLinkMenuItems
+                                        url={customer.form_url}
+                                        phone={customer.phone}
+                                        message={customerFormMessage(
+                                            customer.form_url,
+                                        )}
+                                        resetUrl={formLink.url(customer.id)}
+                                        sendLabel={t(
+                                            'Send order link on WhatsApp',
+                                        )}
+                                    />
+                                </>
                             )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem

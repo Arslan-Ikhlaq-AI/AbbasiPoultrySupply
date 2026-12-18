@@ -92,6 +92,38 @@ The business deals in broiler by the maund only: show `quantity / 40` maund and 
 Rates may be sent per maund with `rate_unit: "maund"` where noted. A unit that does not fit the type
 (maund for breeder, kg for layer) is a validation error.
 
+### Broiler: 40 kg bought, 38 kg delivered
+
+Broiler loses weight on the way to the customer. The standard is 2 kg per maund: a maund is **bought as 40 kg** and
+**delivered as 38 kg**, and the customer pays for the full maund.
+
+- Every broiler `quantity` in this API counts 40 kg per maund, on orders and deliveries too. An order of 10 maund has
+  `quantity: 400`, a full delivery of it has `delivered_quantity: 400`, and the bill is 400 x `rate`. Stock goes down
+  by the same 400, so nothing is left on the vehicle and no loss has to be recorded.
+- What the customer gets on the scale is in `delivery_weight` and `delivered_weight` of every order item
+  (`quantity * 38 / 40` for broiler, the same number for breeder and layer). Show these as the kg of an order:
+  `10 maund (380 kg)`. A pickup or stock figure stays `10 maund (400 kg)`.
+- On orders and deliveries send `"unit": "maund"`. A broiler quantity sent in kg there is also counted at 40 per
+  maund (send 400 for 10 maund), not as the weight on the customer's scale.
+- A customer who writes kg on WhatsApp means weight in the hand: `ORDER BROILER 190 KG` is 5 maund.
+
+**Delivering by the scale.** In `POST /driver/orders/{id}/deliver` (and `POST /orders/{id}/deliver`) an item may carry
+`delivered_weight` instead of `delivered_quantity`: the kg on the customer's scale. The bill follows what was handed
+over, less or more than the order.
+
+```jsonc
+// The order was 1 maund (38 kg); the vehicle had only 30 kg.
+{ "items": [{ "id": 44, "delivered_weight": 30, "nothing_left": true }] }
+```
+
+`nothing_left: true` says the vehicle had no more of that type. What the trip still shows of it (8 kg here) is saved
+as a loss with a reason that starts with `Weight loss`, at once, and the vehicle is empty. Leave it out when the rest
+is still on the vehicle: that is weighed when the trip ends. In `POST /driver/trips/{id}/end` an item may carry
+`weight` (kg on the scale as it came off) instead of `quantity`; what is missing is saved as weight loss as well.
+
+In `vehicle_stock.types[]`, `standard_loss` is the kg that what was collected or loaded loses by the standard
+(2 kg a maund of broiler) and `lost_weight` is `lost` as kg on the scale. Their sum is the weight loss of the trip.
+
 ## 3. Errors
 
 | Status | Meaning                                             | Body                                                                            |
@@ -109,8 +141,14 @@ Business-rule messages are written for the end user and can be shown as they are
 
 ## 4. Driver app
 
-A driver sees a pickup only after the office has **sent the purchase plan**, and an order only after the
-office has **sent the order**. Everything is limited to the driver's own vehicle for the day.
+**Giving is sending.** There is no separate "send" step: work is in the driver's app as soon as it is given
+to the driver and is ready.
+
+- A **pickup** is ready when it has a driver (trip) and a rate.
+- An **order** is ready when it has a driver (trip) and is not waiting for a check (`needs_confirmation`).
+
+`sent_at` on a pickup or an order is the time it reached the driver's app; `null` means the driver does not
+see it yet. Everything is limited to the driver's own vehicle for the day.
 
 `deliveries` come in route order, numbered by `stop_number` (1, 2, 3...). The driver works on one stop at a
 time: the others have `locked: true`, and starting, delivering or failing a locked order answers `422` with a
@@ -204,8 +242,10 @@ the office can change the order (`PUT /trips/{id}/route`).
                         "poultry_type": "broiler",
                         "unit": "kg",
                         "quantity": 120,
+                        "delivery_weight": 114,
                         "rate": 560,
                         "delivered_quantity": null,
+                        "delivered_weight": null,
                         "amount": 0
                     },
                     {
@@ -213,8 +253,10 @@ the office can change the order (`PUT /trips/{id}/route`).
                         "poultry_type": "layer",
                         "unit": "piece",
                         "quantity": 40,
+                        "delivery_weight": 40,
                         "rate": 400,
                         "delivered_quantity": null,
+                        "delivered_weight": null,
                         "amount": 0
                     }
                 ]
@@ -263,7 +305,7 @@ the office can change the order (`PUT /trips/{id}/route`).
 `trips` (left out above) has every trip that is open for the driver, the earliest first; each has its own `trip`, `pickups`,
 `deliveries`, `vehicle_stock` and `summary`. The first one is repeated at the top level for older versions of the app.
 
-What a trip shows depends on its two dates (and only what the office has **sent** shows at all):
+What a trip shows depends on its two dates (and only work that is ready, with `sent_at` set, shows at all):
 
 - **Pickups** show on the trip's `created_date` and on its `delivery_date`. On a day in between, only the pickups planned
   for that very day show.
@@ -304,12 +346,22 @@ Order `status` values: `needs_confirmation`, `pending`, `collected` (collected f
 | `POST /driver/orders/{id}/deliver`  | see below                                                                     | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
 | `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                               | Order becomes `failed`                                                                                                                                                   |
 | `POST /driver/returns`              | `{"trip_id": 7, "poultry_type": "breeder", "quantity": 35, "note": "Unsold"}` | Unsold stock moves from the vehicle to the warehouse                                                                                                                     |
-| `POST /driver/trips/{id}/unload`    | `{"items": [{"poultry_type": "broiler", "quantity": 2, "unit": "maund"}]}`    | Everything is done: the vehicle is emptied in the warehouse. Give every type still on it (0 is allowed); what is missing is saved as a loss. Refused while work is open. |
-| `POST /driver/trips/{id}/end`       | none                                                                          | The trip leaves the app. Refused while a pickup or delivery is not finished, or while there is still stock in the vehicle: unload first.                                 |
+| `POST /driver/trips/{id}/end`       | none, or `{"items": [{"poultry_type": "broiler", "quantity": 2, "unit": "maund"}]}` | The trip ends in one step and leaves the app. Refused while a pickup or delivery is not finished. See "Ending a trip" below.                                             |
+| `POST /driver/trips/{id}/unload`    | `{"items": [{"poultry_type": "broiler", "quantity": 2, "unit": "maund"}]}`    | Not needed any more: ending the trip empties the vehicle. Kept for older versions of the app.                                                                            |
 
 `trip_id` on a return may be left out: it is then the driver's first open trip. A return cannot be more than is on the vehicle.
 
 Delivering, unloading and ending are refused (`422`) before the trip's delivery date.
+
+**Ending a trip**
+
+One call ends the trip, and an ended trip never has stock on it:
+
+- What is still on the vehicle goes back to the warehouse. `items` says how much of each type really came off; what is
+  missing is saved as a loss. Without `items` everything that should be on the vehicle came back.
+- What was delivered beyond what was on the vehicle (birds taken from the warehouse without a load being typed) is
+  taken from the warehouse stock.
+- When another driver has the vehicle next that day (`next_driver`), what is left stays on it for them instead.
 
 **Deliver**
 
@@ -393,20 +445,24 @@ A plan is addressed by its date. It is created the first time you touch it.
 | `PUT /purchase-plan-items/{id}`          | `poultry_type`, `quantity`, `unit`, `rate`, `note`, `trip_id`                                                      |
 | `DELETE /purchase-plan-items/{id}`       | Only while it is still pending                                                                                     |
 | `POST /purchase-plan-items/{id}/assign`  | `{"trip_id": 7}`, `{"driver_id": 3}` (see [Giving work](#giving-work)) or `{"trip_id": null}` to take it back      |
-| `POST /purchase-plans/{date}/confirm`    | Needs at least one pickup, each with a rate                                                                        |
-| `POST /purchase-plans/{date}/send`       | Pushes the pickups to the drivers. Needs a confirmed plan and a driver on every pickup.                            |
-| `POST /purchase-plans/{date}/reopen`     | Back to draft                                                                                                      |
+| `POST /purchase-plans/{date}/confirm`    | Not needed any more (see below). Still answers: needs at least one pickup, each with a rate                        |
+| `POST /purchase-plans/{date}/send`       | Not needed any more (see below). Still answers: sends what is ready, and refuses if a pickup has no driver or rate |
+| `POST /purchase-plans/{date}/reopen`     | Back to draft. Pickups already with the drivers stay with them                                                     |
 | `POST /purchase-plan-items/{id}/collect` | `poultry_type`, `quantity`, `unit`: same as the driver's "collect", for the office                                 |
 | `POST /purchase-plan-items/{id}/undo`    | Undo a collection entered by mistake                                                                               |
 
 Splitting a purchase is just several items of the same type: 300 kg from one vendor and 200 kg from another.
+
+**Giving is sending.** A pickup goes to the driver's app by itself as soon as it has a driver (`trip_id` or
+`driver_id`) and a `rate`; its `sent_at` is then set. The first pickup that goes out also marks the plan
+`confirmed`. So `confirm` and `send` are no longer needed. They are kept so older clients keep working.
 
 ## 7. Customers
 
 | Endpoint                                                                 | Notes                                                                                                                    |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `GET /customers?search=&owing=1`                                         | `balance` is what the customer owes (negative = paid in advance)                                                         |
-| `POST /customers`                                                        | `name`, `phone` (required), `contact_person`, `address`, `area`, `notes`, `opening_balance`, `credit_limit`, `is_active` |
+| `POST /customers`                                                        | `name`, `phone` (required), `contact_person`, `address`, `area`, `notes`, `opening_balance`, `credit_limit`, `is_active`, `usual_driver_id` (a new order goes to that driver's trip of the day by itself) |
 | `GET /customers/{id}` · `PUT /customers/{id}` · `DELETE /customers/{id}` | A customer with orders or payments cannot be deleted                                                                     |
 | `GET /customers/{id}/orders`                                             | Order history (paginated)                                                                                                |
 | `GET /customers/{id}/payments`                                           | Payment history (paginated)                                                                                              |
@@ -431,8 +487,9 @@ off the route, and leaving it out keeps the place.
 | `GET /orders/{id}` · `PUT /orders/{id}`                                          | Only orders not yet delivered can be changed                                                                                         |
 | `POST /orders/{id}/confirm`                                                      | A WhatsApp or website order needing a check becomes `pending`                                                                        |
 | `POST /orders/{id}/cancel` · `/start` · `/deliver` · `/fail` · `/reopen`         | Same bodies as the driver endpoints. `reopen` puts a finished order back to `pending` (not allowed once money was collected for it). |
+| `POST /orders/{id}/dead`                                                         | Birds the customer found dead after the delivery come off the bill. See "Dead birds" below.                                          |
 | `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` or `driver_id` (see [Giving work](#giving-work)); neither takes them back                    |
-| `POST /orders/send`                                                              | `{"order_ids": [31, 32]}`: push to the drivers' app. Each order needs a driver first.                                                |
+| `POST /orders/send`                                                              | Not needed any more: `assign` already puts the orders in the driver's app. Still answers, for older clients.                        |
 | `GET /selling-rates?date=` · `POST /selling-rates`                               | The rate we sell at: `rate_date`, `poultry_type`, `rate`. New orders without a rate use it.                                          |
 
 ```json
@@ -449,6 +506,26 @@ off the route, and leaving it out keeps the place.
 ```
 
 `estimated_amount` is ordered quantity x rate. `total_amount` is what was actually delivered x rate, and is 0 until delivery.
+
+**Dead birds.** After a delivery the customer may call: some birds were dead. They do not pay for those.
+
+```
+POST /orders/{id}/dead
+{
+    "items": [{ "id": 44, "dead_quantity": 9.5 }],
+    "note": "Called at 4 pm"
+}
+```
+
+- `dead_quantity` is what the customer says: kg on their scale (broiler and breeder), pieces for layer. It cannot be more
+  than was delivered. Sending it again replaces the earlier number; `0` puts the bill back.
+- The bill (`total_amount`) comes down by the dead quantity at the rate the customer pays. The order shows it as
+  `dead_amount`, with `dead_note` and `dead_reported_at`; each item has `dead_quantity` (as stored) and `dead_weight`
+  (as the customer weighed it). Stock does not move.
+- Not paid yet: the customer simply owes less. Already paid: the money above the new bill becomes the customer's
+  credit. It pays their old balance and older unpaid deliveries first, and the rest comes off their next delivery by
+  itself. What the driver took at the door does not change.
+- Only for a `delivered` or `partially_delivered` order. Owner, manager and accountant may do it.
 
 ### Orders from the website
 
@@ -510,9 +587,9 @@ new and answers `200`.
 | `PUT /trips/{id}` · `DELETE /trips/{id}`              | Both dates are shared by all drivers of the trip; the delivery date can change only while it has no work or stock. Deleting hands its tasks back; not allowed once something was collected or delivered |
 | `POST /trips/{id}/assign`                             | `{"order_ids": [...], "pickup_ids": [...]}`                                                                                                                                                             |
 | `PUT /trips/{id}/route`                               | `{"order_ids": [...]}`: every order still to deliver, first stop first. For this trip only. New orders start in the usual route's order                                                                 |
-| `POST /trips/{id}/unload`                             | `{"items": [{"poultry_type", "quantity", "unit"}]}`: empty the vehicle in the warehouse, as the driver does                                                                                             |
-| `POST /trips/{id}/end` · `POST /trips/{id}/reopen`    | End a finished trip: it leaves the driver's app. Refused while a pickup or delivery is open or the vehicle is not empty. Reopen puts it back                                                            |
-| `POST /trips/{id}/send`                               | Push this trip's pickups and orders to the driver's app. `waiting_pickups` = not sent: their plan is not confirmed or they have no rate                                                                 |
+| `POST /trips/{id}/end` · `POST /trips/{id}/reopen`    | End a trip in one step, as the driver does (optional `items`). Refused while a pickup or delivery is open, unless `"take_back": true`: the open work then leaves the trip and can be given again. Reopen puts the trip back |
+| `POST /trips/{id}/unload`                             | Not needed any more: ending the trip empties the vehicle. Kept for older clients                                                                                                                        |
+| `POST /trips/{id}/send`                               | Not needed any more: work given to a trip is in the driver's app at once. Still answers, for older clients. `waiting_pickups` = pickups still without a rate                                            |
 
 ### Giving work
 
@@ -673,10 +750,10 @@ const expected =
 | ------------------------- | -------------------------------------------------- | ------------------------------------------- |
 | `rate.received`           | A vendor rate was saved (WhatsApp or by hand)      | `rate`                                      |
 | `order.created`           | A customer order was created (WhatsApp or by hand) | `order`                                     |
-| `purchase_plan.confirmed` | The day's purchase plan was confirmed              | `plan`                                      |
-| `purchase_plan.sent`      | The plan was pushed to the drivers                 | `plan`                                      |
+| `purchase_plan.confirmed` | The day's first pickup went to a driver            | `plan`                                      |
+| `purchase_plan.sent`      | Pickups reached a driver's app (each time)         | `plan`                                      |
 | `orders.assigned`         | Orders were given to a driver                      | `trip`, `order_ids`                         |
-| `orders.sent`             | Orders were pushed to the drivers                  | `orders`                                    |
+| `orders.sent`             | Orders reached a driver's app (each time)          | `orders`                                    |
 | `vehicle.assigned`        | A vehicle was given to a driver for a day          | `trip`                                      |
 | `pickup.collected`        | Poultry was collected from a vendor                | `pickup`, `plan_date`, `amount`             |
 | `delivery.started`        | The driver is on the way                           | `order`                                     |
@@ -730,9 +807,9 @@ A message without farm lines keeps the farm already saved for that rate. The dri
 **Customer order templates**
 
 ```
-ORDER BROILER 5 MAUND    saved as 200 kg
+ORDER BROILER 5 MAUND    saved as 200 (40 per maund); the customer gets 190 kg
 ORDER BROILER 5          the same: broiler without a unit is maund
-ORDER BROILER 200 KG     still understood
+ORDER BROILER 190 KG     still understood: kg is what the customer gets, so 5 maund
 ORDER BREEDER 50 KG
 ORDER LAYER 30           pieces
 ```

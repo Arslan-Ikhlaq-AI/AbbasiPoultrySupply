@@ -26,6 +26,7 @@ class CustomerResource extends JsonResource
             'contact_person' => $this->contact_person,
             'address' => $this->address,
             'area' => $this->area,
+            'usual_driver_id' => $this->usual_driver_id,
             // Place on the usual delivery route (1 = visited first); null = not on it yet.
             'route_position' => $this->route_position,
             'notes' => $this->notes,

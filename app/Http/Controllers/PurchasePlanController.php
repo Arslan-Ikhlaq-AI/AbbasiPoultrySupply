@@ -30,7 +30,8 @@ use Inertia\Response;
 
 /**
  * Purchase planning: choose today's vendors, split the quantity between them,
- * confirm, and send the pickups to the drivers.
+ * and give each pickup to a driver. A pickup with a driver and a rate is on the
+ * driver's phone at once: there is no separate confirm or send step.
  */
 class PurchasePlanController extends Controller
 {
@@ -83,6 +84,26 @@ class PurchasePlanController extends Controller
             })->values(),
             'estimatedCost' => round($active->sum(fn (PurchasePlanItem $i) => $i->estimatedAmount()), 2),
         ]);
+    }
+
+    /** "Fill the plan for me": what is still needed, from the cheapest vendors of the day. */
+    public function fill(PurchasePlan $plan, PurchasePlanService $plans, OrderService $orders, StockService $stock): RedirectResponse
+    {
+        $result = $plans->fill($plan, $orders->demand($plan->plan_date)->map(fn ($total) => (float) $total)->all(), $stock->balances());
+        $added = count($result['added']);
+        $noRate = collect($result['no_rate'])->map(fn (PoultryType $type) => __($type->label()))->implode(', ');
+
+        if ($added > 0) {
+            $this->toast($added === 1
+                ? __('1 pickup added from the cheapest vendor. Check the numbers, then give it to a driver.')
+                : __(':count pickups added from the cheapest vendors. Check the numbers, then give them to a driver.', ['count' => $added]));
+        } elseif ($noRate !== '') {
+            $this->toast(__('No vendor rate for :types yet. Enter a rate first.', ['types' => $noRate]), 'warning');
+        } else {
+            $this->toast(__('The plan already covers the orders. Nothing to add.'), 'info');
+        }
+
+        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
     }
 
     public function storeItem(PlanItemRequest $request, PurchasePlanService $plans): RedirectResponse
@@ -212,34 +233,6 @@ class PurchasePlanController extends Controller
         $plans->setStockOption($plan, $type, $data['mode'], $inBase('use'), $inBase('extra') ?? 0, $request->user());
 
         $this->toast(__(':type stock plan saved.', ['type' => __($type->label())]));
-
-        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
-    }
-
-    public function confirm(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
-    {
-        $plans->confirm($plan, $request->user());
-
-        $this->toast(__('Purchase plan confirmed.'));
-
-        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
-    }
-
-    public function reopen(PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
-    {
-        $plans->reopen($plan);
-
-        $this->toast(__('The plan can be changed again.'));
-
-        return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
-    }
-
-    public function send(Request $request, PurchasePlan $plan, PurchasePlanService $plans): RedirectResponse
-    {
-        $again = $plan->sent_at !== null;
-        $plans->send($plan, $request->user());
-
-        $this->toast($again ? __('The new pickups were sent to the drivers.') : __('Purchase plan sent to the drivers.'));
 
         return to_route('purchase-plan.index', ['date' => $plan->plan_date]);
     }

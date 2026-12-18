@@ -6,6 +6,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
 use App\Enums\PlanStatus;
 use App\Enums\PoultryType;
+use App\Enums\TripStatus;
 use App\Enums\UserRole;
 use App\Models\ActivityLog;
 use App\Models\Customer;
@@ -25,6 +26,7 @@ use App\Models\VendorPayment;
 use App\Services\OrderService;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 /**
@@ -67,7 +69,7 @@ class WebActionsTest extends TestCase
             ->assertInertia(fn ($page) => $page->where('type', 'breeder')->has('rates', 1)->where('typeCounts.broiler', 1));
     }
 
-    public function test_the_purchase_plan_is_built_confirmed_sent_and_collected(): void
+    public function test_the_purchase_plan_is_built_given_to_a_driver_and_collected(): void
     {
         $today = today()->toDateString();
         $vendor = Vendor::factory()->create();
@@ -85,17 +87,18 @@ class WebActionsTest extends TestCase
         $this->put(route('purchase-plan.items.update', $item), ['poultry_type' => 'broiler', 'quantity' => 450, 'rate' => 518])->assertRedirect();
         $this->assertSame('450.00', $item->fresh()->quantity);
 
+        // No driver yet: nothing is on a phone.
         $plan = PurchasePlan::sole();
-        $this->post(route('purchase-plan.confirm', $plan))->assertRedirect();
-        $this->assertSame(PlanStatus::Confirmed, $plan->fresh()->status);
+        $this->assertNull($item->fresh()->sent_at);
+        $this->assertNull($plan->sent_at);
+        $this->assertSame(PlanStatus::Draft, $plan->status);
 
-        // Cannot be sent while a pickup has no driver: the page comes back with an error toast.
-        $this->from(route('purchase-plan.index'))->post(route('purchase-plan.send', $plan))->assertRedirect(route('purchase-plan.index'));
-        $this->assertNull($plan->fresh()->sent_at);
-
+        // Giving it to a driver sends it: no confirm, no send button.
         $this->post(route('purchase-plan.items.assign', $item), ['trip_id' => $trip->id])->assertRedirect();
-        $this->post(route('purchase-plan.send', $plan))->assertRedirect();
+        $this->assertNotNull($item->fresh()->sent_at);
         $this->assertNotNull($plan->fresh()->sent_at);
+        $this->assertSame(PlanStatus::Confirmed, $plan->fresh()->status);
+        $this->assertSame(TripStatus::Dispatched, $trip->fresh()->status);
 
         $this->post(route('purchase-plan.items.collect', $item), ['poultry_type' => 'broiler', 'quantity' => 445])->assertRedirect();
         $this->assertSame(PickupStatus::Collected, $item->fresh()->status);
@@ -104,50 +107,50 @@ class WebActionsTest extends TestCase
         $this->post(route('purchase-plan.items.undo', $item))->assertRedirect();
         $this->assertSame(0, Purchase::count());
 
-        $this->post(route('purchase-plan.reopen', $plan));
         $this->delete(route('purchase-plan.items.destroy', $item))->assertRedirect();
         $this->assertSame(0, PurchasePlanItem::count());
     }
 
-    public function test_pickups_are_sent_in_rounds_and_never_taken_back_by_reopening(): void
+    public function test_a_pickup_goes_to_the_driver_as_soon_as_it_has_a_driver_and_a_rate(): void
     {
-        $today = today()->toDateString();
         $trip = Trip::factory()->create();
         $other = Trip::factory()->create();
-        $first = PurchasePlanItem::factory()->create(['trip_id' => $trip->id]);
-        $plan = PurchasePlan::sole();
+        $first = PurchasePlanItem::factory()->create();
 
-        $this->post(route('purchase-plan.confirm', $plan));
-        $this->post(route('purchase-plan.send', $plan))->assertRedirect(route('purchase-plan.index', ['date' => $today]));
+        $this->post(route('purchase-plan.items.assign', $first), ['trip_id' => $trip->id]);
         $sentAt = $first->fresh()->sent_at;
         $this->assertNotNull($sentAt);
 
-        // Nothing new: refused, nothing changes.
-        $this->from(route('purchase-plan.index'))->post(route('purchase-plan.send', $plan))->assertRedirect(route('purchase-plan.index'));
-        $this->assertEquals($sentAt, $first->fresh()->sent_at);
-
-        // A vendor added after sending waits, needs a driver and a rate, then goes on its own.
+        // A vendor without a rate waits, even with a driver.
+        $this->travel(5)->minutes();
         $late = PurchasePlanItem::factory()->create(['rate' => null]);
-        $this->post(route('purchase-plan.send', $plan));
-        $this->assertNull($late->fresh()->sent_at);
-
         $this->post(route('purchase-plan.items.assign', $late), ['trip_id' => $trip->id]);
-        $this->post(route('purchase-plan.send', $plan));
         $this->assertNull($late->fresh()->sent_at, 'Not sent without a rate');
 
+        // The rate is typed in: it goes out by itself.
         $this->put(route('purchase-plan.items.update', $late), ['poultry_type' => 'broiler', 'quantity' => 100, 'rate' => 500]);
-        $this->post(route('purchase-plan.send', $plan));
         $this->assertNotNull($late->fresh()->sent_at);
         $this->assertEquals($sentAt, $first->fresh()->sent_at, 'Already sent pickups keep their time');
 
-        // Moving a pickup to another driver means it must be sent to them.
+        // Moved to another driver: on that driver's phone from now.
+        $before = $late->fresh()->sent_at;
+        $this->travel(5)->minutes();
         $this->post(route('purchase-plan.items.assign', $late), ['trip_id' => $other->id]);
-        $this->assertNull($late->fresh()->sent_at);
+        $this->assertSame($other->id, $late->fresh()->trip_id);
+        $this->assertTrue($late->fresh()->sent_at->greaterThan($before));
 
-        // Reopening the plan keeps what the drivers already have.
-        $this->post(route('purchase-plan.reopen', $plan));
+        // Taken back from the driver: off the phone.
+        $this->post(route('purchase-plan.items.assign', $late), ['trip_id' => null]);
+        $this->assertNull($late->fresh()->trip_id);
+        $this->assertNull($late->fresh()->sent_at);
         $this->assertNotNull($first->fresh()->sent_at);
-        $this->assertNotNull($plan->fresh()->sent_at);
+    }
+
+    public function test_the_confirm_and_send_buttons_are_gone(): void
+    {
+        foreach (['purchase-plan.confirm', 'purchase-plan.reopen', 'purchase-plan.send', 'orders.send', 'assignments.send'] as $name) {
+            $this->assertFalse(Route::has($name), "{$name} should not exist any more");
+        }
     }
 
     public function test_a_collected_amount_can_be_corrected_and_shows_who_entered_it(): void
@@ -197,7 +200,7 @@ class WebActionsTest extends TestCase
         $this->assertNotSame($otherDay->id, $c->fresh()->trip_id);
     }
 
-    public function test_an_order_is_created_assigned_sent_delivered_and_corrected(): void
+    public function test_an_order_is_created_given_to_a_driver_delivered_and_corrected(): void
     {
         $today = today()->toDateString();
         $customer = Customer::factory()->create();
@@ -222,9 +225,11 @@ class WebActionsTest extends TestCase
         $this->assertSame(['200.00', '40.00'], $order->items->pluck('quantity')->all());
         $this->assertSame(['560.0000', '450.0000'], $order->items->pluck('rate')->all());
 
+        // Giving it to a driver puts it on their phone.
+        $this->assertNull($order->sent_at);
         $this->post(route('orders.assign'), ['order_ids' => [$order->id], 'trip_id' => $trip->id])->assertRedirect();
-        $this->post(route('orders.send'), ['order_ids' => [$order->id]])->assertRedirect();
         $this->assertNotNull($order->fresh()->sent_at);
+        $this->assertSame(TripStatus::Dispatched, $trip->fresh()->status);
 
         $this->post(route('orders.start', $order))->assertRedirect();
         $this->assertSame(OrderStatus::InTransit, $order->fresh()->status);
@@ -267,10 +272,18 @@ class WebActionsTest extends TestCase
 
     public function test_orders_can_be_confirmed_failed_and_cancelled(): void
     {
+        $this->setSellingRates();
+        $trip = Trip::factory()->create();
         $order = Order::factory()->withItem()->create(['status' => OrderStatus::NeedsConfirmation]);
+
+        // It can have a driver already, but it is not on the phone until someone has checked it.
+        $this->post(route('orders.assign'), ['order_ids' => [$order->id], 'trip_id' => $trip->id]);
+        $this->assertSame($trip->id, $order->fresh()->trip_id);
+        $this->assertNull($order->fresh()->sent_at);
 
         $this->post(route('orders.confirm', $order));
         $this->assertSame(OrderStatus::Pending, $order->fresh()->status);
+        $this->assertNotNull($order->fresh()->sent_at);
 
         $this->post(route('orders.fail', $order), [])->assertSessionHasErrors('reason');
         $this->post(route('orders.fail', $order), ['reason' => 'Customer closed']);
@@ -336,8 +349,9 @@ class WebActionsTest extends TestCase
         $this->assertSame($trip->id, $order->fresh()->trip_id);
         $this->assertSame($trip->id, $pickup->fresh()->trip_id);
 
-        $this->post(route('assignments.send', $trip))->assertRedirect();
+        // Both are on the driver's phone at once.
         $this->assertNotNull($order->fresh()->sent_at);
+        $this->assertNotNull($pickup->fresh()->sent_at);
 
         // Removing the assignment hands everything back.
         $this->delete(route('assignments.destroy', $trip))->assertRedirect();
@@ -522,7 +536,6 @@ class WebActionsTest extends TestCase
         $this->setSellingRates();
         $order = Order::factory()->withItem(PoultryType::Layer, 20, 400)->create();
         $orders->assign([$order], $trip);
-        $orders->send([$order->fresh()]);
         $other = Order::factory()->withItem()->create();
 
         $this->actingAs($driverUser);

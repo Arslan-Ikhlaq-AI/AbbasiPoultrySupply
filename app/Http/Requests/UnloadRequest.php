@@ -28,7 +28,9 @@ class UnloadRequest extends FormRequest
             'items' => ['required', 'array', 'min:1', 'max:'.count(PoultryType::cases())],
             ...$this->quantityRules('items.*.'),
             'items.*.poultry_type' => ['required', 'distinct', 'in:'.implode(',', PoultryType::values())],
-            'items.*.quantity' => ['required', 'numeric', 'min:0', 'max:1000000'],
+            'items.*.quantity' => ['required_without:items.*.weight', 'nullable', 'numeric', 'min:0', 'max:1000000'],
+            // Instead of quantity: the kg on the scale when it came off (38 kg is a maund of broiler).
+            'items.*.weight' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
         ];
     }
 
@@ -40,7 +42,9 @@ class UnloadRequest extends FormRequest
         $quantities = [];
 
         foreach ($this->validated('items') as $row) {
-            $quantities[(string) $row['poultry_type']] = $this->baseQuantity($row);
+            $quantities[(string) $row['poultry_type']] = ($row['weight'] ?? null) !== null && $row['weight'] !== ''
+                ? PoultryType::from((string) $row['poultry_type'])->fromDeliveryWeight((float) $row['weight'])
+                : $this->baseQuantity($row);
         }
 
         return $quantities;
@@ -51,6 +55,6 @@ class UnloadRequest extends FormRequest
      */
     public function attributes(): array
     {
-        return ['items.*.quantity' => __('quantity'), 'items.*.poultry_type' => __('type')];
+        return ['items.*.quantity' => __('quantity'), 'items.*.weight' => __('quantity'), 'items.*.poultry_type' => __('type')];
     }
 }

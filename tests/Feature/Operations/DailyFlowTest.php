@@ -53,14 +53,16 @@ class DailyFlowTest extends TestCase
         $trip = Trip::factory()->create();
         $this->setSellingRates($today);
 
-        // Plan: 500 kg of broiler split between two vendors.
+        // Plan: 500 kg of broiler split between two vendors. Each has a driver and a
+        // rate, so both are on the driver's phone at once: nothing to confirm or send.
         $plan = $plans->forDate($today);
         $first = $plans->addItem($plan, $vendorA, PoultryType::Broiler, 300, 520, $trip);
         $second = $plans->addItem($plan, $vendorB, PoultryType::Broiler, 200, 525, $trip);
-        $plans->confirm($plan, $user);
-        $plans->send($plan, $user);
 
+        $this->assertNotNull($first->sent_at);
+        $this->assertNotNull($second->sent_at);
         $this->assertNotNull($plan->fresh()->sent_at);
+        $this->assertTrue($plan->fresh()->isConfirmed());
         $this->assertSame(TripStatus::Dispatched, $trip->fresh()->status);
 
         // Two customers order; both go on the same driver.
@@ -69,7 +71,8 @@ class DailyFlowTest extends TestCase
         $a = $this->order($shop, PoultryType::Broiler, 280, 560);
         $b = $this->order($hotel, PoultryType::Broiler, 200, 560);
         $orders->assign([$a, $b], $trip, $user);
-        $this->assertSame(2, $orders->send([$a->fresh(), $b->fresh()], $user));
+        $this->assertNotNull($a->fresh()->sent_at);
+        $this->assertNotNull($b->fresh()->sent_at);
 
         // Driver collects from both vendors.
         $plans->collect($first, 300, $user);
@@ -190,9 +193,11 @@ class DailyFlowTest extends TestCase
 
         $this->assertThrows(fn () => $plans->confirm($plan), BusinessRuleException::class);
 
+        // No driver yet: it stays off the phones, and the old API "send" says why.
         $item = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Breeder, 100, 400);
+        $this->assertNull($item->sent_at);
         $plans->confirm($plan);
-        $this->assertThrows(fn () => $plans->send($plan), BusinessRuleException::class); // no driver yet
+        $this->assertThrows(fn () => $plans->send($plan), BusinessRuleException::class);
 
         $plans->collect($item, 100);
         $this->assertSame(PickupStatus::Collected, $item->fresh()->status);

@@ -1,6 +1,8 @@
 import { Link } from '@inertiajs/react';
 import {
+    CheckCheck,
     AlertTriangle,
+    Bird,
     CheckCircle2,
     CircleDashed,
     HandCoins,
@@ -13,11 +15,22 @@ import {
     XCircle,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
-import { DateNav, EmptyState, Page, Pill, TypeBadge } from '@/components/app';
+import { useEffect, useMemo, useState } from 'react';
+import OrderController from '@/actions/App/Http/Controllers/OrderController';
+import PaymentController from '@/actions/App/Http/Controllers/PaymentController';
+import {
+    DateNav,
+    EmptyState,
+    Page,
+    Pill,
+    PostButton,
+    TypeBadge,
+} from '@/components/app';
 import { ContactLinks } from '@/components/customers/contact-links';
 import { BalanceLabel } from '@/components/customers/customer-marks';
 import { Panel } from '@/components/dashboard/panel';
+import { DeadBirdsDialog } from '@/components/orders/dead-birds-dialog';
+import type { DeadBirdsTarget } from '@/components/orders/dead-birds-dialog';
 import { daysAgoLabel, formatDate } from '@/components/payments/format';
 import { PaymentDialog } from '@/components/payments/payment-dialog';
 import type { PaymentTarget } from '@/components/payments/payment-dialog';
@@ -31,7 +44,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDayLong, formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatTradeRate } from '@/lib/poultry';
+import { formatBaseQty, formatQty, formatTradeRate } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { index as collectionsIndex } from '@/routes/collections';
@@ -54,6 +67,12 @@ type OrderLine = {
     paid_driver: number;
     /** Collected later by the office. */
     paid_office: number;
+    /** Money the customer already had with us before this delivery (advance, credit for dead birds). */
+    paid_credit: number;
+    /** Taken off the bill for birds found dead after the delivery ("total" is after it). */
+    deducted: number;
+    /** What the customer said about the dead birds. */
+    dead_note: string | null;
     /** Cheques / transfers counted as paid but not in the account yet. */
     waiting: number;
     outstanding: number;
@@ -61,9 +80,13 @@ type OrderLine = {
     /** Only on the day's own deliveries. */
     status?: OrderStatus;
     driver?: string | null;
-    items?: {
+    items: {
+        id: number;
         poultry_type: PoultryType;
         quantity: number;
+        /** Found dead by the customer: as stored, and as they weighed it. */
+        dead_quantity: number;
+        dead_weight: number;
         rate: number | null;
         amount: number;
     }[];
@@ -95,6 +118,8 @@ type DeliveredCustomer = CustomerBlock & {
         total: number;
         paid_driver: number;
         paid_office: number;
+        paid_credit: number;
+        deducted: number;
         outstanding: number;
         status: DayStatus;
     };
@@ -123,6 +148,9 @@ type Props = DateNavProps & {
         sales: number;
         paid_driver: number;
         paid_office: number;
+        paid_credit: number;
+        /** Taken off the day's bills for dead birds. */
+        deducted: number;
         day_outstanding: number;
         customers_closed: number;
         earlier_outstanding: number;
@@ -151,6 +179,8 @@ export default function Collections({
     ...nav
 }: Props) {
     const [paying, setPaying] = useState<PaymentTarget | null>(null);
+    // The customer says some birds of a delivery were dead.
+    const [deadBirds, setDeadBirds] = useState<DeadBirdsTarget | null>(null);
     const [query, setQuery] = useState('');
 
     const match = useMemo(() => {
@@ -188,6 +218,22 @@ export default function Collections({
                       outstanding: order.outstanding,
                   }
                 : null,
+        });
+
+    const reportDead = (block: CustomerBlock, order: OrderLine) =>
+        setDeadBirds({
+            id: order.id,
+            number: order.number,
+            customer: block.customer.name,
+            paid: order.paid,
+            note: order.dead_note,
+            items: order.items.map((item) => ({
+                id: item.id,
+                poultry_type: item.poultry_type,
+                delivered_quantity: item.quantity,
+                dead_quantity: item.dead_quantity,
+                net_rate: item.rate,
+            })),
         });
 
     return (
@@ -231,17 +277,21 @@ export default function Collections({
                         label: t('Delivered :day', { day: dayLabel }),
                         value: formatRupees(totals.sales),
                         hint:
-                            totals.customers === 1
-                                ? t('1 customer · :orders deliveries', {
-                                      orders: totals.orders,
+                            totals.deducted > 0
+                                ? t('After :amount off for dead birds', {
+                                      amount: formatRupees(totals.deducted),
                                   })
-                                : t(
-                                      ':customers customers · :orders deliveries',
-                                      {
-                                          customers: totals.customers,
-                                          orders: totals.orders,
-                                      },
-                                  ),
+                                : totals.customers === 1
+                                  ? t('1 customer · :orders deliveries', {
+                                        orders: totals.orders,
+                                    })
+                                  : t(
+                                        ':customers customers · :orders deliveries',
+                                        {
+                                            customers: totals.customers,
+                                            orders: totals.orders,
+                                        },
+                                    ),
                     },
                     {
                         label: t('Paid to the driver'),
@@ -322,6 +372,7 @@ export default function Collections({
                                 key={block.customer.id}
                                 block={block}
                                 onCollect={collect}
+                                onDeadBirds={reportDead}
                             />
                         ))}
                     </ul>
@@ -362,11 +413,18 @@ export default function Collections({
                                 key={block.customer.id}
                                 block={block}
                                 onCollect={collect}
+                                onDeadBirds={reportDead}
                             />
                         ))}
                     </ul>
                 )}
             </ListSection>
+
+            <DeadBirdsDialog
+                order={deadBirds}
+                onClose={() => setDeadBirds(null)}
+                action={(id) => OrderController.dead.form(id)}
+            />
 
             <PaymentDialog
                 target={paying}
@@ -518,9 +576,11 @@ function StatusPill({ status }: { status: DayStatus }) {
 function CustomerCard({
     block,
     onCollect,
+    onDeadBirds,
 }: {
     block: DeliveredCustomer | OwingCustomer;
     onCollect: (block: CustomerBlock, order?: OrderLine) => void;
+    onDeadBirds: (block: CustomerBlock, order: OrderLine) => void;
 }) {
     const { customer, balance, earlier, opening_outstanding } = block;
     const day = 'day' in block ? block : null;
@@ -568,14 +628,21 @@ function CustomerCard({
                 <div className="flex w-full items-center gap-2 sm:w-auto print:hidden">
                     <ContactLinks phone={customer.phone} name={customer.name} />
                     {owes && (
-                        <Button
-                            variant={day ? 'outline' : 'default'}
-                            onClick={() => onCollect(block)}
-                            className="h-12 flex-1 rounded-xl px-5 text-base font-bold sm:flex-none"
-                        >
-                            <HandCoins />
-                            {t('Collect')}
-                        </Button>
+                        <>
+                            <PaidInFull
+                                key={customer.id}
+                                customerId={customer.id}
+                                balance={balance}
+                            />
+                            <Button
+                                variant="outline"
+                                onClick={() => onCollect(block)}
+                                className="h-12 flex-1 rounded-xl px-5 text-base font-bold sm:flex-none"
+                            >
+                                <HandCoins />
+                                {t('Other amount')}
+                            </Button>
+                        </>
                     )}
                 </div>
             </div>
@@ -585,6 +652,7 @@ function CustomerCard({
                     title={t('Delivered this day')}
                     lines={day.orders}
                     onCollect={(order) => onCollect(block, order)}
+                    onDeadBirds={(order) => onDeadBirds(block, order)}
                     showItems
                 />
             )}
@@ -604,6 +672,7 @@ function CustomerCard({
                     lines={earlier}
                     opening={opening_outstanding}
                     onCollect={(order) => onCollect(block, order)}
+                    onDeadBirds={(order) => onDeadBirds(block, order)}
                     muted={day !== null}
                 />
             )}
@@ -616,6 +685,7 @@ function OrderList({
     lines,
     opening = 0,
     onCollect,
+    onDeadBirds,
     showItems = false,
     muted = false,
 }: {
@@ -624,6 +694,7 @@ function OrderList({
     opening?: number;
     /** Without an order the payment goes to the old balance, then the oldest deliveries. */
     onCollect: (order?: OrderLine) => void;
+    onDeadBirds: (order: OrderLine) => void;
     showItems?: boolean;
     muted?: boolean;
 }) {
@@ -645,6 +716,7 @@ function OrderList({
                         line={line}
                         showItems={showItems}
                         onCollect={() => onCollect(line)}
+                        onDeadBirds={() => onDeadBirds(line)}
                     />
                 ))}
                 {opening > 0 && (
@@ -677,10 +749,12 @@ function OrderRow({
     line,
     showItems,
     onCollect,
+    onDeadBirds,
 }: {
     line: OrderLine;
     showItems: boolean;
     onCollect: () => void;
+    onDeadBirds: () => void;
 }) {
     const status = lineStatus(line);
 
@@ -704,7 +778,7 @@ function OrderRow({
                         </Pill>
                     )}
                 </p>
-                {showItems && line.items && (
+                {showItems && (
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                         {line.items.map((item, i) => (
                             <span
@@ -728,10 +802,40 @@ function OrderRow({
                         )}
                     </p>
                 )}
+                {/* Why the bill is lower than what was delivered */}
+                {line.deducted > 0 && (
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-semibold text-status-critical-text">
+                        <Bird className="size-4" aria-hidden="true" />
+                        {t('Dead birds: :birds · :amount taken off the bill', {
+                            birds: line.items
+                                .filter((item) => item.dead_quantity > 0)
+                                .map((item) =>
+                                    formatBaseQty(
+                                        item.poultry_type,
+                                        item.dead_weight,
+                                    ),
+                                )
+                                .join(', '),
+                            amount: formatRupees(Math.round(line.deducted)),
+                        })}
+                        {line.dead_note && (
+                            <span className="font-medium text-muted-foreground">
+                                “{line.dead_note}”
+                            </span>
+                        )}
+                    </p>
+                )}
             </div>
 
             <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-                <Figure label={t('Bill')}>
+                {line.deducted > 0 && (
+                    <Figure label={t('Dead birds')}>
+                        <span className="text-status-critical-text tabular-nums">
+                            −{formatRupees(Math.round(line.deducted))}
+                        </span>
+                    </Figure>
+                )}
+                <Figure label={line.deducted > 0 ? t('New bill') : t('Bill')}>
                     <Money value={line.total} />
                 </Figure>
                 <Figure label={t('Paid to driver')}>
@@ -742,10 +846,25 @@ function OrderRow({
                         <Money value={line.paid_office} />
                     </Figure>
                 )}
+                {line.paid_credit > 0 && (
+                    <Figure label={t('From their credit')}>
+                        <Money value={line.paid_credit} />
+                    </Figure>
+                )}
                 <Figure label={t('Left to pay')}>
                     <Money value={line.outstanding} tone="owed" />
                 </Figure>
             </div>
+
+            <Button
+                variant="outline"
+                onClick={onDeadBirds}
+                title={t('The customer says some birds were dead')}
+                className="h-10 rounded-lg px-3 font-semibold print:hidden"
+            >
+                <Bird />
+                {t('Dead birds')}
+            </Button>
 
             {line.outstanding > 0 ? (
                 <Button
@@ -773,5 +892,61 @@ function Figure({ label, children }: { label: string; children: ReactNode }) {
             </p>
             <p className="text-sm font-semibold">{children}</p>
         </div>
+    );
+}
+
+/**
+ * Everything a customer owes, in cash, with no form: two presses on the same
+ * button. The first one only asks "press again" with the amount, because the
+ * list moves up after a payment and a quick second press would otherwise land
+ * on the next customer.
+ */
+function PaidInFull({
+    customerId,
+    balance,
+}: {
+    customerId: number;
+    balance: number;
+}) {
+    const [armed, setArmed] = useState(false);
+
+    useEffect(() => {
+        if (!armed) {
+            return;
+        }
+
+        const timer = setTimeout(() => setArmed(false), 5000);
+
+        return () => clearTimeout(timer);
+    }, [armed]);
+
+    const look =
+        'h-12 flex-1 rounded-xl px-4 text-base font-bold text-white sm:flex-none';
+
+    if (!armed) {
+        return (
+            <Button
+                onClick={() => setArmed(true)}
+                className={cn(look, 'bg-status-good hover:bg-status-good/90')}
+            >
+                <CheckCheck />
+                {t('Paid in full, cash')}
+            </Button>
+        );
+    }
+
+    return (
+        <PostButton
+            action={PaymentController.store.form()}
+            data={{ customer_id: customerId, amount: balance, method: 'cash' }}
+            onDone={() => setArmed(false)}
+            className={cn(
+                look,
+                'bg-brand-orange ring-4 ring-brand-orange/30 hover:bg-brand-orange/90',
+            )}
+        >
+            <CheckCheck />
+            {t('Press again: :amount', { amount: formatRupees(balance) })}
+        </PostButton>
     );
 }
