@@ -285,6 +285,13 @@ because the day's trip was ended.
 - `steps` is everything that changed it, first to last, with what was `left` after each. An order is one step, whatever it has
   in it. `kind`: `collected`, `loaded`, `taken_over`, `delivered`, `returned`, `loss`, `handed_over`.
 
+When drivers share a vehicle on the delivery day (shifts), what the drivers before this one left on it counts as
+`taken_over` straight away, as a step with that driver's `name` and no `at`. It moves onto this driver's trip by itself
+the first time they collect, start or deliver an order, mark one not delivered, bring stock back, unload or end the trip;
+the office does not have to hand it over. `next_driver` is the name of the driver who has the vehicle after this one that
+day, or `null`. Ending a trip that has a `next_driver` leaves what is on the vehicle for them, so it does not have to be
+unloaded first.
+
 Order `status` values: `needs_confirmation`, `pending`, `collected` (collected from vendor), `in_transit`,
 `delivered`, `partially_delivered`, `failed`, `cancelled`.
 
@@ -385,7 +392,7 @@ A plan is addressed by its date. It is created the first time you touch it.
 | `POST /purchase-plans/{date}/items`      | `vendor_id`, `poultry_type`, `quantity`, `unit`, `rate` (empty = the vendor's rate for the day), `trip_id`, `note` |
 | `PUT /purchase-plan-items/{id}`          | `poultry_type`, `quantity`, `unit`, `rate`, `note`, `trip_id`                                                      |
 | `DELETE /purchase-plan-items/{id}`       | Only while it is still pending                                                                                     |
-| `POST /purchase-plan-items/{id}/assign`  | `{"trip_id": 7}`, `{"driver_id": 3}` (see [Giving work](#giving-work)) or `{"trip_id": null}` to take it back          |
+| `POST /purchase-plan-items/{id}/assign`  | `{"trip_id": 7}`, `{"driver_id": 3}` (see [Giving work](#giving-work)) or `{"trip_id": null}` to take it back      |
 | `POST /purchase-plans/{date}/confirm`    | Needs at least one pickup, each with a rate                                                                        |
 | `POST /purchase-plans/{date}/send`       | Pushes the pickups to the drivers. Needs a confirmed plan and a driver on every pickup.                            |
 | `POST /purchase-plans/{date}/reopen`     | Back to draft                                                                                                      |
@@ -424,7 +431,7 @@ off the route, and leaving it out keeps the place.
 | `GET /orders/{id}` · `PUT /orders/{id}`                                          | Only orders not yet delivered can be changed                                                                                         |
 | `POST /orders/{id}/confirm`                                                      | A WhatsApp or website order needing a check becomes `pending`                                                                        |
 | `POST /orders/{id}/cancel` · `/start` · `/deliver` · `/fail` · `/reopen`         | Same bodies as the driver endpoints. `reopen` puts a finished order back to `pending` (not allowed once money was collected for it). |
-| `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` or `driver_id` (see [Giving work](#giving-work)); neither takes them back                  |
+| `POST /orders/assign`                                                            | `{"order_ids": [31, 32], "trip_id": 7}` or `driver_id` (see [Giving work](#giving-work)); neither takes them back                    |
 | `POST /orders/send`                                                              | `{"order_ids": [31, 32]}`: push to the drivers' app. Each order needs a driver first.                                                |
 | `GET /selling-rates?date=` · `POST /selling-rates`                               | The rate we sell at: `rate_date`, `poultry_type`, `rate`. New orders without a rate use it.                                          |
 
@@ -493,19 +500,19 @@ new and answers `200`.
 
 ## 9. Drivers, vehicles and daily assignment
 
-| Endpoint                                              | Notes                                                                                                                                   |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET/POST /drivers`, `GET/PUT/DELETE /drivers/{id}`   | `name`, `phone`, `license_number`, `notes`, `is_active`. (Driver logins are created on the web Drivers & vehicles page.)                |
-| `GET/POST /vehicles`, `GET/PUT/DELETE /vehicles/{id}` | `name`, `plate_number`, `capacity_kg`, `notes`, `is_active`                                                                             |
-| `GET /trips?date=`                                    | The trips delivering on a day. One row per driver; rows with the same `trip_number` are one trip (one vehicle), `shift` is the driver's turn |
-| `POST /trips`                                         | `trip_date` (delivery date), `created_date` (default today), `vehicle_id`, `driver_id` or `driver_ids` (in the order they take the vehicle), `note`. A driver has one trip per delivery date |
-| `GET /trips/{id}`                                     | The trip with its `pickups` and `orders`                                                                                                |
+| Endpoint                                              | Notes                                                                                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET/POST /drivers`, `GET/PUT/DELETE /drivers/{id}`   | `name`, `phone`, `license_number`, `notes`, `is_active`. (Driver logins are created on the web Drivers & vehicles page.)                                                                                |
+| `GET/POST /vehicles`, `GET/PUT/DELETE /vehicles/{id}` | `name`, `plate_number`, `capacity_kg`, `notes`, `is_active`                                                                                                                                             |
+| `GET /trips?date=`                                    | The trips delivering on a day. One row per driver; rows with the same `trip_number` are one trip (one vehicle), `shift` is the driver's turn                                                            |
+| `POST /trips`                                         | `trip_date` (delivery date), `created_date` (default today), `vehicle_id`, `driver_id` or `driver_ids` (in the order they take the vehicle), `note`. A driver has one trip per delivery date            |
+| `GET /trips/{id}`                                     | The trip with its `pickups` and `orders`                                                                                                                                                                |
 | `PUT /trips/{id}` · `DELETE /trips/{id}`              | Both dates are shared by all drivers of the trip; the delivery date can change only while it has no work or stock. Deleting hands its tasks back; not allowed once something was collected or delivered |
-| `POST /trips/{id}/assign`                             | `{"order_ids": [...], "pickup_ids": [...]}`                                                                                             |
-| `PUT /trips/{id}/route`                               | `{"order_ids": [...]}`: every order still to deliver, first stop first. For this trip only. New orders start in the usual route's order |
-| `POST /trips/{id}/unload`                             | `{"items": [{"poultry_type", "quantity", "unit"}]}`: empty the vehicle in the warehouse, as the driver does                             |
-| `POST /trips/{id}/end` · `POST /trips/{id}/reopen`    | End a finished trip: it leaves the driver's app. Refused while a pickup or delivery is open or the vehicle is not empty. Reopen puts it back |
-| `POST /trips/{id}/send`                               | Push this trip's pickups and orders to the driver's app. `waiting_pickups` = not sent: their plan is not confirmed or they have no rate |
+| `POST /trips/{id}/assign`                             | `{"order_ids": [...], "pickup_ids": [...]}`                                                                                                                                                             |
+| `PUT /trips/{id}/route`                               | `{"order_ids": [...]}`: every order still to deliver, first stop first. For this trip only. New orders start in the usual route's order                                                                 |
+| `POST /trips/{id}/unload`                             | `{"items": [{"poultry_type", "quantity", "unit"}]}`: empty the vehicle in the warehouse, as the driver does                                                                                             |
+| `POST /trips/{id}/end` · `POST /trips/{id}/reopen`    | End a finished trip: it leaves the driver's app. Refused while a pickup or delivery is open or the vehicle is not empty. Reopen puts it back                                                            |
+| `POST /trips/{id}/send`                               | Push this trip's pickups and orders to the driver's app. `waiting_pickups` = not sent: their plan is not confirmed or they have no rate                                                                 |
 
 ### Giving work
 

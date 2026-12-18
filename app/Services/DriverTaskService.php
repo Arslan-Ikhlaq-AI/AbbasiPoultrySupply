@@ -26,6 +26,7 @@ class DriverTaskService
     public function __construct(
         private readonly TripRouteService $routes,
         private readonly VehicleStockService $vehicleStock,
+        private readonly StockService $stock,
     ) {}
 
     /**
@@ -64,8 +65,13 @@ class DriverTaskService
     public function returnTrip(User $user, ?int $tripId = null): ?Trip
     {
         $trips = $this->tripsFor($user, today()->toDateString());
+        $trip = $tripId === null ? $trips->first() : $trips->find($tripId);
 
-        return $tripId === null ? $trips->first() : $trips->find($tripId);
+        if ($trip !== null) {
+            $this->takeVehicle($trip, $user);
+        }
+
+        return $trip;
     }
 
     /**
@@ -161,6 +167,8 @@ class DriverTaskService
             'deliveries_later' => $delivering ? null : ['date' => $trip->trip_date, 'count' => $sent->count()],
             // What is on the vehicle now, and what was left after every order.
             'vehicle_stock' => $this->vehicleStock->forTrip($trip, $pickups, $orders),
+            // Who has the vehicle after this driver today: what is left stays on it for them.
+            'next_driver' => $trip->shiftCount() > 1 ? $trip->nextShift()?->driver->name : null,
             'summary' => [
                 'pickups_total' => $pickups->count(),
                 'pickups_done' => $pickups->where('status', PickupStatus::Collected)->count(),
@@ -189,6 +197,7 @@ class DriverTaskService
         }
 
         $this->assertRunning($pickup->trip);
+        $this->takeVehicle($pickup->trip, $user);
     }
 
     /**
@@ -208,6 +217,7 @@ class DriverTaskService
             $this->assertRunning($order->trip);
             $this->assertDeliveryDay($order->trip);
             $this->routes->assertTurn($order);
+            $this->takeVehicle($order->trip, $user);
 
             return;
         }
@@ -237,6 +247,19 @@ class DriverTaskService
         }
 
         $this->assertDeliveryDay($trip);
+        $this->takeVehicle($trip, $user);
+    }
+
+    /**
+     * A driver who works on their trip has the vehicle: what the drivers before
+     * them that day left on it is theirs from now on. Before the delivery day the
+     * vehicle is not shared yet, so nothing moves.
+     */
+    private function takeVehicle(?Trip $trip, User $user): void
+    {
+        if ($trip !== null && $trip->trip_date <= today()->toDateString()) {
+            $this->stock->takeOverEarlierShifts($trip, $user);
+        }
     }
 
     /** The vendors of a later trip may be collected already, its customers have to wait for their day. */

@@ -10,6 +10,7 @@ use App\Models\PurchasePlanItem;
 use App\Models\StockMovement;
 use App\Models\Trip;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * What is on a driver's vehicle right now, and how it got there.
@@ -17,9 +18,15 @@ use Illuminate\Support\Collection;
  * Nothing is stored for this: it is added up from the trip's stock movements
  * (collected from vendors, loaded from the warehouse, delivered, returned...),
  * so a corrected delivery or collection corrects these figures too.
+ *
+ * When drivers share the vehicle in shifts, what the drivers before this one
+ * left on it counts as "taken over" straight away, before it is moved onto this
+ * trip (see StockService::takeOverEarlierShifts).
  */
 class VehicleStockService
 {
+    public function __construct(private readonly StockService $stock) {}
+
     /**
      * @param  Collection<int, PurchasePlanItem>  $pickups  the pickups on the driver's list
      * @param  Collection<int, Order>  $orders  the deliveries on the driver's list, with items
@@ -34,12 +41,17 @@ class VehicleStockService
             ->orderBy('id')
             ->get();
 
+        // Not moved onto this trip yet: the vehicle is not shared before its delivery day.
+        $waiting = $trip->trip_date <= today()->toDateString()
+            ? $this->stock->leftByEarlierShifts($trip)
+            : collect();
+
         return [
             'types' => array_map(
-                fn (PoultryType $type) => $this->totals($type, $movements, $pickups, $orders),
+                fn (PoultryType $type) => $this->totals($type, $movements, $waiting, $pickups, $orders),
                 PoultryType::cases(),
             ),
-            'steps' => $this->steps($movements),
+            'steps' => [...$this->waitingSteps($waiting), ...$this->steps($movements, $waiting)],
         ];
     }
 
@@ -49,13 +61,15 @@ class VehicleStockService
      * more than was recorded as collected or loaded.
      *
      * @param  Collection<int, StockMovement>  $movements
+     * @param  Collection<int, array{trip: Trip, poultry_type: PoultryType, quantity: float}>  $waiting
      * @param  Collection<int, PurchasePlanItem>  $pickups
      * @param  Collection<int, Order>  $orders
      * @return array<string, mixed>
      */
-    private function totals(PoultryType $type, Collection $movements, Collection $pickups, Collection $orders): array
+    private function totals(PoultryType $type, Collection $movements, Collection $waiting, Collection $pickups, Collection $orders): array
     {
         $mine = $movements->where('poultry_type', $type);
+        $fromLastDriver = round((float) $waiting->where('poultry_type', $type)->sum('quantity'), 2);
         $sum = fn (string $kind): float => round(abs(
             (float) $mine->filter(fn (StockMovement $m) => $this->kind($m) === $kind)->sum(fn (StockMovement $m) => (float) $m->vehicle_change),
         ), 2);
@@ -66,13 +80,13 @@ class VehicleStockService
             // Came onto the vehicle.
             'collected' => $sum('collected'),
             'loaded' => $sum('loaded'),
-            'taken_over' => $sum('taken_over'),
+            'taken_over' => round($sum('taken_over') + $fromLastDriver, 2),
             // Went off the vehicle.
             'delivered' => $sum('delivered'),
             'returned' => $sum('returned'),
             'lost' => $sum('loss'),
             'handed_over' => $sum('handed_over'),
-            'on_vehicle' => round((float) $mine->sum(fn (StockMovement $m) => (float) $m->vehicle_change), 2),
+            'on_vehicle' => round((float) $mine->sum(fn (StockMovement $m) => (float) $m->vehicle_change) + $fromLastDriver, 2),
             // Still ahead of the driver.
             'to_collect' => round((float) $pickups
                 ->where('poultry_type', $type)
@@ -91,15 +105,18 @@ class VehicleStockService
      * vehicle after it. An order with several types is one step.
      *
      * @param  Collection<int, StockMovement>  $movements
+     * @param  Collection<int, array{trip: Trip, poultry_type: PoultryType, quantity: float}>  $waiting  counted before the first one
      * @return list<array<string, mixed>>
      */
-    private function steps(Collection $movements): array
+    private function steps(Collection $movements, Collection $waiting): array
     {
-        $types = array_values(array_filter(
-            PoultryType::cases(),
-            fn (PoultryType $type) => $movements->contains('poultry_type', $type),
-        ));
+        $types = $this->typesIn($movements, $waiting);
         $left = array_fill_keys(PoultryType::values(), 0.0);
+
+        foreach ($waiting as $row) {
+            $left[$row['poultry_type']->value] += $row['quantity'];
+        }
+
         $steps = [];
 
         $groups = $movements->groupBy(fn (StockMovement $m) => $m->orderItem !== null ? "order-{$m->orderItem->order_id}" : "movement-{$m->id}");
@@ -116,10 +133,12 @@ class VehicleStockService
             $steps[] = [
                 'id' => (string) $key,
                 'kind' => $kind,
-                // The customer, the vendor, or the note that was typed with it.
+                // The customer, the vendor, the other driver, or the note that was typed with it.
                 'name' => match ($kind) {
                     'delivered' => $first->orderItem->order->customer->name ?? $first->reason,
-                    'taken_over', 'handed_over' => null,
+                    // Written by StockService::handOver: "Taken over from Bilal Ahmed".
+                    'taken_over' => $first->reason === null ? null : Str::after($first->reason, 'Taken over from '),
+                    'handed_over' => $first->reason === null ? null : Str::after($first->reason, 'Handed to '),
                     default => $first->reason,
                 },
                 'order_id' => $first->orderItem?->order_id,
@@ -136,6 +155,59 @@ class VehicleStockService
         }
 
         return $steps;
+    }
+
+    /**
+     * What each driver before this one left on the vehicle, as if it had been
+     * handed over already: one step per driver.
+     *
+     * @param  Collection<int, array{trip: Trip, poultry_type: PoultryType, quantity: float}>  $waiting
+     * @return list<array<string, mixed>>
+     */
+    private function waitingSteps(Collection $waiting): array
+    {
+        $types = $this->typesIn(new Collection, $waiting);
+        $left = array_fill_keys(PoultryType::values(), 0.0);
+        $steps = [];
+
+        foreach ($waiting->groupBy(fn (array $row) => $row['trip']->id) as $tripId => $rows) {
+            foreach ($rows as $row) {
+                $left[$row['poultry_type']->value] += $row['quantity'];
+            }
+
+            $steps[] = [
+                'id' => "from-trip-{$tripId}",
+                'kind' => 'taken_over',
+                'name' => $rows->first()['trip']->driver->name,
+                'order_id' => null,
+                'at' => null,
+                'changes' => $rows->map(fn (array $row) => [
+                    'poultry_type' => $row['poultry_type']->value,
+                    'quantity' => $row['quantity'],
+                ])->values()->all(),
+                'left' => array_map(fn (PoultryType $type) => [
+                    'poultry_type' => $type->value,
+                    'quantity' => round($left[$type->value], 2),
+                ], $types),
+            ];
+        }
+
+        return $steps;
+    }
+
+    /**
+     * The types that were ever on the vehicle, in the usual order.
+     *
+     * @param  Collection<int, StockMovement>  $movements
+     * @param  Collection<int, array{trip: Trip, poultry_type: PoultryType, quantity: float}>  $waiting
+     * @return list<PoultryType>
+     */
+    private function typesIn(Collection $movements, Collection $waiting): array
+    {
+        return array_values(array_filter(
+            PoultryType::cases(),
+            fn (PoultryType $type) => $movements->contains('poultry_type', $type) || $waiting->contains('poultry_type', $type),
+        ));
     }
 
     /** The movement type, with a handover told apart by the side this trip was on. */

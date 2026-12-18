@@ -298,6 +298,8 @@ export default function Assignments({
                             (p) => p.status === 'pending',
                         ).length,
                         left: ending.left,
+                        handTo:
+                            neighbours(ending, trips).next?.driver.name ?? null,
                     }
                 }
                 unloadAction={

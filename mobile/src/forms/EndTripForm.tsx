@@ -1,11 +1,15 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { api } from '../api';
-import { dayLabel, rupees } from '../format';
+import { dayLabel, quantity, rupees, typeLabel } from '../format';
 import { colors } from '../theme';
 import type { TripWork } from '../types';
 import { Button, ErrorNote, Sheet, useSave } from '../ui';
+import { stockLeft } from './UnloadForm';
 
-/** Everything is done and the vehicle is empty: a last look at the trip, then it leaves the app. */
+/**
+ * Everything is done and the vehicle is empty, or what is left stays on it for
+ * the next driver: a last look at the trip, then it leaves the app.
+ */
 export function EndTripForm({
     work,
     onClose,
@@ -17,6 +21,7 @@ export function EndTripForm({
 }) {
     const { busy, error, save } = useSave();
     const { trip, summary } = work;
+    const left = stockLeft(work);
 
     return (
         <Sheet
@@ -37,8 +42,12 @@ export function EndTripForm({
             </View>
 
             <Text style={styles.text}>
-                The vehicle is empty. After this, the vendors and orders of this trip no longer show
-                in the app.
+                {left.length > 0 && work.next_driver
+                    ? `What is left stays in the vehicle for ${work.next_driver}: ${left
+                          .map((row) => `${quantity(row.poultry_type, row.on_vehicle)} ${typeLabel(row.poultry_type)}`)
+                          .join(', ')}. `
+                    : 'The vehicle is empty. '}
+                After this, the vendors and orders of this trip no longer show in the app.
             </Text>
             <ErrorNote message={error} />
             <Button

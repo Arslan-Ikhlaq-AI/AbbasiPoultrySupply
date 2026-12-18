@@ -43,6 +43,7 @@ type Row = Trip & {
     sales: number;
     received: number;
     left: LeftOver[];
+    next_driver: string | null;
 };
 
 type Props = {
@@ -183,6 +184,7 @@ export default function Trips({ filters, today, counts, trips }: Props) {
                         openOrders: ending.orders_open,
                         openPickups: ending.pickups_open,
                         left: ending.left,
+                        handTo: ending.next_driver,
                     }
                 }
                 unloadAction={

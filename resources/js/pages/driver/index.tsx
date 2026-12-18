@@ -30,13 +30,13 @@ import type { TaskSummary } from '@/components/driver/task-header';
 import { VehicleStockDetails } from '@/components/driver/vehicle-stock';
 import type { VehicleStock } from '@/components/driver/vehicle-stock';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
-import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
+import { EndTripDialog, stockText } from '@/components/fleet/end-trip-dialog';
 import { RouteRoad } from '@/components/route/route-road';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { addDays, formatDayLong, formatDayShort } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQtyLong, POULTRY } from '@/lib/poultry';
+import { formatQtyLong } from '@/lib/poultry';
 import { isOpenOrder, tripStops, truckPlace } from '@/lib/trip-route';
 import { cn } from '@/lib/utils';
 import { index as assignmentsIndex } from '@/routes/assignments';
@@ -51,6 +51,8 @@ type TripTasks = {
     /** Before the delivery date: when the orders show, and how many there are. */
     deliveries_later: { date: string; count: number } | null;
     vehicle_stock: VehicleStock;
+    /** Who has the vehicle after this driver today: what is left stays on it for them. */
+    next_driver: string | null;
     summary: TaskSummary;
 };
 
@@ -137,6 +139,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
         deliveries,
         deliveries_later: later,
         vehicle_stock: stock,
+        next_driver: handTo,
         summary,
     } = current;
     const left = stock.types
@@ -145,6 +148,8 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
             poultry_type: row.poultry_type,
             quantity: row.on_vehicle,
         }));
+    // With a driver after this one, nothing has to be unloaded.
+    const unloading = left.length > 0 && !handTo;
 
     // In route order: only the first one can be worked on, the rest wait their turn.
     const todo = deliveries.filter(isOpenOrder);
@@ -203,32 +208,30 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                         {t('Everything is collected and delivered.')}
                     </h2>
                     <p className="text-base">
-                        {left.length > 0
+                        {unloading
                             ? t(
                                   'There is still :stock in the vehicle. Unload it in the warehouse, then end the trip.',
-                                  {
-                                      stock: left
-                                          .map(
-                                              (row) =>
-                                                  `${formatQtyLong(row.poultry_type, row.quantity)} ${POULTRY[row.poultry_type].label}`,
-                                          )
-                                          .join(', '),
-                                  },
+                                  { stock: stockText(left) },
                               )
-                            : t(
-                                  'The vehicle is empty. End the trip to clear it from your screen.',
-                              )}
+                            : left.length > 0
+                              ? t(
+                                    ':stock stays in the vehicle for :name. End the trip to hand it over.',
+                                    { stock: stockText(left), name: handTo },
+                                )
+                              : t(
+                                    'The vehicle is empty. End the trip to clear it from your screen.',
+                                )}
                     </p>
                     <Button
                         onClick={() => setEnding(true)}
                         className="h-14 w-full rounded-xl text-lg font-bold"
                     >
-                        {left.length > 0 ? (
+                        {unloading ? (
                             <Warehouse className="size-6" />
                         ) : (
                             <Flag className="size-6" />
                         )}
-                        {left.length > 0
+                        {unloading
                             ? t('Unload in the warehouse')
                             : t('End trip')}
                     </Button>
@@ -343,6 +346,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                               openPickups:
                                   summary.pickups_total - summary.pickups_done,
                               left,
+                              handTo,
                           }
                         : null
                 }

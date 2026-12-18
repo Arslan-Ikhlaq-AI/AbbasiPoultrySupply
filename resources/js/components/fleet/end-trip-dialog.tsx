@@ -1,7 +1,7 @@
 import { CheckCircle2, TriangleAlert, Warehouse } from 'lucide-react';
 import { Field, FormDialog, QuantityInput, TypeBadge } from '@/components/app';
 import { t } from '@/lib/i18n';
-import { formatQtyLong } from '@/lib/poultry';
+import { formatQtyLong, POULTRY } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import type { RouteFormDefinition } from '@/wayfinder';
 
@@ -14,12 +14,15 @@ export type TripToEnd = {
     openOrders: number;
     openPickups: number;
     left: LeftOver[];
+    /** Who has the vehicle next that day: what is left stays on it for them. */
+    handTo?: string | null;
 };
 
 /**
  * "End trip", in two steps: first whatever is left in the vehicle is unloaded
  * in the warehouse, then the trip ends and leaves the driver's app. It stays
- * open after unloading and goes on with the second step by itself.
+ * open after unloading and goes on with the second step by itself. When another
+ * driver has the vehicle next, nothing is unloaded: it stays on it for them.
  */
 export function EndTripDialog({
     trip,
@@ -35,7 +38,7 @@ export function EndTripDialog({
 }) {
     const unfinished = trip ? trip.openOrders + trip.openPickups > 0 : false;
     const left = trip?.left.filter((l) => l.quantity >= 0.01) ?? [];
-    const unloading = !unfinished && left.length > 0;
+    const unloading = !unfinished && left.length > 0 && !trip?.handTo;
 
     return (
         <FormDialog
@@ -115,6 +118,20 @@ export function EndTripDialog({
                             </Field>
                         ))}
                     </>
+                ) : trip.handTo && left.length > 0 ? (
+                    <p className="flex items-start gap-2.5 rounded-xl bg-status-good/12 p-3 text-base font-semibold text-status-good-text">
+                        <CheckCircle2
+                            className="mt-0.5 size-5 shrink-0"
+                            aria-hidden="true"
+                        />
+                        {t(
+                            'Everything is done. :stock stays in the vehicle for :name. The trip will no longer show in the driver app.',
+                            {
+                                stock: stockText(left),
+                                name: trip.handTo,
+                            },
+                        )}
+                    </p>
                 ) : (
                     <p className="flex items-start gap-2.5 rounded-xl bg-status-good/12 p-3 text-base font-semibold text-status-good-text">
                         <CheckCircle2
@@ -129,4 +146,14 @@ export function EndTripDialog({
             }
         </FormDialog>
     );
+}
+
+/** "8.75 maund (350 kg) Broiler, 40 pcs Layer" */
+export function stockText(left: LeftOver[]): string {
+    return left
+        .map(
+            (l) =>
+                `${formatQtyLong(l.poultry_type, l.quantity)} ${POULTRY[l.poultry_type].label}`,
+        )
+        .join(', ');
 }

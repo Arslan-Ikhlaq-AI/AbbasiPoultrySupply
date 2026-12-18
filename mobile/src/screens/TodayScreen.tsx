@@ -282,6 +282,8 @@ function FinishCard({
     onEnd: () => void;
 }) {
     const left = stockLeft(work);
+    // With a driver after this one, nothing has to be unloaded.
+    const unloading = left.length > 0 && !work.next_driver;
 
     return (
         <View style={[styles.card, styles.finish]}>
@@ -300,11 +302,13 @@ function FinishCard({
                 </View>
             ))}
             <Text style={styles.muted}>
-                {left.length > 0
+                {unloading
                     ? 'This is still in the vehicle. Unload it in the warehouse, then you can end the trip.'
-                    : 'The vehicle is empty. End the trip to clear it from your screen.'}
+                    : left.length > 0
+                      ? `This stays in the vehicle for ${work.next_driver}. End the trip to hand it over.`
+                      : 'The vehicle is empty. End the trip to clear it from your screen.'}
             </Text>
-            {left.length > 0 ? (
+            {unloading ? (
                 <Button
                     label="Unload in the warehouse"
                     icon="warehouse"

@@ -77,6 +77,8 @@ class TripController extends Controller
                     'received' => round((float) $trip->getAttribute('orders_sum_paid_amount'), 2),
                     // Still on the vehicle, per type.
                     'left' => ($left[$trip->id] ?? collect())->values(),
+                    // Who has the vehicle next that day: ending the trip leaves what is left for them.
+                    'next_driver' => $trip->shift < $trip->shiftCount() ? $trip->nextShift()?->driver->name : null,
                 ])->values(),
                 ...$this->pageMeta($page),
             ],

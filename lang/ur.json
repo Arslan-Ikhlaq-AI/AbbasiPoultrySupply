@@ -2499,5 +2499,7 @@
     "Unloaded in the warehouse. The trip can be ended now.": "مال گودام میں اتار دیا گیا۔ اب سفر ختم ہو سکتا ہے۔",
     "Sent to :name: :pickups pickup(s) and :orders order(s).": ":name کو بھیج دیا: :pickups پک اپ اور :orders آرڈر۔",
     "There is nothing new to send to :name.": ":name کو بھیجنے کے لیے کچھ نیا نہیں۔",
-    ":count pickup(s) wait: confirm the purchase plan first.": ":count پک اپ رکے ہوئے ہیں: پہلے خریداری کا پلان پکا کریں۔"
+    ":count pickup(s) wait: confirm the purchase plan first.": ":count پک اپ رکے ہوئے ہیں: پہلے خریداری کا پلان پکا کریں۔",
+    "Everything is done. :stock stays in the vehicle for :name. The trip will no longer show in the driver app.": "سب کام مکمل ہے۔ :stock گاڑی میں :name کے لیے رہے گا۔ یہ سفر اب ڈرائیور ایپ میں نظر نہیں آئے گا۔",
+    ":stock stays in the vehicle for :name. End the trip to hand it over.": ":stock گاڑی میں :name کے لیے رہے گا۔ اسے حوالے کرنے کے لیے سفر ختم کریں۔"
 }

@@ -396,6 +396,70 @@ class StockService
     }
 
     /**
+     * What the drivers before this one on the vehicle that day still have on it,
+     * the earliest first. It is on the vehicle this driver takes over.
+     *
+     * @return Collection<int, array{trip: Trip, poultry_type: PoultryType, quantity: float}>
+     */
+    public function leftByEarlierShifts(Trip $trip): Collection
+    {
+        $earlier = $trip->sameVehicle()->where('shift', '<', $trip->shift)->with('driver')->get();
+
+        if ($earlier->isEmpty()) {
+            return new Collection;
+        }
+
+        $balances = $this->unsettledTripStock(null, $earlier->modelKeys())
+            ->filter(fn (array $row) => $row['quantity'] > 0)
+            ->groupBy('trip_id');
+
+        return $earlier
+            ->flatMap(fn (Trip $from) => collect($balances->get($from->id, []))->map(fn (array $row) => [
+                'trip' => $from,
+                'poultry_type' => PoultryType::from($row['poultry_type']),
+                'quantity' => (float) $row['quantity'],
+            ]))
+            ->values()
+            ->toBase();
+    }
+
+    /**
+     * The driver has the vehicle now: whatever the drivers before them that day
+     * left on it moves onto their trip. Done by itself when they first work on
+     * their trip, so the office does not have to press "Hand over".
+     *
+     * @return array<string, float> poultry type => taken over
+     */
+    public function takeOverEarlierShifts(Trip $trip, ?User $by = null): array
+    {
+        if ($trip->shift <= 1 || $trip->isEnded()) {
+            return [];
+        }
+
+        return DB::transaction(function () use ($trip, $by): array {
+            // Two taps at once must not take the same birds over twice.
+            Trip::query()->where('trip_date', $trip->trip_date)->where('vehicle_id', $trip->vehicle_id)->lockForUpdate()->get();
+            $taken = [];
+
+            foreach ($this->leftByEarlierShifts($trip) as $row) {
+                $type = $row['poultry_type'];
+
+                if ($movement = $this->handOver($row['trip'], $trip, $type, $by)) {
+                    $taken[$type->value] = round(($taken[$type->value] ?? 0) + (float) $movement->quantity, 2);
+                }
+            }
+
+            if ($taken !== []) {
+                $trip->loadMissing('driver', 'vehicle');
+                $stock = collect($taken)->map(fn (float $q, string $type) => PoultryType::from($type)->format($q).' '.PoultryType::from($type)->label())->implode(', ');
+                Activity::log('trip.taken_over', "{$trip->driver->name} took over {$trip->vehicle->plate_number} with {$stock}", $trip, ['stock' => $taken], $by);
+            }
+
+            return $taken;
+        });
+    }
+
+    /**
      * Clears what a trip still shows on its vehicle for one type:
      *   positive balance + "return"   -> it came back to the warehouse
      *   positive balance + "loss"     -> it is gone (weight loss, dead birds)

@@ -7,6 +7,7 @@ use App\Enums\PickupStatus;
 use App\Enums\PoultryType;
 use App\Enums\StockMovementType;
 use App\Enums\TripStatus;
+use App\Enums\UserRole;
 use App\Models\Customer;
 use App\Models\Driver;
 use App\Models\Order;
@@ -19,6 +20,7 @@ use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
@@ -185,5 +187,118 @@ class VehicleShiftTest extends TestCase
 
         $this->assertSame(0.0, $stock->tripBalance($first, PoultryType::Broiler));
         $this->assertSame(80.0, $stock->tripBalance($second, PoultryType::Broiler));
+    }
+
+    /**
+     * Bilal collects 500 kg and delivers 150 kg; Asif drives the vehicle after him
+     * and has an order of 120 kg. Both log in to the app.
+     *
+     * @return array{0: Trip, 1: Trip, 2: User, 3: User, 4: Order}
+     */
+    private function sharedWithLeftover(): array
+    {
+        $office = User::factory()->create();
+        $this->actingAs($office);
+        $today = today()->toDateString();
+        $plans = app(PurchasePlanService::class);
+        $orders = app(OrderService::class);
+        $this->setSellingRates($today);
+
+        [$first, $second] = $this->twoShifts();
+        $bilal = User::factory()->role(UserRole::Driver)->create();
+        $asif = User::factory()->role(UserRole::Driver)->create();
+        $first->driver->update(['user_id' => $bilal->id]);
+        $second->driver->update(['user_id' => $asif->id]);
+
+        $plan = $plans->forDate($today);
+        $pickup = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, 500, 520, $first);
+        $plans->confirm($plan, $office);
+        $plans->send($plan, $office);
+        $plans->collect($pickup, 500, $office);
+
+        $shop = $this->order(150);
+        $market = $this->order(120);
+        $orders->assign([$shop], $first, $office);
+        $orders->assign([$market], $second, $office);
+        $orders->send(Order::all(), $office);
+        $orders->deliver($shop->fresh(), [], 0, by: $office);
+
+        return [$first, $second, $bilal, $asif, $market->fresh()];
+    }
+
+    public function test_the_next_driver_sees_what_the_first_one_left_and_delivers_from_it(): void
+    {
+        [$first, $second, , $asif, $market] = $this->sharedWithLeftover();
+        $stock = app(StockService::class);
+        Sanctum::actingAs($asif);
+
+        // Before anything is handed over, Asif's app already shows the 350 kg Bilal left.
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertOk()
+            ->assertJsonPath('data.vehicle_stock.types.0.poultry_type', 'broiler')
+            ->assertJsonPath('data.vehicle_stock.types.0.taken_over', 350)
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', 350)
+            ->assertJsonPath('data.vehicle_stock.steps.0.kind', 'taken_over')
+            ->assertJsonPath('data.vehicle_stock.steps.0.name', 'Bilal')
+            ->assertJsonPath('data.vehicle_stock.steps.0.left.0.quantity', 350);
+        $this->assertSame(350.0, $stock->tripBalance($first, PoultryType::Broiler));
+
+        // His first delivery takes the vehicle over, and comes off what Bilal left.
+        $this->postJson("/api/v1/driver/orders/{$market->id}/deliver", ['amount_collected' => 0])->assertOk();
+
+        $this->assertSame(0.0, $stock->tripBalance($first, PoultryType::Broiler));
+        $this->assertSame(230.0, $stock->tripBalance($second, PoultryType::Broiler));
+        $this->assertSame(2, StockMovement::where('type', StockMovementType::Handover)->count());
+
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.0.taken_over', 350)
+            ->assertJsonPath('data.vehicle_stock.types.0.delivered', 120)
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', 230)
+            ->assertJsonPath('data.vehicle_stock.steps.0.name', 'Bilal')
+            ->assertJsonPath('data.vehicle_stock.steps.1.left.0.quantity', 230);
+
+        // A second tap does not take anything over twice.
+        $this->postJson("/api/v1/driver/orders/{$market->id}/start")->assertStatus(422);
+        $this->assertSame(2, StockMovement::where('type', StockMovementType::Handover)->count());
+    }
+
+    public function test_the_first_driver_ending_the_trip_leaves_the_stock_for_the_next(): void
+    {
+        [$first, $second, $bilal] = $this->sharedWithLeftover();
+        $stock = app(StockService::class);
+        Sanctum::actingAs($bilal);
+
+        $this->getJson('/api/v1/driver/tasks')->assertJsonPath('data.next_driver', 'Asif');
+
+        // No need to unload: the 350 kg stays on the vehicle for Asif.
+        $this->postJson("/api/v1/driver/trips/{$first->id}/end")->assertOk();
+
+        $this->assertNotNull($first->fresh()->ended_at);
+        $this->assertSame(0.0, $stock->tripBalance($first, PoultryType::Broiler));
+        $this->assertSame(350.0, $stock->tripBalance($second, PoultryType::Broiler));
+        $this->assertSame(0.0, $stock->warehouseBalance(PoultryType::Broiler));
+    }
+
+    public function test_a_later_shift_does_not_take_the_vehicle_before_its_delivery_day(): void
+    {
+        [$first, $second, , $asif] = $this->sharedWithLeftover();
+        $stock = app(StockService::class);
+        $plans = app(PurchasePlanService::class);
+
+        // Both shifts deliver tomorrow; today Asif only collects from a vendor.
+        Trip::whereKey([$first->id, $second->id])->update(['trip_date' => today()->addDay()->toDateString()]);
+        $plan = $plans->forDate(today()->toDateString());
+        $pickup = $plans->addItem($plan, Vendor::factory()->create(), PoultryType::Broiler, 100, 520, $second->fresh());
+        $plans->send($plan->fresh());
+        Sanctum::actingAs($asif);
+
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.trip.id', $second->id)
+            ->assertJsonPath('data.vehicle_stock.types.0.taken_over', 0);
+        $this->postJson("/api/v1/driver/pickups/{$pickup->id}/collect", ['poultry_type' => 'broiler', 'quantity' => 100])->assertOk();
+
+        $this->assertSame(0, StockMovement::where('type', StockMovementType::Handover)->count());
+        $this->assertSame(350.0, $stock->tripBalance($first, PoultryType::Broiler));
+        $this->assertSame(100.0, $stock->tripBalance($second, PoultryType::Broiler));
     }
 }

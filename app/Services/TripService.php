@@ -429,7 +429,8 @@ class TripService
     /**
      * The trip is finished: it leaves the driver's app, whatever day it is for.
      * Everything on it has to be collected and delivered (or marked as not
-     * delivered), and the vehicle has to be empty.
+     * delivered). What is left stays on the vehicle for the driver who has it
+     * next that day; without one, the vehicle has to be unloaded first.
      */
     public function end(Trip $trip, ?User $by = null): Trip
     {
@@ -438,18 +439,46 @@ class TripService
         }
 
         $this->assertWorkDone($trip, __('The trip cannot end yet: :orders delivery(s) and :pickups pickup(s) are not finished. Finish them, or ask the office to take them back.'));
-        $this->assertEmpty($trip);
 
-        $trip->update([
-            'status' => TripStatus::Completed,
-            'completed_at' => $trip->completed_at ?? now(),
-            'ended_at' => now(),
-        ]);
+        DB::transaction(function () use ($trip, $by): void {
+            $this->leaveForNextShift($trip, $by);
+            $this->assertEmpty($trip);
+
+            $trip->update([
+                'status' => TripStatus::Completed,
+                'completed_at' => $trip->completed_at ?? now(),
+                'ended_at' => now(),
+            ]);
+        });
 
         $trip->loadMissing('driver', 'vehicle');
         Activity::log('trip.ended', "Ended the trip of {$trip->label()} for {$trip->trip_date}", $trip, user: $by);
 
         return $trip;
+    }
+
+    /** What is still on the vehicle goes to the next driver's trip, when there is one. */
+    private function leaveForNextShift(Trip $trip, ?User $by): void
+    {
+        $next = $trip->nextShift()?->load('driver', 'vehicle');
+
+        if ($next === null || $next->isEnded()) {
+            return;
+        }
+
+        $stock = [];
+
+        foreach (PoultryType::cases() as $type) {
+            if ($movement = $this->stock->handOver($trip, $next, $type, $by)) {
+                $stock[$type->value] = (float) $movement->quantity;
+            }
+        }
+
+        if ($stock !== []) {
+            $trip->loadMissing('driver');
+            $carried = collect($stock)->map(fn (float $q, string $type) => PoultryType::from($type)->format($q).' '.PoultryType::from($type)->label())->implode(', ');
+            Activity::log('trip.handed_over', "{$trip->driver->name} left {$carried} on {$next->vehicle->plate_number} for {$next->driver->name}", $trip, ['to_trip_id' => $next->id, 'stock' => $stock], $by);
+        }
     }
 
     /** @param  string  $message  with :orders and :pickups still in it */

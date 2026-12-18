@@ -129,6 +129,8 @@ export type TripWork = {
     deliveries_later?: { date: string; count: number } | null;
     /** Missing from a server that is older than the app. */
     vehicle_stock?: VehicleStock | null;
+    /** Who has the vehicle after this driver today: what is left stays on it for them. */
+    next_driver?: string | null;
     summary: {
         pickups_total: number;
         pickups_done: number;
