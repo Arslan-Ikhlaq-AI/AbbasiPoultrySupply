@@ -383,7 +383,7 @@ class DashboardService
             if ($toDeliver > 0 && $available < $toDeliver) {
                 $alerts[] = [
                     'level' => 'critical',
-                    'message' => __(':type: :quantity still to deliver, but only :quantity2 is in stock or planned.', ['type' => __($type->label()), 'quantity' => $type->formatDelivery($toDeliver), 'quantity2' => $type->format($available)]),
+                    'message' => __(':type: :quantity still to deliver, but only :quantity2 is in stock or planned.', ['type' => __($type->label()), 'quantity' => $type->format($toDeliver), 'quantity2' => $type->format($available)]),
                     'href' => route('purchase-plan.index', absolute: false),
                 ];
             }

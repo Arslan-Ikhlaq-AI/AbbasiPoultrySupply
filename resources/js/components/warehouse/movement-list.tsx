@@ -69,6 +69,11 @@ export const MOVEMENT: Record<
         label: t('Handed over'),
         chip: 'bg-brand-orange/12 text-brand-orange',
     },
+    vendor_return: {
+        icon: Undo2,
+        label: t('Given back to vendor'),
+        chip: 'bg-brand-orange/12 text-brand-orange',
+    },
 };
 
 const MOVEMENT_ORDER: StockMovementType[] = [
@@ -80,6 +85,7 @@ const MOVEMENT_ORDER: StockMovementType[] = [
     'loss',
     'adjustment',
     'handover',
+    'vendor_return',
 ];
 
 function Chip({

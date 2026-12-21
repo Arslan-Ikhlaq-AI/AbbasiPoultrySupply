@@ -36,8 +36,11 @@ use Illuminate\Support\Facades\DB;
  */
 class PurchasePlanService
 {
+    private const array NO_GUARANTEE_RESULT = ['died_quantity' => null, 'given_back_quantity' => null, 'guarantee_finished_at' => null];
+
     public function __construct(
         private readonly StockService $stock,
+        private readonly GuaranteeService $guarantee,
         private readonly WebhookDispatcher $webhooks,
     ) {}
 
@@ -48,9 +51,10 @@ class PurchasePlanService
 
     /**
      * Add a pickup to the plan. When no rate is given, the vendor's rate for
-     * that day and type is used.
+     * that day and type is used. $onGuarantee: the vendor is paid only for what
+     * is delivered (see GuaranteeService).
      */
-    public function addItem(PurchasePlan $plan, Vendor $vendor, PoultryType $type, float $quantity, ?float $rate = null, ?Trip $trip = null, ?string $note = null): PurchasePlanItem
+    public function addItem(PurchasePlan $plan, Vendor $vendor, PoultryType $type, float $quantity, ?float $rate = null, ?Trip $trip = null, ?string $note = null, bool $onGuarantee = false): PurchasePlanItem
     {
         $this->assertQuantity($quantity);
         $this->assertTripDate($plan, $trip);
@@ -63,6 +67,7 @@ class PurchasePlanService
             'poultry_type' => $type,
             'quantity' => $quantity,
             'rate' => $rate,
+            'on_guarantee' => $onGuarantee,
             'trip_id' => $trip?->id,
             'note' => $note,
             // Where to collect: the farm the vendor named with the day's rate.
@@ -74,7 +79,8 @@ class PurchasePlanService
         return $item->refresh();
     }
 
-    public function updateItem(PurchasePlanItem $item, float $quantity, ?float $rate, ?string $note = null): PurchasePlanItem
+    /** @param  bool|null  $onGuarantee  null = leave it as it is */
+    public function updateItem(PurchasePlanItem $item, float $quantity, ?float $rate, ?string $note = null, ?bool $onGuarantee = null): PurchasePlanItem
     {
         $this->assertPending($item);
         $this->assertQuantity($quantity);
@@ -84,7 +90,12 @@ class PurchasePlanService
             ? (float) $item->rate
             : $this->vendorRate($item->vendor, $item->poultry_type, $item->plan->plan_date);
 
-        $item->update(['quantity' => $quantity, 'rate' => $rate, 'note' => $note]);
+        $item->update([
+            'quantity' => $quantity,
+            'rate' => $rate,
+            'note' => $note,
+            'on_guarantee' => $onGuarantee ?? $item->on_guarantee,
+        ]);
 
         // A rate typed in now may be all the driver was waiting for.
         $this->push($item->plan);
@@ -291,8 +302,10 @@ class PurchasePlanService
     /**
      * The driver (or the office) says: "I collected this much from the vendor".
      * Creates the purchase, puts the stock on the vehicle and tells the mobile side.
+     *
+     * @param  bool|null  $onGuarantee  the vendor may only say it at the farm; null = as it was planned
      */
-    public function collect(PurchasePlanItem $item, float $quantity, ?User $by = null, ?string $note = null): PurchasePlanItem
+    public function collect(PurchasePlanItem $item, float $quantity, ?User $by = null, ?string $note = null, ?bool $onGuarantee = null): PurchasePlanItem
     {
         $this->assertQuantity($quantity);
 
@@ -304,13 +317,17 @@ class PurchasePlanService
             throw new BusinessRuleException(__('Enter the rate for this pickup first.'));
         }
 
-        return DB::transaction(function () use ($item, $quantity, $by, $note) {
+        return DB::transaction(function () use ($item, $quantity, $by, $note, $onGuarantee) {
+            $onGuarantee ??= $item->on_guarantee;
+
             $item->update([
                 'status' => PickupStatus::Collected,
                 'collected_quantity' => $quantity,
                 'collected_at' => now(),
                 'collected_by' => $by?->id,
                 'note' => $note ?? $item->note,
+                'on_guarantee' => $onGuarantee,
+                ...($onGuarantee ? [] : self::NO_GUARANTEE_RESULT),
             ]);
 
             $purchase = Purchase::updateOrCreate(
@@ -319,21 +336,22 @@ class PurchasePlanService
                     'vendor_id' => $item->vendor_id,
                     'purchase_date' => $item->plan->plan_date,
                     'poultry_type' => $item->poultry_type,
+                    // What we pay for: on guarantee nothing until it is finished (sync fills both).
                     'quantity' => $quantity,
                     'rate' => $item->rate,
-                    'amount' => round($quantity * (float) $item->rate, 2),
+                    'amount' => 0,
                     'kind' => PurchaseKind::Daily,
                     'trip_id' => $item->trip_id,
                     'created_by' => $by?->id,
                 ],
             );
 
-            $this->stock->syncPurchase($purchase);
+            $this->guarantee->sync($item, $purchase, $by);
             $this->markOrdersCollected($item);
 
             Activity::log(
                 'pickup.collected',
-                "Collected {$item->poultry_type->format($quantity)} of {$item->poultry_type->label()} from {$item->vendor->name}",
+                "Collected {$item->poultry_type->format($quantity)} of {$item->poultry_type->label()} from {$item->vendor->name}".($onGuarantee ? ' on guarantee' : ''),
                 $item,
                 user: $by,
             );
@@ -364,6 +382,7 @@ class PurchasePlanService
                 'collected_quantity' => null,
                 'collected_at' => null,
                 'collected_by' => null,
+                ...self::NO_GUARANTEE_RESULT,
             ]);
 
             Activity::log('pickup.reopened', "Undid the collection from {$item->vendor->name}", $item);

@@ -8,12 +8,7 @@ import type {
     StockMode,
 } from '@/components/purchasing/plan-add-dialog';
 import { t } from '@/lib/i18n';
-import {
-    formatDeliveryQty,
-    formatQty,
-    formatQtyLong,
-    POULTRY,
-} from '@/lib/poultry';
+import { formatQty, formatQtyLong, POULTRY } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 
 const MODES: {
@@ -124,7 +119,7 @@ function StockFields({
                         {t('Customers ordered')}
                     </dt>
                     <dd className="mt-0.5 text-lg font-bold tabular-nums">
-                        {formatDeliveryQty(type, need.ordered)}
+                        {formatQtyLong(type, need.ordered)}
                     </dd>
                 </div>
             </dl>

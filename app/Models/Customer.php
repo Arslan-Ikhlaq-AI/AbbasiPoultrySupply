@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
+use App\Enums\Unit;
 use App\Models\Concerns\HasFormLink;
 use App\Support\PhoneNumber;
 use Database\Factories\CustomerFactory;
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property string $breeder_discount
  * @property string $breeder_discount_unit
  * @property string $layer_discount
+ * @property string $broiler_kg_per_maund the kg of broiler they get for a maund (we buy 40)
  * @property bool $is_active
  * @property bool $needs_review
  * @property string $source
@@ -45,6 +47,7 @@ use Illuminate\Support\Carbon;
     'name', 'phone', 'contact_person', 'address', 'area', 'notes',
     'opening_balance', 'credit_limit', 'is_active', 'needs_review', 'source',
     'broiler_discount', 'broiler_discount_unit', 'breeder_discount', 'breeder_discount_unit', 'layer_discount',
+    'broiler_kg_per_maund',
     'usual_driver_id',
 ])]
 class Customer extends Model
@@ -62,6 +65,7 @@ class Customer extends Model
         'breeder_discount' => 0,
         'breeder_discount_unit' => 'kg',
         'layer_discount' => 0,
+        'broiler_kg_per_maund' => Unit::DELIVERY_KG_PER_MAUND,
     ];
 
     protected function casts(): array
@@ -74,6 +78,7 @@ class Customer extends Model
             'broiler_discount' => 'decimal:2',
             'breeder_discount' => 'decimal:2',
             'layer_discount' => 'decimal:2',
+            'broiler_kg_per_maund' => 'decimal:2',
             'is_active' => 'boolean',
             'needs_review' => 'boolean',
         ];

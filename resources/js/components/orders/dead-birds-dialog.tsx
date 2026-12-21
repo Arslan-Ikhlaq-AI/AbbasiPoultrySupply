@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { Field, FormDialog, TypeBadge } from '@/components/app';
+import {
+    Field,
+    FormDialog,
+    moneyInputClass,
+    RupeePrefix,
+    TypeBadge,
+} from '@/components/app';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { formatRupees } from '@/lib/format';
@@ -28,8 +35,12 @@ export type DeadBirdsTarget = {
         poultry_type: PoultryType;
         /** Handed over, as stored (kg / pieces). */
         delivered_quantity: number;
+        /** The kg this customer gets for a maund of broiler. */
+        kg_per_maund: number;
         /** Already written down as dead, as stored. */
         dead_quantity: number;
+        /** Taken off for them, typed by hand; null = by the rate. */
+        manual_dead_amount: number | null;
         /** What the customer pays per stored kg / piece. */
         net_rate: number | null;
     }[];
@@ -38,7 +49,7 @@ export type DeadBirdsTarget = {
 /**
  * "Dead birds": the customer called after the delivery and some birds were
  * dead. Type the weight they said (kg on their scale; pieces for layer) and
- * the bill comes down. Used on the Orders page and on the collection list.
+ * the bill comes down by the rate, or by an amount typed by hand. Used on the Orders page and on the collection list.
  */
 export function DeadBirdsDialog({
     order,
@@ -87,36 +98,55 @@ function DeadBirdsFields({
                 item.id,
                 item.dead_quantity > 0
                     ? String(
-                          deliveryWeight(item.poultry_type, item.dead_quantity),
+                          deliveryWeight(
+                              item.poultry_type,
+                              item.dead_quantity,
+                              item.kg_per_maund,
+                          ),
                       )
                     : '',
             ]),
         ),
     );
 
-    /** The typed weight as it is stored (broiler: 38 kg in the hand is 40). */
+    // Money to take off, typed by hand. Not in the list = by the rate.
+    const [amounts, setAmounts] = useState<Record<number, string>>(() =>
+        Object.fromEntries(
+            order.items
+                .filter((item) => item.manual_dead_amount !== null)
+                .map((item) => [item.id, String(item.manual_dead_amount)]),
+        ),
+    );
+
+    /** The typed weight as it is stored (broiler: a maund in the hand, 38 kg or so, is 40). */
     const stored = (item: DeadBirdsTarget['items'][number]): number => {
         const value = Number(typed[item.id]);
 
         return typed[item.id] !== '' && Number.isFinite(value) && value > 0
-            ? fromDeliveryWeight(item.poultry_type, value)
+            ? fromDeliveryWeight(item.poultry_type, value, item.kg_per_maund)
             : 0;
     };
 
-    const full = order.items.reduce(
-        (sum, item) => sum + item.delivered_quantity * (item.net_rate ?? 0),
-        0,
-    );
-    const off = order.items.reduce(
-        (sum, item) =>
-            sum +
-            Math.min(stored(item), item.delivered_quantity) *
-                (item.net_rate ?? 0),
-        0,
-    );
+    /** The bill of one line before anything is taken off. */
+    const lineBill = (item: DeadBirdsTarget['items'][number]): number =>
+        Math.round(item.delivered_quantity * (item.net_rate ?? 0) * 100) / 100;
+
+    const offByRate = (item: DeadBirdsTarget['items'][number]): number =>
+        Math.min(stored(item), item.delivered_quantity) * (item.net_rate ?? 0);
+
+    /** Typed by hand (only counts once a weight is typed), or by the rate. */
+    const lineOff = (item: DeadBirdsTarget['items'][number]): number =>
+        stored(item) > 0 && item.id in amounts
+            ? Math.max(0, Number(amounts[item.id]) || 0)
+            : offByRate(item);
+
+    const full = order.items.reduce((sum, item) => sum + lineBill(item), 0);
+    const off = order.items.reduce((sum, item) => sum + lineOff(item), 0);
     const bill = Math.max(0, full - off);
     const tooMuch = order.items.some(
-        (item) => stored(item) > item.delivered_quantity + 0.005,
+        (item) =>
+            stored(item) > item.delivered_quantity + 0.005 ||
+            lineOff(item) > lineBill(item) + 0.5,
     );
     // Money already paid above the new bill goes back to the customer as credit.
     const credit = Math.max(0, order.paid - bill);
@@ -130,8 +160,10 @@ function DeadBirdsFields({
                     const max = deliveryWeight(
                         item.poultry_type,
                         item.delivered_quantity,
+                        item.kg_per_maund,
                     );
                     const over = stored(item) > item.delivered_quantity + 0.005;
+                    const byHand = item.id in amounts;
 
                     return (
                         <div
@@ -150,6 +182,7 @@ function DeadBirdsFields({
                                         quantity: formatDeliveryQty(
                                             item.poultry_type,
                                             item.delivered_quantity,
+                                            item.kg_per_maund,
                                         ),
                                         rate:
                                             item.net_rate === null
@@ -201,11 +234,93 @@ function DeadBirdsFields({
                                 </div>
                             </Field>
                             {stored(item) > 0 && !over && (
-                                <p className="text-xs font-semibold text-status-critical-text tabular-nums">
-                                    {t(':amount off the bill', {
-                                        amount: `−${formatRupees(Math.round(stored(item) * (item.net_rate ?? 0)))}`,
-                                    })}
-                                </p>
+                                <>
+                                    <p className="text-xs font-semibold text-status-critical-text tabular-nums">
+                                        {t(
+                                            byHand
+                                                ? 'By the rate it would be :amount'
+                                                : ':amount off the bill',
+                                            {
+                                                amount: `−${formatRupees(Math.round(offByRate(item)))}`,
+                                            },
+                                        )}
+                                    </p>
+                                    <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
+                                        <Checkbox
+                                            className="size-5 bg-card"
+                                            checked={byHand}
+                                            onCheckedChange={(checked) =>
+                                                setAmounts((all) => {
+                                                    const next = { ...all };
+
+                                                    if (checked === true) {
+                                                        next[item.id] = String(
+                                                            Math.round(
+                                                                offByRate(item),
+                                                            ) || '',
+                                                        );
+                                                    } else {
+                                                        delete next[item.id];
+                                                    }
+
+                                                    return next;
+                                                })
+                                            }
+                                        />
+                                        {t('Type the price by hand')}
+                                    </label>
+                                    {byHand && (
+                                        <Field
+                                            label={t('Take off for dead birds')}
+                                            htmlFor={`dead-amount-${item.id}`}
+                                            error={
+                                                errors[
+                                                    `items.${i}.dead_amount`
+                                                ] ??
+                                                (lineOff(item) >
+                                                lineBill(item) + 0.5
+                                                    ? t(
+                                                          'This is more than the bill (:amount).',
+                                                          {
+                                                              amount: formatRupees(
+                                                                  Math.round(
+                                                                      lineBill(
+                                                                          item,
+                                                                      ),
+                                                                  ),
+                                                              ),
+                                                          },
+                                                      )
+                                                    : undefined)
+                                            }
+                                            hint={t(
+                                                'Exactly this amount comes off the bill, whatever the rate says.',
+                                            )}
+                                        >
+                                            <div className="relative">
+                                                <RupeePrefix />
+                                                <Input
+                                                    id={`dead-amount-${item.id}`}
+                                                    name={`items[${i}][dead_amount]`}
+                                                    type="number"
+                                                    inputMode="decimal"
+                                                    min="0.01"
+                                                    step="0.01"
+                                                    required
+                                                    value={amounts[item.id]}
+                                                    onChange={(e) =>
+                                                        setAmounts((all) => ({
+                                                            ...all,
+                                                            [item.id]:
+                                                                e.target.value,
+                                                        }))
+                                                    }
+                                                    className={moneyInputClass}
+                                                />
+                                            </div>
+                                        </Field>
+                                    )}
+                                </>
                             )}
                         </div>
                     );

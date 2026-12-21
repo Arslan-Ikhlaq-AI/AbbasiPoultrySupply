@@ -7,6 +7,7 @@ import {
     EditDialog,
     RemoveDialog,
 } from '@/components/purchasing/pickup-dialogs';
+import { GuaranteeDialog } from '@/components/purchasing/guarantee';
 import {
     PlanAddDialog,
     stillNeeded,
@@ -77,6 +78,7 @@ export default function PurchasePlan({
     }>({ open: false, turn: 0, ids: [] });
     const [collecting, setCollecting] = useState<Pickup | null>(null);
     const [editing, setEditing] = useState<Pickup | null>(null);
+    const [finishing, setFinishing] = useState<Pickup | null>(null);
     const [removing, setRemoving] = useState<Pickup | null>(null);
 
     const items = plan.items;
@@ -84,6 +86,8 @@ export default function PurchasePlan({
     const pending = active.filter((i) => i.status === 'pending');
     const noDriver = pending.filter((i) => i.trip === null);
     const collected = active.filter((i) => i.status === 'collected');
+    // Taken on guarantee, and what to pay the vendor is not known yet.
+    const guarantees = active.filter((i) => i.guarantee?.finished === false);
     const short = needs.some((need) => stillNeeded(need) > 0);
     // A type that is short and has a vendor rate: the plan can fill itself.
     const canFill = needs.some(
@@ -109,7 +113,7 @@ export default function PurchasePlan({
     const done = [
         !short && (active.length > 0 || ordered),
         active.length > 0 && noDriver.length === 0,
-        active.length > 0 && pending.length === 0,
+        active.length > 0 && pending.length === 0 && guarantees.length === 0,
     ];
     const now = idle ? -1 : done.indexOf(false);
     const state = (i: number): StepState =>
@@ -146,10 +150,15 @@ export default function PurchasePlan({
             title: t('Collect'),
             icon: PackageCheck,
             state: state(2),
-            hint: t(':collected of :count collected', {
-                collected: collected.length,
-                count: active.length,
-            }),
+            hint:
+                pending.length === 0 && guarantees.length > 0
+                    ? t(':count guarantee to finish', {
+                          count: guarantees.length,
+                      })
+                    : t(':collected of :count collected', {
+                          collected: collected.length,
+                          count: active.length,
+                      }),
         },
     ];
 
@@ -227,6 +236,7 @@ export default function PurchasePlan({
                 <PlanCollect
                     items={items}
                     onCollect={setCollecting}
+                    onGuarantee={setFinishing}
                     onEdit={setEditing}
                     onRemove={setRemoving}
                 />
@@ -262,6 +272,11 @@ export default function PurchasePlan({
             <CollectDialog
                 item={collecting}
                 onClose={() => setCollecting(null)}
+            />
+            <GuaranteeDialog
+                item={finishing}
+                action={(id) => PurchasePlanController.finishGuarantee.form(id)}
+                onClose={() => setFinishing(null)}
             />
             <EditDialog item={editing} onClose={() => setEditing(null)} />
             <RemoveDialog item={removing} onClose={() => setRemoving(null)} />

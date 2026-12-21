@@ -94,7 +94,7 @@ class StockReportService
         $balances = $this->stock->balances();
 
         $purchases = Purchase::query()
-            ->with('vendor:id,name')
+            ->with('vendor:id,name', 'pickup')
             ->where('purchase_date', '>=', $from)
             ->where('purchase_date', '<', $this->nextDay($to))
             ->get();
@@ -111,6 +111,8 @@ class StockReportService
             // What a lost kg / piece cost: the average buying rate of these days, else the latest.
             $rate = $boughtQty > 0 ? round((float) $all->sum('amount') / $boughtQty, 4) : $this->stock->unitCost($type);
             $lostTotal = $flow['lost'] + $flow['lost_on_vehicles'];
+            // Birds that died on guarantee are the vendor's loss, not ours.
+            $lostToVendors = (float) $all->sum(fn (Purchase $p) => (float) $p->pickup?->died_quantity);
             $cameIn = $flow['bought'] + $flow['drivers_collected'];
             $unitCost = $this->stock->unitCost($type);
 
@@ -121,7 +123,7 @@ class StockReportService
                 ...$flow,
                 'lost_total' => round($lostTotal, 2),
                 'loss_rate' => $cameIn > 0 ? round($lostTotal / $cameIn * 100, 1) : null,
-                'loss_value' => round($lostTotal * ($rate ?? 0), 2),
+                'loss_value' => round(max(0, $lostTotal - $lostToVendors) * ($rate ?? 0), 2),
                 'cost_rate' => $rate,
                 'bulk' => [
                     'purchases' => $bulk->count(),
@@ -232,7 +234,7 @@ class StockReportService
         return [
             'bought' => $sum('warehouse', StockMovementType::Stocked, StockMovementType::Collected),
             'returned' => $sum('warehouse', StockMovementType::Returned),
-            'sent_out' => -$sum('warehouse', StockMovementType::Loaded, StockMovementType::Delivered) + 0.0,
+            'sent_out' => -$sum('warehouse', StockMovementType::Loaded, StockMovementType::Delivered, StockMovementType::VendorReturn) + 0.0,
             'lost' => -$sum('warehouse', StockMovementType::Loss) + 0.0,
             'corrected' => $sum('warehouse', StockMovementType::Adjustment),
             // With the drivers: not in the warehouse, but part of the day's picture.

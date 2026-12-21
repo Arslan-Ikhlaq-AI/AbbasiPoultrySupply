@@ -21,10 +21,14 @@ use Illuminate\Support\Carbon;
  * @property PoultryType $poultry_type
  * @property string $quantity
  * @property string|null $rate
+ * @property bool $on_guarantee We pay the vendor only for what is delivered (weak or ill birds)
  * @property int|null $trip_id
  * @property Carbon|null $sent_at When it went to the driver's app; null while the office is still preparing it
  * @property PickupStatus $status
  * @property string|null $collected_quantity
+ * @property string|null $died_quantity On guarantee: died, so the vendor is not paid for it
+ * @property string|null $given_back_quantity On guarantee: not sold, back at the vendor
+ * @property Carbon|null $guarantee_finished_at When the two above were filled in; null = still being sold
  * @property Carbon|null $collected_at
  * @property int|null $collected_by
  * @property string|null $note
@@ -33,8 +37,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $farm_phone
  */
 #[Fillable([
-    'purchase_plan_id', 'vendor_id', 'poultry_type', 'quantity', 'rate', 'trip_id', 'sent_at',
-    'status', 'collected_quantity', 'collected_at', 'collected_by', 'note',
+    'purchase_plan_id', 'vendor_id', 'poultry_type', 'quantity', 'rate', 'on_guarantee', 'trip_id', 'sent_at',
+    'status', 'collected_quantity', 'died_quantity', 'given_back_quantity', 'guarantee_finished_at', 'collected_at', 'collected_by', 'note',
     'farm_name', 'farm_address', 'farm_phone',
 ])]
 class PurchasePlanItem extends Model
@@ -42,7 +46,7 @@ class PurchasePlanItem extends Model
     /** @use HasFactory<PurchasePlanItemFactory> */
     use HasFactory;
 
-    protected $attributes = ['status' => 'pending'];
+    protected $attributes = ['status' => 'pending', 'on_guarantee' => false];
 
     protected function casts(): array
     {
@@ -51,7 +55,11 @@ class PurchasePlanItem extends Model
             'status' => PickupStatus::class,
             'quantity' => 'decimal:2',
             'rate' => 'decimal:4',
+            'on_guarantee' => 'boolean',
             'collected_quantity' => 'decimal:2',
+            'died_quantity' => 'decimal:2',
+            'given_back_quantity' => 'decimal:2',
+            'guarantee_finished_at' => 'datetime',
             'collected_at' => 'datetime',
             'sent_at' => 'datetime',
         ];
@@ -94,6 +102,25 @@ class PurchasePlanItem extends Model
     public function isSent(): bool
     {
         return $this->sent_at !== null;
+    }
+
+    /** Collected on guarantee, and nobody has said yet how much died or went back. */
+    public function isGuaranteeOpen(): bool
+    {
+        return $this->on_guarantee && $this->status === PickupStatus::Collected && $this->guarantee_finished_at === null;
+    }
+
+    /**
+     * What the vendor is paid for, in kg / pieces: all that was collected. On
+     * guarantee nothing until it is finished, then only what was delivered.
+     */
+    public function payableQuantity(): float
+    {
+        if ($this->status !== PickupStatus::Collected || $this->isGuaranteeOpen()) {
+            return 0.0;
+        }
+
+        return round(max(0, (float) $this->collected_quantity - (float) $this->died_quantity - (float) $this->given_back_quantity), 2);
     }
 
     /** Planned cost: quantity x rate. */

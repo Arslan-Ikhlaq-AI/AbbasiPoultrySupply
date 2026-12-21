@@ -4,17 +4,24 @@ import { useMemo, useState } from 'react';
 import OrderController from '@/actions/App/Http/Controllers/OrderController';
 import { DateNav, EmptyState, Page, Pill, TypeBadge } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { kgPerMaund } from '@/components/orders/kg-per-maund-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { t } from '@/lib/i18n';
 import {
+    deliveryWeight,
+    formatBaseQty,
     formatQty,
+    MAX_DELIVERY_KG,
+    MIN_DELIVERY_KG,
     POULTRY_TYPES,
+    toBase,
     toTrade,
     UNIT_LABEL,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { index as ordersIndex, quick as ordersQuick } from '@/routes/orders';
+import { cn } from '@/lib/utils';
 
 type Quantities = Record<PoultryType, number>;
 
@@ -22,6 +29,8 @@ type CustomerRow = {
     id: number;
     name: string;
     area: string | null;
+    /** The kg of broiler they usually get for a maund. */
+    kg_per_maund: number;
     /** Already ordered for this day (kg / pieces), or null. */
     ordered: Quantities | null;
     /** The last order before this day (kg / pieces), or null. */
@@ -51,6 +60,9 @@ export default function QuickOrders({
     customers: CustomerRow[];
 }) {
     const [typed, setTyped] = useState<Typed>({});
+    // Kg per maund changed by hand, for these orders only.
+    const [kgs, setKgs] = useState<Record<number, string>>({});
+    const kgText = (c: CustomerRow) => kgs[c.id] ?? String(c.kg_per_maund);
     const [search, setSearch] = useState('');
     const [saving, setSaving] = useState(false);
 
@@ -68,6 +80,7 @@ export default function QuickOrders({
         .filter((c) => c.ordered === null)
         .map((c) => ({
             customer_id: c.id,
+            kg_per_maund: number(typed[c.id]?.broiler) > 0 ? kgText(c) : null,
             items: POULTRY_TYPES.filter(
                 (p) => number(typed[c.id]?.[p.value]) > 0,
             ).map((p) => ({
@@ -89,6 +102,11 @@ export default function QuickOrders({
             0,
         ),
     })).filter((row) => row.total > 0);
+
+    const badKg = rows.some(
+        (row) =>
+            row.kg_per_maund !== null && kgPerMaund(row.kg_per_maund) === null,
+    );
 
     const canFill = customers.some(
         (c) => c.ordered === null && c.last !== null,
@@ -189,7 +207,7 @@ export default function QuickOrders({
                     />
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[640px] text-sm">
+                        <table className="w-full min-w-[760px] text-sm">
                             <thead className="bg-muted/50 text-xs font-semibold text-muted-foreground">
                                 <tr>
                                     <th className="px-4 py-3 text-start sm:px-5">
@@ -206,6 +224,9 @@ export default function QuickOrders({
                                             </span>
                                         </th>
                                     ))}
+                                    <th className="w-32 px-2 py-3 text-start">
+                                        {t('Broiler: kg per maund')}
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y">
@@ -225,27 +246,22 @@ export default function QuickOrders({
                                                     ? t('Order already made')
                                                     : c.last
                                                       ? t('Last time: :items', {
-                                                            items:
-                                                                POULTRY_TYPES.filter(
-                                                                    (p) =>
+                                                            items: POULTRY_TYPES.filter(
+                                                                (p) =>
+                                                                    c.last![
+                                                                        p.value
+                                                                    ] > 0,
+                                                            )
+                                                                .map((p) =>
+                                                                    formatQty(
+                                                                        p.value,
                                                                         c.last![
                                                                             p
                                                                                 .value
-                                                                        ] > 0,
-                                                                )
-                                                                    .map((p) =>
-                                                                        formatQty(
-                                                                            p.value,
-                                                                            c
-                                                                                .last![
-                                                                                p
-                                                                                    .value
-                                                                            ],
-                                                                        ),
-                                                                    )
-                                                                    .join(
-                                                                        ', ',
+                                                                        ],
                                                                     ),
+                                                                )
+                                                                .join(', '),
                                                         })
                                                       : (c.area ?? '')}
                                             </p>
@@ -296,6 +312,23 @@ export default function QuickOrders({
                                                 )}
                                             </td>
                                         ))}
+                                        <td className="px-2 py-2.5">
+                                            {!c.ordered && (
+                                                <KgBox
+                                                    customer={c}
+                                                    value={kgText(c)}
+                                                    maund={number(
+                                                        typed[c.id]?.broiler,
+                                                    )}
+                                                    onChange={(kg) =>
+                                                        setKgs((now) => ({
+                                                            ...now,
+                                                            [c.id]: kg,
+                                                        }))
+                                                    }
+                                                />
+                                            )}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -322,9 +355,17 @@ export default function QuickOrders({
                         </span>
                     ))}
                 </p>
+                {badKg && (
+                    <p className="text-sm font-semibold text-destructive">
+                        {t('Kg per maund must be from :min to :max.', {
+                            min: MIN_DELIVERY_KG,
+                            max: MAX_DELIVERY_KG,
+                        })}
+                    </p>
+                )}
                 <Button
                     onClick={save}
-                    disabled={rows.length === 0 || saving}
+                    disabled={rows.length === 0 || badKg || saving}
                     className="h-12 rounded-xl px-6 text-base font-bold shadow-md shadow-primary/20"
                 >
                     <Save />
@@ -332,5 +373,54 @@ export default function QuickOrders({
                 </Button>
             </div>
         </Page>
+    );
+}
+
+/** The kg of broiler this customer gets for a maund: theirs, or changed for this order. */
+function KgBox({
+    customer,
+    value,
+    maund,
+    onChange,
+}: {
+    customer: CustomerRow;
+    value: string;
+    /** Broiler typed in this row, to show what it comes to. */
+    maund: number;
+    onChange: (value: string) => void;
+}) {
+    const kg = kgPerMaund(value);
+
+    return (
+        <div className="grid gap-1">
+            <Input
+                inputMode="decimal"
+                value={value}
+                onChange={(e) =>
+                    onChange(
+                        e.target.value
+                            .replace(',', '.')
+                            .replace(/[^0-9.]/g, ''),
+                    )
+                }
+                aria-label={`${customer.name} ${t('Kg per maund')}`}
+                aria-invalid={kg === null || undefined}
+                className={cn(
+                    'h-11 w-24 rounded-xl text-base font-semibold tabular-nums',
+                    kg !== null &&
+                        kg !== customer.kg_per_maund &&
+                        'border-brand-orange text-brand-orange',
+                )}
+            />
+            {kg !== null && maund > 0 && (
+                <span className="text-xs font-medium text-muted-foreground tabular-nums">
+                    ={' '}
+                    {formatBaseQty(
+                        'broiler',
+                        deliveryWeight('broiler', toBase('broiler', maund), kg),
+                    )}
+                </span>
+            )}
+        </div>
     );
 }

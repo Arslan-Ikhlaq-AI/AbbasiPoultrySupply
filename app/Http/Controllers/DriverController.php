@@ -5,13 +5,16 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\EndTripRequest;
+use App\Http\Requests\GuaranteeRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\UnloadRequest;
+use App\Http\Requests\WeighedStockRequest;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
 use App\Models\User;
 use App\Services\DriverTaskService;
+use App\Services\GuaranteeService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
@@ -37,9 +40,20 @@ class DriverController extends Controller
     public function collect(StockQuantityRequest $request, PurchasePlanItem $item, DriverTaskService $tasks, PurchasePlanService $plans): RedirectResponse
     {
         $tasks->authorizePickup($this->user($request), $item);
-        $plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'));
+        $plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'), $request->onGuarantee());
 
         $this->toast(__('Collected from :name.', ['name' => $item->vendor->name]));
+
+        return to_route('driver.index');
+    }
+
+    /** Taken on guarantee: how much died and how much the driver gave back to the vendor. */
+    public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $item, DriverTaskService $tasks, GuaranteeService $guarantee): RedirectResponse
+    {
+        $tasks->authorizePickup($this->user($request), $item);
+        $guarantee->finish($item, $request->died(), $request->givenBack(), $request->user());
+
+        $this->toast(__('Guarantee of :name finished.', ['name' => $item->vendor->name]));
 
         return to_route('driver.index');
     }
@@ -87,7 +101,7 @@ class DriverController extends Controller
     }
 
     /** Unsold stock the driver has brought back. */
-    public function storeReturn(StockQuantityRequest $request, DriverTaskService $tasks, StockService $stock): RedirectResponse
+    public function storeReturn(WeighedStockRequest $request, DriverTaskService $tasks, StockService $stock): RedirectResponse
     {
         $trip = $tasks->returnTrip($this->user($request), $request->integer('trip_id') ?: null);
 

@@ -2,7 +2,9 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\PickupStatus;
 use App\Models\PurchasePlanItem;
+use App\Services\GuaranteeService;
 use App\Support\Farm;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -31,6 +33,13 @@ class PickupResource extends JsonResource
             'status' => $this->status->value,
             'collected_quantity' => $this->collected_quantity === null ? null : (float) $this->collected_quantity,
             'collected_at' => $this->collected_at?->toIso8601String(),
+            // The vendor is paid only for what is delivered (weak or ill birds).
+            'on_guarantee' => (bool) $this->on_guarantee,
+            // On guarantee and collected: {finished, died, given_back, open_orders}. Until it is
+            // finished the two quantities are a suggestion, worked out from the trip.
+            'guarantee' => $this->guarantee(),
+            // What the vendor is paid for, in kg / pieces: 0 until collected, and until a guarantee is finished.
+            'payable_quantity' => $this->payableQuantity(),
             // Who entered the collected amount (the driver's or office user's name), when loaded.
             'collected_by' => $this->relationLoaded('collector') ? $this->collector?->name : null,
             // When it went to the driver's app: as soon as it has a driver and a rate. Null until then.
@@ -51,5 +60,19 @@ class PickupResource extends JsonResource
                 ? (new TripResource($this->trip))->resolve($request)
                 : null,
         ];
+    }
+
+    /**
+     * @return array{finished: bool, died: float, given_back: float, open_orders: int}|null
+     */
+    private function guarantee(): ?array
+    {
+        if (! $this->on_guarantee || $this->status !== PickupStatus::Collected) {
+            return null;
+        }
+
+        return $this->guarantee_finished_at === null
+            ? ['finished' => false, ...app(GuaranteeService::class)->suggestion($this->resource)]
+            : ['finished' => true, 'died' => (float) $this->died_quantity, 'given_back' => (float) $this->given_back_quantity, 'open_orders' => 0];
     }
 }

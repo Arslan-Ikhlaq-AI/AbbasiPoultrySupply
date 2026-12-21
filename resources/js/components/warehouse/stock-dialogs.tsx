@@ -30,7 +30,7 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { t } from '@/lib/i18n';
 import { tripLabel } from '@/lib/trips';
-import { formatQty, formatQtyLong, POULTRY, UNIT_LABEL } from '@/lib/poultry';
+import { formatQty, formatQtyLong } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import type { Trip } from '@/types/app';
@@ -61,10 +61,13 @@ function TripSelect({
     id,
     trips,
     noneLabel,
+    onChange,
 }: {
     id: string;
     trips: Trip[];
     noneLabel: string;
+    /** The chosen trip, or null for "no driver". */
+    onChange?: (tripId: string | null) => void;
 }) {
     const [value, setValue] = useState('none');
 
@@ -75,7 +78,13 @@ function TripSelect({
                 name="trip_id"
                 value={value === 'none' ? '' : value}
             />
-            <Select value={value} onValueChange={setValue}>
+            <Select
+                value={value}
+                onValueChange={(next) => {
+                    setValue(next);
+                    onChange?.(next === 'none' ? null : next);
+                }}
+            >
                 <SelectTrigger id={id} className="h-12 w-full">
                     <SelectValue />
                 </SelectTrigger>
@@ -137,9 +146,17 @@ function ReturnFields({ trips, errors }: { trips: Trip[]; errors: Errors }) {
             <Field
                 label={t('How much?')}
                 htmlFor="return-quantity"
-                error={errors.quantity ?? errors.unit}
+                error={errors.quantity ?? errors.weight ?? errors.unit}
             >
-                <QuantityInput id="return-quantity" type={type} autoFocus />
+                {/* It comes off a vehicle, so a kg is weight after the road. */}
+                <QuantityInput
+                    key={type}
+                    id="return-quantity"
+                    type={type}
+                    weightName="weight"
+                    delivery
+                    autoFocus
+                />
             </Field>
 
             <Field
@@ -221,6 +238,7 @@ function LossFields({ trips, errors }: { trips: Trip[]; errors: Errors }) {
     const [type, setType] = useState<PoultryType>('broiler');
     const [reason, setReason] = useState<LossReason>('dead');
     const [details, setDetails] = useState('');
+    const [onVehicle, setOnVehicle] = useState(false);
 
     const label = LOSS_REASONS.find((r) => r.value === reason)?.label ?? '';
     const text = details.trim();
@@ -241,9 +259,18 @@ function LossFields({ trips, errors }: { trips: Trip[]; errors: Errors }) {
             <Field
                 label={t('How much?')}
                 htmlFor="loss-quantity"
-                error={errors.quantity ?? errors.unit}
+                error={errors.quantity ?? errors.weight ?? errors.unit}
             >
-                <QuantityInput id="loss-quantity" type={type} autoFocus />
+                {/* On a vehicle a kg is weight after the road; in the warehouse it is as stored. */}
+                <QuantityInput
+                    key={type}
+                    id="loss-quantity"
+                    type={type}
+                    inKg
+                    weightName={onVehicle ? 'weight' : undefined}
+                    delivery={onVehicle}
+                    autoFocus
+                />
             </Field>
 
             <Field label={t('Why?')} error={errors.reason}>
@@ -309,6 +336,7 @@ function LossFields({ trips, errors }: { trips: Trip[]; errors: Errors }) {
                     id="loss-trip"
                     trips={trips}
                     noneLabel={t('In the warehouse')}
+                    onChange={(tripId) => setOnVehicle(tripId !== null)}
                 />
             </Field>
 
@@ -408,9 +436,7 @@ function CountFields({
             </div>
 
             <Field
-                label={t('How much is really there? (:unit)', {
-                    unit: UNIT_LABEL[POULTRY[type].tradeUnit],
-                })}
+                label={t('How much is really there?')}
                 htmlFor="count-counted"
                 error={errors.counted ?? errors.unit}
             >
@@ -419,6 +445,7 @@ function CountFields({
                     id="count-counted"
                     type={type}
                     name="counted"
+                    inKg
                     autoFocus
                     onChange={setCounted}
                 />

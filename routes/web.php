@@ -18,6 +18,7 @@ use App\Http\Controllers\FormLinks\VendorRateFormController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
+use App\Http\Controllers\PreviousAmountController;
 use App\Http\Controllers\PurchasePlanController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SellingRateController;
@@ -84,6 +85,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('purchase-plan/items/{item}', [PurchasePlanController::class, 'destroyItem'])->name('purchase-plan.items.destroy');
         Route::post('purchase-plan/items/{item}/assign', [PurchasePlanController::class, 'assignItem'])->name('purchase-plan.items.assign');
         Route::post('purchase-plan/items/{item}/collect', [PurchasePlanController::class, 'collectItem'])->name('purchase-plan.items.collect');
+        Route::post('purchase-plan/items/{item}/guarantee', [PurchasePlanController::class, 'finishGuarantee'])->name('purchase-plan.items.guarantee');
         Route::post('purchase-plan/items/{item}/undo', [PurchasePlanController::class, 'undoCollect'])->name('purchase-plan.items.undo');
         // Giving a pickup to a driver puts it on their phone: there is no confirm or send step.
         Route::post('purchase-plan/{plan}/assign', [PurchasePlanController::class, 'assignDriver'])->name('purchase-plan.assign');
@@ -131,6 +133,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('orders/{order}/fail', [OrderController::class, 'fail'])->name('orders.fail');
         Route::post('orders/{order}/reopen', [OrderController::class, 'reopen'])->name('orders.reopen');
         Route::post('orders/{order}/rates', [OrderController::class, 'rates'])->name('orders.rates');
+        // The bill typed by hand, before or after delivery.
+        Route::post('orders/{order}/bill', [OrderController::class, 'bill'])->name('orders.bill');
 
         // 4. Drivers and vehicles: who we have, and who drives what today
         Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
@@ -237,6 +241,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settlements/accounts', [SettlementController::class, 'accounts'])->name('settlements.accounts');
         // Every trip (one vehicle with all its drivers) for the chosen days.
         Route::get('settlements/trips', [SettlementController::class, 'trips'])->name('settlements.trips');
+        // The previous amount of a day: typed in by hand, or carried over from the day before again.
+        Route::post('previous-amount', [PreviousAmountController::class, 'store'])->name('previous-amount.store');
+        Route::post('previous-amount/clear', [PreviousAmountController::class, 'clear'])->name('previous-amount.clear');
         Route::post('settlements/{kind}/settle', [SettlementController::class, 'settle'])->whereIn('kind', ['driver', 'account'])->name('settlements.settle');
         Route::post('settlements/{kind}/unsettle', [SettlementController::class, 'unsettle'])->whereIn('kind', ['driver', 'account'])->name('settlements.unsettle');
     });
@@ -264,6 +271,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('allow:driver,operations')->prefix('driver')->name('driver.')->group(function () {
         Route::get('/', [DriverController::class, 'index'])->name('index');
         Route::post('pickups/{item}/collect', [DriverController::class, 'collect'])->name('collect');
+        Route::post('pickups/{item}/guarantee', [DriverController::class, 'finishGuarantee'])->name('guarantee');
         Route::post('orders/{order}/start', [DriverController::class, 'start'])->name('start');
         Route::post('orders/{order}/deliver', [DriverController::class, 'deliver'])->name('deliver');
         Route::post('orders/{order}/fail', [DriverController::class, 'fail'])->name('fail');

@@ -27,6 +27,8 @@ type UpcomingOrder = {
         poultry_type: PoultryType;
         quantity: number;
         trade_quantity: number;
+        /** The kg of broiler they get for a maund. */
+        kg_per_maund: number;
     }[];
 };
 
@@ -47,10 +49,9 @@ const EMPTY: Record<PoultryType, string> = {
 };
 
 /** The form filled with an order they already have, so they can change it. */
-function quantitiesOf(order: UpcomingOrder | undefined): Record<
-    PoultryType,
-    string
-> {
+function quantitiesOf(
+    order: UpcomingOrder | undefined,
+): Record<PoultryType, string> {
     const filled = { ...EMPTY };
 
     order?.items.forEach((item) => {
@@ -285,6 +286,7 @@ function Upcoming({ orders }: { orders: UpcomingOrder[] }) {
                                     {formatDeliveryQty(
                                         item.poultry_type,
                                         item.quantity,
+                                        item.kg_per_maund,
                                     )}
                                 </li>
                             ))}

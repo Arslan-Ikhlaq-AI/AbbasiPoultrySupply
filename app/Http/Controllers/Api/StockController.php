@@ -7,7 +7,7 @@ use App\Enums\PurchaseKind;
 use App\Enums\Unit;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\BulkPurchaseRequest;
-use App\Http\Requests\StockQuantityRequest;
+use App\Http\Requests\WeighedStockRequest;
 use App\Http\Resources\PurchaseResource;
 use App\Http\Resources\StockMovementResource;
 use App\Models\Purchase;
@@ -63,7 +63,7 @@ class StockController extends Controller
         );
     }
 
-    public function storeReturn(StockQuantityRequest $request): JsonResponse
+    public function storeReturn(WeighedStockRequest $request): JsonResponse
     {
         $trip = $this->maybe(Trip::class, $request->validated('trip_id'));
 
@@ -72,7 +72,7 @@ class StockController extends Controller
         ));
     }
 
-    public function storeLoss(StockQuantityRequest $request): JsonResponse
+    public function storeLoss(WeighedStockRequest $request): JsonResponse
     {
         $request->validate(['reason' => ['required', 'string', 'max:500']]);
         $trip = $this->maybe(Trip::class, $request->validated('trip_id'));

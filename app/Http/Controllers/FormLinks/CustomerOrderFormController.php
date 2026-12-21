@@ -63,6 +63,7 @@ class CustomerOrderFormController extends Controller
                 'items' => $order->items->map(fn (OrderItem $item) => [
                     'poultry_type' => $item->poultry_type->value,
                     'quantity' => (float) $item->quantity,
+                    'kg_per_maund' => (float) $item->kg_per_maund,
                     // As typed in the form: broiler in maund, breeder in kg, layer in pieces.
                     'trade_quantity' => $item->poultry_type->toTrade($item->quantity),
                 ])->values(),

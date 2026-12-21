@@ -55,6 +55,18 @@ class Purchase extends Model
         return $this->belongsTo(Trip::class);
     }
 
+    /** @return BelongsTo<PurchasePlanItem, $this> */
+    public function pickup(): BelongsTo
+    {
+        return $this->belongsTo(PurchasePlanItem::class, 'purchase_plan_item_id');
+    }
+
+    /** What came from the vendor, in kg / pieces. On guarantee that can be more than what is paid for. */
+    public function taken(): float
+    {
+        return $this->pickup?->on_guarantee ? (float) $this->pickup->collected_quantity : (float) $this->quantity;
+    }
+
     /** What reached the warehouse, in kg / pieces. */
     public function received(): float
     {

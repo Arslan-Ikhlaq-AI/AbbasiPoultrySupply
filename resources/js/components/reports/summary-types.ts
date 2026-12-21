@@ -1,5 +1,6 @@
 import type { PoultryType } from '@/lib/poultry';
 import type { OrderStatus } from '@/types/app';
+import type { RangeBalance } from './running-amount';
 
 type MethodRow = {
     method: string;
@@ -161,6 +162,7 @@ export type OverallReport = {
         driver_payments: number;
         net_profit: number;
     };
+    balance: RangeBalance;
     now: {
         outstanding: number;
         customers_owing: number;

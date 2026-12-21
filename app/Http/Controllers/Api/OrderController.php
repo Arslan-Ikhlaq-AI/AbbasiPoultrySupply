@@ -113,6 +113,7 @@ class OrderController extends Controller
             $request->validated('note'),
             $request->partial(),
             $request->emptied($order),
+            $request->bill(),
         ));
     }
 
@@ -123,7 +124,7 @@ class OrderController extends Controller
         return $this->resource($this->orders->fail($order, $data['reason'], $request->user()));
     }
 
-    /** POST /orders/{order}/dead  {items: [{id, dead_quantity}], note}: birds found dead come off the bill. */
+    /** POST /orders/{order}/dead  {items: [{id, dead_quantity, dead_amount?}], note}: birds found dead come off the bill. */
     public function dead(DeadBirdsRequest $request, Order $order): OrderResource
     {
         return $this->resource($this->orders->reportDead(
@@ -131,6 +132,7 @@ class OrderController extends Controller
             $request->quantities($order),
             $request->note(),
             $request->user(),
+            $request->amounts(),
         ));
     }
 

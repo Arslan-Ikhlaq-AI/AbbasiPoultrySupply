@@ -47,6 +47,7 @@ Route::prefix('v1')->name('api.')->group(function () {
         Route::middleware('allow:driver,operations')->prefix('driver')->name('driver.')->group(function () {
             Route::get('tasks', [DriverTaskController::class, 'index'])->name('tasks');
             Route::post('pickups/{pickup}/collect', [DriverTaskController::class, 'collect'])->name('pickups.collect');
+            Route::post('pickups/{pickup}/guarantee', [DriverTaskController::class, 'finishGuarantee'])->name('pickups.guarantee');
             Route::post('orders/{order}/start', [DriverTaskController::class, 'start'])->name('orders.start');
             Route::post('orders/{order}/deliver', [DriverTaskController::class, 'deliver'])->name('orders.deliver');
             Route::post('orders/{order}/fail', [DriverTaskController::class, 'fail'])->name('orders.fail');
@@ -83,6 +84,7 @@ Route::prefix('v1')->name('api.')->group(function () {
                 Route::delete('/', [PurchasePlanController::class, 'destroyItem'])->name('destroy');
                 Route::post('assign', [PurchasePlanController::class, 'assignItem'])->name('assign');
                 Route::post('collect', [PurchasePlanController::class, 'collectItem'])->name('collect');
+                Route::post('guarantee', [PurchasePlanController::class, 'finishGuarantee'])->name('guarantee');
                 Route::post('undo', [PurchasePlanController::class, 'undoCollect'])->name('undo');
             });
 

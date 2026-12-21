@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Enums\PaymentMethod;
+use App\Enums\PickupStatus;
+use App\Http\Resources\PickupResource;
+use App\Models\PurchasePlanItem;
 use App\Models\Vendor;
 use App\Models\VendorPayment;
 use App\Services\PurchaseService;
@@ -111,6 +114,14 @@ class VendorPaymentController extends Controller
                     'amount' => round((float) ($paidInRange[$m->value]->total ?? 0), 2),
                 ])->values(),
             ],
+            // Taken on guarantee and not finished: what we owe for these is not in the balances yet.
+            'guarantees' => PickupResource::collection(PurchasePlanItem::query()
+                ->with('vendor', 'plan', 'trip.driver', 'trip.vehicle')
+                ->where('on_guarantee', true)
+                ->where('status', PickupStatus::Collected)
+                ->whereNull('guarantee_finished_at')
+                ->oldest('collected_at')
+                ->get())->resolve($request),
             'vendorOptions' => Vendor::query()->orderBy('name')->get(['id', 'name'])->map(fn (Vendor $v) => ['value' => (string) $v->id, 'label' => $v->name]),
             'methods' => collect(PaymentMethod::cases())->map(fn (PaymentMethod $m) => ['value' => $m->value, 'label' => $m->label()]),
         ]);

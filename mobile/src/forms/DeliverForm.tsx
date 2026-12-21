@@ -9,7 +9,7 @@ import {
     rupees,
     unitFor,
     weighedBase,
-    WEIGHT_RULE,
+    weightRule,
 } from '../format';
 import { colors } from '../theme';
 import type { Order } from '../types';
@@ -61,7 +61,12 @@ export function DeliverForm({
 
         return typed === null
             ? null
-            : weighedBase(item.poultry_type, typed, values[item.id].unit);
+            : weighedBase(
+                  item.poultry_type,
+                  typed,
+                  values[item.id].unit,
+                  item.kg_per_maund,
+              );
     };
 
     /** How much less than the order (0 when it is all there). */
@@ -70,6 +75,8 @@ export function DeliverForm({
 
         return base === null ? 0 : Math.max(0, item.quantity - base);
     };
+
+    const broiler = order.items.find((i) => i.poultry_type === 'broiler');
 
     // Shown as a guide; the server works out the real bill.
     const bill = order.items.reduce(
@@ -122,12 +129,17 @@ export function DeliverForm({
                         <TypeBadge type={item.poultry_type} />
                         <Text style={styles.ordered}>
                             Ordered{' '}
-                            {deliveryQuantity(item.poultry_type, item.quantity)}
+                            {deliveryQuantity(
+                                item.poultry_type,
+                                item.quantity,
+                                item.kg_per_maund,
+                            )}
                         </Text>
                     </View>
                     <QuantityField
                         delivery
                         weigh
+                        kgPerMaund={item.kg_per_maund}
                         type={item.poultry_type}
                         value={values[item.id]}
                         onChange={(value) =>
@@ -164,7 +176,7 @@ export function DeliverForm({
                             <View style={{ flex: 1 }}>
                                 <Text style={styles.tickTitle}>
                                     The vehicle had no more (
-                                    {missing(item.poultry_type, short(item))}{' '}
+                                    {missing(item, short(item))}{' '}
                                     short)
                                 </Text>
                                 <Text style={styles.ordered}>
@@ -178,9 +190,9 @@ export function DeliverForm({
                 </View>
             ))}
 
-            {order.items.some((item) => item.poultry_type === 'broiler') && (
+            {broiler && (
                 <Text style={styles.ordered}>
-                    {WEIGHT_RULE} The bill is for the full maund.
+                    {weightRule(broiler.kg_per_maund)} The bill is for the full maund.
                 </Text>
             )}
 
@@ -222,12 +234,12 @@ export function DeliverForm({
 }
 
 /** "8 kg", "5 pcs": how much less than the order, as the customer counts it. */
-function missing(type: Order['items'][number]['poultry_type'], base: number) {
-    const unit = unitFor(type);
+function missing(item: Order['items'][number], base: number) {
+    const unit = unitFor(item.poultry_type);
 
     return unit === 'piece'
         ? `${base} pcs`
-        : `${Number(deliveryWeight(type, base).toFixed(2))} kg`;
+        : `${Number(deliveryWeight(item.poultry_type, base, item.kg_per_maund).toFixed(2))} kg`;
 }
 
 const styles = StyleSheet.create({

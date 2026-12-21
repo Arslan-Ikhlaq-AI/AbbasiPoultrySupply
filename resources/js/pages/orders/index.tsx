@@ -45,6 +45,7 @@ import { SourceMark } from '@/components/customers/customer-marks';
 import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
 import { DeadBirdsDialog } from '@/components/orders/dead-birds-dialog';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
+import { BillDialog } from '@/components/orders/manual-bill';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -130,6 +131,8 @@ export default function Orders({
     const [cancelling, setCancelling] = useState<Order | null>(null);
     const [deleting, setDeleting] = useState<Order | null>(null);
     const [fixingRates, setFixingRates] = useState<Order | null>(null);
+    // The bill of this order is being typed by hand.
+    const [billing, setBilling] = useState<Order | null>(null);
     // The customer called: some birds of this delivery were dead.
     const [deadBirds, setDeadBirds] = useState<Order | null>(null);
     // The orders being given to a driver: the ticked ones, or one from its row.
@@ -471,6 +474,7 @@ export default function Orders({
                                     onCancel={() => setCancelling(order)}
                                     onDelete={() => setDeleting(order)}
                                     onFixRates={() => setFixingRates(order)}
+                                    onSetBill={() => setBilling(order)}
                                     onDeadBirds={() => setDeadBirds(order)}
                                     onAssign={() => setAssigning([order])}
                                 />
@@ -513,6 +517,14 @@ export default function Orders({
                 order={delivering}
                 onClose={() => setDelivering(null)}
                 action={(id) => OrderController.deliver.form(id)}
+                canSetBill
+            />
+
+            {/* The bill typed by hand, before or after delivery */}
+            <BillDialog
+                order={billing}
+                onClose={() => setBilling(null)}
+                action={(id) => OrderController.bill.form(id)}
             />
 
             {/* Birds found dead after the delivery come off the bill */}
@@ -528,8 +540,10 @@ export default function Orders({
                             id: item.id,
                             poultry_type: item.poultry_type,
                             delivered_quantity: item.delivered_quantity ?? 0,
+                            kg_per_maund: item.kg_per_maund,
                             dead_quantity: item.dead_quantity,
-                            net_rate: item.net_rate,
+                            manual_dead_amount: item.manual_dead_amount,
+                            net_rate: item.billed_rate,
                         })),
                     }
                 }
@@ -864,6 +878,7 @@ function OrderRow({
     onCancel,
     onDelete,
     onFixRates,
+    onSetBill,
     onDeadBirds,
     onAssign,
 }: {
@@ -875,6 +890,8 @@ function OrderRow({
     onCancel: () => void;
     onDelete: () => void;
     onFixRates: () => void;
+    /** Type the bill by hand. */
+    onSetBill: () => void;
     onDeadBirds: () => void;
     /** Give this one order to a driver (or another driver). */
     onAssign: () => void;
@@ -974,6 +991,7 @@ function OrderRow({
                                       delivered_quantity: formatDeliveryQty(
                                           item.poultry_type,
                                           item.delivered_quantity,
+                                          item.kg_per_maund,
                                       ),
                                       quantity: formatQty(
                                           item.poultry_type,
@@ -983,6 +1001,7 @@ function OrderRow({
                                 : formatDeliveryQty(
                                       item.poultry_type,
                                       item.quantity,
+                                      item.kg_per_maund,
                                   )}
                         </span>
                         {delivered && item.dead_quantity > 0 && (
@@ -1093,11 +1112,16 @@ function OrderRow({
                               </span>
                           )
                         : amount > 0
-                          ? waiting
+                          ? waiting && order.manual_amount === null
                               ? t('on last rate')
                               : t('expected')
                           : t('no rate yet')}
                 </p>
+                {(open || delivered) && order.manual_amount !== null && (
+                    <p className="text-[11px] font-semibold text-muted-foreground">
+                        {t('typed by hand')}
+                    </p>
+                )}
                 {order.dead_amount > 0 && (
                     <p
                         className="text-[11px] font-semibold text-status-critical-text tabular-nums"
@@ -1214,6 +1238,10 @@ function OrderRow({
                                         {t('Delivery failed')}
                                     </DropdownMenuItem>
                                 )}
+                                <DropdownMenuItem onSelect={onSetBill}>
+                                    <Wallet />
+                                    {t('Set the bill')}
+                                </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem
                                     onSelect={onCancel}
@@ -1223,6 +1251,12 @@ function OrderRow({
                                     {t('Cancel order')}
                                 </DropdownMenuItem>
                             </>
+                        )}
+                        {delivered && (
+                            <DropdownMenuItem onSelect={onSetBill}>
+                                <Wallet />
+                                {t('Set the bill')}
+                            </DropdownMenuItem>
                         )}
                         {delivered && (
                             <DropdownMenuItem onSelect={onFixRates}>

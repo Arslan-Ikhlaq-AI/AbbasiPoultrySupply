@@ -28,6 +28,8 @@ class PlanItemRequest extends FormRequest
             ...$this->quantityRules(),
             // Rs per kg / per piece. Empty = use the vendor's rate for the day.
             'rate' => ['nullable', 'numeric', 'gt:0', 'max:100000'],
+            // The vendor is paid only for what is delivered. Left out = no (or unchanged).
+            'on_guarantee' => ['sometimes', 'boolean'],
             'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
             'note' => ['nullable', 'string', 'max:500'],
         ];

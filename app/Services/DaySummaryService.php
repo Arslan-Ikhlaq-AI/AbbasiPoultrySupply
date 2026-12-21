@@ -29,12 +29,9 @@ use Illuminate\Support\Collection;
  */
 class DaySummaryService
 {
-    /** @var array<string, float> The last known buying rate per type, looked up once. */
-    private array $lastCost = [];
-
     public function __construct(
         private readonly SettlementService $settlements,
-        private readonly StockService $stock,
+        private readonly PreviousAmountService $previous,
     ) {}
 
     /**
@@ -54,6 +51,8 @@ class DaySummaryService
 
         return [
             'day' => $summary,
+            // What we already had + the profit of the day = what we have now.
+            'balance' => $this->withNext($summary),
             'types' => $this->types($date),
             // The driver settlement: what each driver picked up and delivered.
             'delivered' => [
@@ -79,6 +78,33 @@ class DaySummaryService
                 'account' => $this->settled(SettlementKind::Account, $date),
             ],
             'month' => $days,
+        ];
+    }
+
+    /**
+     * The running amount of one day: previous amount + net profit = total, and
+     * what the next day starts with when a person set it.
+     *
+     * @return array{date: string, previous: float, profit: float, total: float, set: array<string, mixed>|null, next: array<string, mixed>|null}
+     */
+    public function balance(string $date): array
+    {
+        return $this->withNext($this->days($date, $date)['rows'][0]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $row  a row of days()
+     * @return array{date: string, previous: float, profit: float, total: float, set: array<string, mixed>|null, next: array<string, mixed>|null}
+     */
+    private function withNext(array $row): array
+    {
+        return [
+            'date' => $row['date'],
+            'previous' => $row['previous'],
+            'profit' => $row['net_profit'],
+            'total' => $row['total'],
+            'set' => $row['previous_set'],
+            'next' => $this->previous->setFor(Carbon::parse($row['date'])->addDay()->toDateString()),
         ];
     }
 
@@ -157,10 +183,13 @@ class DaySummaryService
 
     /**
      * Each day from $from to $to: deliveries, sales, money in (driver and
-     * accountant), purchases, vendor payments, expenses, profit and whether
-     * the two settlements are closed.
+     * accountant), purchases, vendor payments, expenses, profit, the running
+     * amount (previous + profit = total) and whether the two settlements are closed.
      *
-     * @return array{from: string, to: string, rows: list<array<string, mixed>>, totals: array<string, float|int>}
+     * "balance" is the running amount over all the days together. "adjusted" is
+     * what people changed by hand between two days.
+     *
+     * @return array{from: string, to: string, rows: list<array<string, mixed>>, totals: array<string, float|int>, balance: array{previous: float, profit: float, adjusted: float, total: float}}
      */
     public function days(string $from, string $to): array
     {
@@ -188,7 +217,6 @@ class DaySummaryService
 
         $purchases = $this->byDay(Purchase::query(), 'purchase_date', $from, $to);
         $vendorPaid = $this->byDay(VendorPayment::query(), 'paid_on', $from, $to);
-        $profit = $this->profitByDay($from, $to);
 
         $settled = DaySettlement::query()
             ->whereBetween('settlement_date', [$from, $to])
@@ -210,7 +238,9 @@ class DaySummaryService
             $expense = (float) $out->where('salary', 0)->sum('total');
             $salary = (float) $out->where('salary', 1)->sum('total');
             $sales = (float) ($d->sales ?? 0);
-            $gross = $profit[$key] ?? 0.0;
+            $purchase = (float) ($purchases[$key] ?? 0);
+            // What the vendors charged for the whole day, sold or not (lost stock is a cost too).
+            $gross = $sales - $purchase;
 
             $rows[] = [
                 'date' => $key,
@@ -222,30 +252,37 @@ class DaySummaryService
                 'at_delivery' => round($atDelivery, 2),
                 'by_accountant' => round($byAccountant, 2),
                 'received' => round($atDelivery + $byAccountant, 2),
-                'purchases' => round($purchases[$key] ?? 0, 2),
+                'purchases' => round($purchase, 2),
                 'paid_vendors' => round($vendorPaid[$key] ?? 0, 2),
                 'expenses' => round($expense, 2),
                 'salaries' => round($salary, 2),
-                'cost_of_sales' => round($sales - $gross, 2),
-                // Estimates (cost is the average buying rate), so whole rupees.
-                'gross_profit' => round($gross),
-                'net_profit' => round($gross - $expense - $salary),
+                'gross_profit' => round($gross, 2),
+                'net_profit' => round($gross - $expense - $salary, 2),
                 'driver_settled' => isset($settled['driver|'.$key]),
                 'account_settled' => isset($settled['account|'.$key]),
             ];
         }
 
+        $running = $this->previous->run(array_column($rows, 'net_profit', 'date'));
+
+        foreach ($rows as $i => $row) {
+            $day = $running['days'][$row['date']];
+            $rows[$i] += ['previous' => $day['previous'], 'total' => $day['total'], 'previous_set' => $day['set']];
+        }
+
+        unset($running['days']);
         $totals = [];
 
-        foreach (['orders', 'sales', 'unpaid', 'at_delivery', 'by_accountant', 'received', 'purchases', 'paid_vendors', 'expenses', 'salaries', 'cost_of_sales', 'gross_profit', 'net_profit'] as $column) {
+        foreach (['orders', 'sales', 'unpaid', 'at_delivery', 'by_accountant', 'received', 'purchases', 'paid_vendors', 'expenses', 'salaries', 'gross_profit', 'net_profit'] as $column) {
             $totals[$column] = round(array_sum(array_column($rows, $column)), 2);
         }
 
-        return ['from' => $from, 'to' => $to, 'rows' => $rows, 'totals' => $totals];
+        return ['from' => $from, 'to' => $to, 'rows' => $rows, 'totals' => $totals, 'balance' => $running];
     }
 
     /**
-     * Bought, sold and estimated profit per type on one day (as in the overall summary).
+     * Bought, sold and gross profit per type on one day: what was sold, less
+     * everything the vendors charged for that type on the day.
      *
      * @return list<array<string, mixed>>
      */
@@ -261,41 +298,17 @@ class DaySummaryService
                 return null;
             }
 
-            $buyRate = $this->buyRate($b, $type);
-
             return [
                 'poultry_type' => $type->value,
                 'bought_quantity' => round($b['quantity'], 2),
                 'bought_amount' => round($b['amount'], 2),
-                'buy_rate' => round($buyRate, 4),
+                'buy_rate' => $b['quantity'] > 0 ? round($b['amount'] / $b['quantity'], 4) : null,
                 'sold_quantity' => round($s['quantity'], 2),
                 'sold_amount' => round($s['amount'], 2),
                 'sell_rate' => $s['quantity'] > 0 ? round($s['amount'] / $s['quantity'], 4) : null,
-                'cost' => round($s['quantity'] * $buyRate, 2),
-                'profit' => round($s['amount'] - $s['quantity'] * $buyRate),
+                'profit' => round($s['amount'] - $b['amount'], 2),
             ];
         }, PoultryType::cases())));
-    }
-
-    /**
-     * Estimated gross profit per day: what was sold, less what it cost at that
-     * day's average buying rate (or the last known one when nothing was bought).
-     *
-     * @return array<string, float>
-     */
-    private function profitByDay(string $from, string $to): array
-    {
-        [$sold, $bought] = $this->soldAndBought($from, $to);
-        $profit = [];
-
-        foreach ($sold as $day => $types) {
-            foreach ($types as $type => $s) {
-                $rate = $this->buyRate($bought[$day][$type] ?? ['quantity' => 0.0, 'amount' => 0.0], PoultryType::from($type));
-                $profit[$day] = ($profit[$day] ?? 0.0) + $s['amount'] - $s['quantity'] * $rate;
-            }
-        }
-
-        return $profit;
     }
 
     /**
@@ -329,18 +342,6 @@ class DaySummaryService
             });
 
         return [$sold, $bought];
-    }
-
-    /**
-     * @param  array{quantity: float, amount: float}  $bought
-     */
-    private function buyRate(array $bought, PoultryType $type): float
-    {
-        if ($bought['quantity'] > 0) {
-            return $bought['amount'] / $bought['quantity'];
-        }
-
-        return $this->lastCost[$type->value] ??= ($this->stock->unitCost($type) ?? 0.0);
     }
 
     /**

@@ -71,6 +71,7 @@ export function DeliveryCard({
                             {formatDeliveryQty(
                                 item.poultry_type,
                                 item.quantity,
+                                item.kg_per_maund,
                             )}
                         </span>
                     </li>

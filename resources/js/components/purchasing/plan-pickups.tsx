@@ -17,6 +17,11 @@ import {
 import type { ReactNode } from 'react';
 import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
 import { Pill, PostButton } from '@/components/app';
+import {
+    FinishGuaranteeButton,
+    GuaranteePill,
+    guaranteeText,
+} from '@/components/purchasing/guarantee';
 import { StepNote } from '@/components/purchasing/plan-step';
 import {
     collectedDifference,
@@ -72,6 +77,7 @@ function PickupWhat({ item }: { item: Pickup }) {
                         {info.label}
                     </span>
                     {formatQtyLong(item.poultry_type, item.quantity)}
+                    {item.on_guarantee && <GuaranteePill />}
                 </p>
                 {farm && (
                     <p className="mt-1 flex min-w-0 items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -267,6 +273,7 @@ export function PlanGive({
 export function PlanCollect({
     items,
     onCollect,
+    onGuarantee,
     onEdit,
     onRemove,
 }: Actions & {
@@ -274,12 +281,14 @@ export function PlanCollect({
     items: Pickup[];
     /** Open "Collected from vendor" for a pickup (also to correct it). */
     onCollect: (item: Pickup) => void;
+    /** Open "Finish the guarantee" for a pickup taken on guarantee (also to correct it). */
+    onGuarantee: (item: Pickup) => void;
 }) {
     const active = items.filter((i) => i.status !== 'cancelled');
     const out = active.filter((i) => i.status === 'pending' && i.trip !== null);
     const collected = active.filter((i) => i.status === 'collected');
     const toPay = collected.reduce(
-        (sum, i) => sum + (i.collected_quantity ?? 0) * (i.rate ?? 0),
+        (sum, i) => sum + i.payable_quantity * (i.rate ?? 0),
         0,
     );
 
@@ -363,11 +372,17 @@ export function PlanCollect({
 
                 {collected.map((item) => {
                     const difference = collectedDifference(item);
+                    const open = item.guarantee?.finished === false;
 
                     return (
                         <li
                             key={item.id}
-                            className="flex flex-wrap items-center gap-x-2 gap-y-3 rounded-2xl border-2 border-status-good/40 bg-status-good/[0.05] p-3 sm:p-4"
+                            className={cn(
+                                'flex flex-wrap items-center gap-x-2 gap-y-3 rounded-2xl border-2 p-3 sm:p-4',
+                                open
+                                    ? 'border-brand-orange/50 bg-brand-orange/[0.05]'
+                                    : 'border-status-good/40 bg-status-good/[0.05]',
+                            )}
                         >
                             <PickupWhat item={item} />
                             <div className="flex flex-wrap items-center gap-2">
@@ -400,15 +415,30 @@ export function PlanCollect({
                                 )}
                             </div>
                             <div className="flex w-full items-center gap-2 sm:w-auto">
-                                <span className="flex-1 text-lg font-bold tabular-nums sm:flex-none">
-                                    {formatRupees(
-                                        Math.round(
-                                            (item.collected_quantity ?? 0) *
-                                                (item.rate ?? 0),
-                                        ),
-                                    )}
-                                </span>
+                                {open ? (
+                                    <FinishGuaranteeButton
+                                        onClick={() => onGuarantee(item)}
+                                        className="flex-1 sm:flex-none"
+                                    />
+                                ) : (
+                                    <span className="flex-1 text-lg font-bold tabular-nums sm:flex-none">
+                                        {formatRupees(
+                                            Math.round(
+                                                item.payable_quantity *
+                                                    (item.rate ?? 0),
+                                            ),
+                                        )}
+                                    </span>
+                                )}
                                 <PickupMenu item={item}>
+                                    {item.guarantee?.finished && (
+                                        <DropdownMenuItem
+                                            onSelect={() => onGuarantee(item)}
+                                        >
+                                            <Pencil />
+                                            {t('Correct the guarantee')}
+                                        </DropdownMenuItem>
+                                    )}
                                     <DropdownMenuItem
                                         onSelect={() => onCollect(item)}
                                     >
@@ -429,6 +459,15 @@ export function PlanCollect({
                                     </DropdownMenuItem>
                                 </PickupMenu>
                             </div>
+                            {item.guarantee && (
+                                <p className="w-full text-sm font-semibold text-muted-foreground tabular-nums">
+                                    {open
+                                        ? t(
+                                              'Nothing to pay the vendor yet. When the selling is done, press “Finish guarantee”.',
+                                          )
+                                        : guaranteeText(item)}
+                                </p>
+                            )}
                         </li>
                     );
                 })}

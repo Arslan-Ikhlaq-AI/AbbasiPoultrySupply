@@ -90,6 +90,7 @@ class OrderController extends Controller
             'customers' => $this->customerOptions(),
             'customerId' => $request->integer('customer') ?: null,
             'usualDiscounts' => null,
+            'usualKgPerMaund' => null,
             'sellingRates' => SellingRate::forDay($date),
         ]);
     }
@@ -133,6 +134,8 @@ class OrderController extends Controller
                 'id' => $customer->id,
                 'name' => $customer->name,
                 'area' => $customer->area,
+                // The kg of broiler they get for a maund; can be changed for this order.
+                'kg_per_maund' => (float) $customer->broiler_kg_per_maund,
                 // Already ordered for this day (kg / pieces per type), or null.
                 'ordered' => $ordered->has($customer->id) ? $sum($ordered[$customer->id]) : null,
                 'last' => $last->has($customer->id) ? $sum([$last[$customer->id]]) : null,
@@ -152,17 +155,20 @@ class OrderController extends Controller
             'rows.*.items.*.poultry_type' => ['required', Rule::enum(PoultryType::class)],
             'rows.*.items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:1000000'],
             'rows.*.items.*.unit' => ['nullable', Rule::enum(Unit::class)],
-        ]);
+            // Broiler, for this order only. Empty = the customer's usual one.
+            'rows.*.kg_per_maund' => ['nullable', ...Unit::deliveryKgRules()],
+        ], attributes: ['rows.*.kg_per_maund' => __('kg per maund')]);
 
         $count = DB::transaction(function () use ($data, $service, $request): int {
             foreach ($data['rows'] as $row) {
-                $items = array_map(function (array $item): array {
+                $items = array_map(function (array $item) use ($row): array {
                     $type = PoultryType::from($item['poultry_type']);
                     $unit = Unit::tryFrom((string) ($item['unit'] ?? ''));
 
                     return [
                         'poultry_type' => $type,
                         'quantity' => $type->toBase((float) $item['quantity'], $unit !== null && $type->allows($unit) ? $unit : $type->tradeUnit()),
+                        'kg_per_maund' => isset($row['kg_per_maund']) ? (float) $row['kg_per_maund'] : null,
                     ];
                 }, array_values($row['items']));
 
@@ -212,6 +218,7 @@ class OrderController extends Controller
             'customerId' => $order->customer_id,
             // The customer's usual discount, offered again on the form.
             'usualDiscounts' => $order->customer->discounts(),
+            'usualKgPerMaund' => (float) $order->customer->broiler_kg_per_maund,
             'sellingRates' => SellingRate::forDay($date),
         ]);
     }
@@ -289,6 +296,7 @@ class OrderController extends Controller
             $request->validated('note'),
             $request->partial(),
             $request->emptied($order),
+            $request->bill(),
         );
 
         $this->toast(__('Order :number marked as :status.', ['number' => $order->number(), 'status' => strtolower(__($order->status->label()))]));
@@ -344,6 +352,24 @@ class OrderController extends Controller
         return back();
     }
 
+    /** Type the bill by hand, before or after delivery (or put it back to the rate). */
+    public function bill(Request $request, Order $order, OrderService $service): RedirectResponse
+    {
+        $data = $request->validate([
+            'manual_bill' => ['required', 'boolean'],
+            'bill_amount' => ['required_if_accepted:manual_bill', 'nullable', 'numeric', 'min:0', 'max:999999999'],
+        ]);
+
+        $manual = $request->boolean('manual_bill');
+        $order = $service->setBill($order, $manual ? (float) $data['bill_amount'] : null, $request->user());
+
+        $this->toast($manual
+            ? __('The bill of order :number is now Rs :amount.', ['number' => $order->number(), 'amount' => number_format((float) $order->manual_amount)])
+            : __('The bill of order :number follows the rate again.', ['number' => $order->number()]));
+
+        return back();
+    }
+
     /**
      * The customer called after the delivery: some birds were dead. They come
      * off the bill; money already paid above the new bill becomes their credit.
@@ -353,7 +379,7 @@ class OrderController extends Controller
         $order->load('items');
         $paid = (float) $order->paid_amount;
 
-        $order = $service->reportDead($order, $request->quantities($order), $request->note(), $request->user());
+        $order = $service->reportDead($order, $request->quantities($order), $request->note(), $request->user(), $request->amounts());
 
         $deducted = $order->deadAmount();
         $credited = max(0, round($paid - (float) $order->paid_amount, 2));
@@ -400,7 +426,7 @@ class OrderController extends Controller
      * order made today (a cancelled order does not count). It is the day the order
      * was made that matters, not its delivery day: that is usually tomorrow.
      *
-     * @return list<array{id: int, name: string, phone_display: string, area: string|null}>
+     * @return list<array{id: int, name: string, phone_display: string, area: string|null, discounts: array<string, mixed>, kg_per_maund: float}>
      */
     private function customerOptions(): array
     {
@@ -419,6 +445,7 @@ class OrderController extends Controller
             'phone_display' => $c->phoneDisplay(),
             'area' => $c->area,
             'discounts' => $c->discounts(),
+            'kg_per_maund' => (float) $c->broiler_kg_per_maund,
         ])->all();
     }
 

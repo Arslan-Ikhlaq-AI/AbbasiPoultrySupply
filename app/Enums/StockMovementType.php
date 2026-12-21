@@ -27,6 +27,8 @@ enum StockMovementType: string
      * trip that handed it over, vehicle + on the trip that took it (a pair).
      */
     case Handover = 'handover';
+    /** Taken on guarantee and not sold: given back to the vendor. Vehicle - (or warehouse -). */
+    case VendorReturn = 'vendor_return';
 
     public function label(): string
     {
@@ -39,6 +41,7 @@ enum StockMovementType: string
             self::Loss => 'Loss',
             self::Adjustment => 'Manual adjustment',
             self::Handover => 'Handed to next driver',
+            self::VendorReturn => 'Given back to vendor',
         };
     }
 }

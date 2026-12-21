@@ -84,9 +84,13 @@ type OrderLine = {
         id: number;
         poultry_type: PoultryType;
         quantity: number;
+        /** The kg this customer gets for a maund of broiler. */
+        kg_per_maund: number;
         /** Found dead by the customer: as stored, and as they weighed it. */
         dead_quantity: number;
         dead_weight: number;
+        /** Taken off for them, typed by hand; null = by the rate. */
+        manual_dead_amount: number | null;
         rate: number | null;
         amount: number;
     }[];
@@ -231,7 +235,9 @@ export default function Collections({
                 id: item.id,
                 poultry_type: item.poultry_type,
                 delivered_quantity: item.quantity,
+                kg_per_maund: item.kg_per_maund,
                 dead_quantity: item.dead_quantity,
+                manual_dead_amount: item.manual_dead_amount,
                 net_rate: item.rate,
             })),
         });

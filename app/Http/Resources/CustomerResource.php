@@ -34,6 +34,8 @@ class CustomerResource extends JsonResource
             'credit_limit' => $this->credit_limit === null ? null : (float) $this->credit_limit,
             // Usual discount per type: as typed (amount + unit) and per kg / piece.
             'discounts' => $this->discounts(),
+            // The kg of broiler they get for a maund; new orders start with it.
+            'broiler_kg_per_maund' => (float) $this->broiler_kg_per_maund,
             'is_active' => $this->is_active,
             'needs_review' => $this->needs_review,
             'source' => $this->source,

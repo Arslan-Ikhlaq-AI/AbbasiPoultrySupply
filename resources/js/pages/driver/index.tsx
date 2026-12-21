@@ -28,6 +28,10 @@ import { TaskHeader } from '@/components/driver/task-header';
 import type { TaskSummary } from '@/components/driver/task-header';
 import { VehicleStockDetails } from '@/components/driver/vehicle-stock';
 import type { VehicleStock } from '@/components/driver/vehicle-stock';
+import {
+    GuaranteeDialog,
+    GuaranteeToggle,
+} from '@/components/purchasing/guarantee';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
 import { EndTripDialog, stockText } from '@/components/fleet/end-trip-dialog';
 import { RouteRoad } from '@/components/route/route-road';
@@ -73,6 +77,7 @@ const FAIL_REASONS = [
 export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
     const { can } = usePage().props.auth;
     const [collecting, setCollecting] = useState<Pickup | null>(null);
+    const [finishing, setFinishing] = useState<Pickup | null>(null);
     const [delivering, setDelivering] = useState<Order | null>(null);
     const [failing, setFailing] = useState<Order | null>(null);
     const [tab, setTab] = useState<'route' | 'stock'>('route');
@@ -249,6 +254,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                                     key={pickup.id}
                                     pickup={pickup}
                                     onCollect={() => setCollecting(pickup)}
+                                    onGuarantee={() => setFinishing(pickup)}
                                 />
                             ))
                         )}
@@ -390,10 +396,21 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                                     autoFocus
                                 />
                             </Field>
+                            <GuaranteeToggle
+                                defaultOn={collecting.on_guarantee}
+                            />
                         </>
                     )
                 }
             </FormDialog>
+
+            {/* Taken on guarantee: what died, what goes back */}
+            <GuaranteeDialog
+                item={finishing}
+                action={(id) => DriverController.finishGuarantee.form(id)}
+                showMoney={false}
+                onClose={() => setFinishing(null)}
+            />
 
             {/* Delivered to a customer */}
             <DeliverDialog

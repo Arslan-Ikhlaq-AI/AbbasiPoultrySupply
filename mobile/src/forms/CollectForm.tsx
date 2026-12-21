@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { api } from '../api';
 import { fromBase, parseNumber, quantity, unitFor } from '../format';
 import type { Pickup } from '../types';
-import { Button, ErrorNote, Label, QuantityField, Sheet, useSave } from '../ui';
+import {
+    Button,
+    Choices,
+    ErrorNote,
+    Label,
+    QuantityField,
+    Sheet,
+    useSave,
+} from '../ui';
 
 export function CollectForm({
     pickup,
@@ -18,6 +26,9 @@ export function CollectForm({
         text: String(fromBase(pickup.quantity, unitFor(pickup.poultry_type))),
         unit: unitFor(pickup.poultry_type),
     });
+    const [guarantee, setGuarantee] = useState<'no' | 'yes'>(
+        pickup.on_guarantee ? 'yes' : 'no',
+    );
 
     const submit = () => {
         const amount = parseNumber(value.text);
@@ -32,6 +43,7 @@ export function CollectForm({
                     poultry_type: pickup.poultry_type,
                     quantity: amount,
                     unit: value.unit,
+                    on_guarantee: guarantee === 'yes',
                 }),
             onSaved,
         );
@@ -48,6 +60,15 @@ export function CollectForm({
                 type={pickup.poultry_type}
                 value={value}
                 onChange={setValue}
+            />
+            <Label>On guarantee? (pay only for what is delivered)</Label>
+            <Choices
+                options={[
+                    { value: 'no', label: 'No' },
+                    { value: 'yes', label: 'Yes' },
+                ]}
+                value={guarantee}
+                onChange={setGuarantee}
             />
             <ErrorNote message={error} />
             <Button

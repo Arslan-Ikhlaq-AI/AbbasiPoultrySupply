@@ -13,6 +13,11 @@ import type { ReactNode } from 'react';
 import { DateNav, Page, Pill, TypeBadge } from '@/components/app';
 import { ExpenseStatusPill } from '@/components/expenses/expense-status';
 import { PRINT_CSS } from '@/components/reports/print-css';
+import { RunningAmount } from '@/components/reports/running-amount';
+import type {
+    DayBalance,
+    RangeBalance,
+} from '@/components/reports/running-amount';
 import {
     Empty,
     Money,
@@ -32,11 +37,7 @@ import type {
     ExpenseLine,
 } from '@/components/settlements/types';
 import { Button } from '@/components/ui/button';
-import {
-    formatDayMedium,
-    formatDayShort,
-    formatRupees,
-} from '@/lib/format';
+import { formatDayMedium, formatDayShort, formatRupees } from '@/lib/format';
 import { dateLocale, t } from '@/lib/i18n';
 import { formatQty, formatTradeRate } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
@@ -66,9 +67,13 @@ type DayRow = {
     paid_vendors: number;
     expenses: number;
     salaries: number;
-    cost_of_sales: number;
     gross_profit: number;
     net_profit: number;
+    /** Carried over from the day before (or set by hand). */
+    previous: number;
+    /** previous + net_profit: goes to the next day. */
+    total: number;
+    previous_set: DayBalance['set'];
     driver_settled: boolean;
     account_settled: boolean;
 };
@@ -77,11 +82,10 @@ type TypeRow = {
     poultry_type: PoultryType;
     bought_quantity: number;
     bought_amount: number;
-    buy_rate: number;
+    buy_rate: number | null;
     sold_quantity: number;
     sold_amount: number;
     sell_rate: number | null;
-    cost: number;
     profit: number;
 };
 
@@ -113,6 +117,7 @@ type SettledState = {
 
 type Props = DateNavProps & {
     day: DayRow;
+    balance: DayBalance;
     types: TypeRow[];
     delivered: {
         drivers: Pick<
@@ -158,11 +163,11 @@ type Props = DateNavProps & {
             | 'paid_vendors'
             | 'expenses'
             | 'salaries'
-            | 'cost_of_sales'
             | 'gross_profit'
             | 'net_profit',
             number
         >;
+        balance: RangeBalance;
     };
 };
 
@@ -179,6 +184,7 @@ const monthName = new Intl.DateTimeFormat(dateLocale, {
  */
 export default function DailySummary({
     day,
+    balance,
     types,
     delivered,
     received,
@@ -265,7 +271,7 @@ export default function DailySummary({
                         tone: 'critical',
                     },
                     {
-                        label: t('Net profit (estimate)'),
+                        label: t('Net profit'),
                         value: formatRupees(day.net_profit),
                         hint: t('Gross profit :amount', {
                             amount: formatRupees(day.gross_profit),
@@ -274,6 +280,8 @@ export default function DailySummary({
                     },
                 ]}
             />
+
+            <RunningAmount balance={balance} today={nav.today} />
 
             <div className="grid gap-6 xl:grid-cols-2 print:grid-cols-1">
                 <DeliveredSection delivered={delivered} />
@@ -695,9 +703,9 @@ function Line({
 function ProfitSection({ day, types }: { day: DayRow; types: TypeRow[] }) {
     return (
         <Section
-            title={t('Profit (estimate)')}
+            title={t('Profit')}
             description={t(
-                'What was sold, less what it cost at the day’s average buying rate (or the last one when nothing was bought).',
+                'What was delivered, less everything bought from vendors on the day.',
             )}
         >
             {types.length > 0 && (
@@ -710,6 +718,7 @@ function ProfitSection({ day, types }: { day: DayRow; types: TypeRow[] }) {
                                 <th className={cn(th, num)}>
                                     {t('Sell rate')}
                                 </th>
+                                <th className={cn(th, num)}>{t('Bought')}</th>
                                 <th className={cn(th, num)}>{t('Buy rate')}</th>
                                 <th className={cn(th, num)}>{t('Profit')}</th>
                             </tr>
@@ -738,10 +747,21 @@ function ProfitSection({ day, types }: { day: DayRow; types: TypeRow[] }) {
                                               )}
                                     </td>
                                     <td className={cn(td, num)}>
-                                        {formatTradeRate(
+                                        {formatQty(
                                             type.poultry_type,
-                                            type.buy_rate,
+                                            type.bought_quantity,
                                         )}
+                                        <span className="block text-xs text-muted-foreground">
+                                            {formatRupees(type.bought_amount)}
+                                        </span>
+                                    </td>
+                                    <td className={cn(td, num)}>
+                                        {type.buy_rate === null
+                                            ? '—'
+                                            : formatTradeRate(
+                                                  type.poultry_type,
+                                                  type.buy_rate,
+                                              )}
                                     </td>
                                     <td className={cn(td, num, 'font-bold')}>
                                         <Money
@@ -759,8 +779,8 @@ function ProfitSection({ day, types }: { day: DayRow; types: TypeRow[] }) {
                 <Line label={t('Sales (delivered)')}>
                     {formatRupees(day.sales)}
                 </Line>
-                <Line label={t('Cost of what was sold')}>
-                    − {formatRupees(day.cost_of_sales)}
+                <Line label={t('Vendor cost (bought this day)')}>
+                    − {formatRupees(day.purchases)}
                 </Line>
                 <Line label={t('Gross profit')} strong>
                     <Money value={day.gross_profit} tone="diff" />
@@ -1096,7 +1116,11 @@ function MonthSection({
                             <th className={cn(th, num)}>{t('Purchases')}</th>
                             <th className={cn(th, num)}>{t('Expenses')}</th>
                             <th className={cn(th, num)}>{t('Gross profit')}</th>
+                            <th className={cn(th, num)}>
+                                {t('Previous amount')}
+                            </th>
                             <th className={cn(th, num)}>{t('Net profit')}</th>
+                            <th className={cn(th, num)}>{t('Total amount')}</th>
                             <th className={cn(th, num)}>{t('Still unpaid')}</th>
                             <th className={th}>{t('D / A')}</th>
                         </tr>
@@ -1141,7 +1165,20 @@ function MonthSection({
                                     <Money value={r.gross_profit} tone="diff" />
                                 </td>
                                 <td className={cn(td, num)}>
+                                    <Money value={r.previous} />
+                                    {r.previous_set && (
+                                        <span className="block text-xs font-medium text-muted-foreground">
+                                            {r.previous_set.source === 'cash'
+                                                ? t('Cash in hand')
+                                                : t('Set by hand')}
+                                        </span>
+                                    )}
+                                </td>
+                                <td className={cn(td, num)}>
                                     <Money value={r.net_profit} tone="diff" />
+                                </td>
+                                <td className={cn(td, num, 'font-bold')}>
+                                    <Money value={r.total} />
                                 </td>
                                 <td className={cn(td, num)}>
                                     <Money value={r.unpaid} tone="owed" />
@@ -1185,10 +1222,16 @@ function MonthSection({
                                 />
                             </td>
                             <td className={cn(td, num)}>
+                                <Money value={month.balance.previous} />
+                            </td>
+                            <td className={cn(td, num)}>
                                 <Money
                                     value={month.totals.net_profit}
                                     tone="diff"
                                 />
+                            </td>
+                            <td className={cn(td, num)}>
+                                <Money value={month.balance.total} />
                             </td>
                             <td className={cn(td, num)}>
                                 <Money

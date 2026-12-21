@@ -8,7 +8,7 @@ import {
     typeLabel,
     UNIT_LABEL,
     unitFor,
-    WEIGHT_RULE,
+    withWeight,
 } from '../format';
 import { colors, typeColor } from '../theme';
 import type {
@@ -130,13 +130,14 @@ function TypeTotals({ row }: { row: TypeStock }) {
             <Line label="Taken over from last driver" type={type} sign="+" value={row.taken_over} delivery />
             {standardLoss > 0 && (
                 <View style={styles.between}>
-                    <Text style={styles.lineLabel}>Standard weight loss (2 kg a maund)</Text>
+                    <Text style={styles.lineLabel}>Weight loss on the way</Text>
                     <Text style={styles.lineValue}>− {number.format(standardLoss)} kg</Text>
                 </View>
             )}
-            <Line label="Delivered" type={type} sign="−" value={row.delivered} always delivery />
+            <Line label="Delivered" type={type} sign="−" value={row.delivered} weight={row.delivered_weight} always delivery />
             <Line label="Brought back to warehouse" type={type} sign="−" value={row.returned} delivery />
-            <Line label="Lost" type={type} sign="−" value={row.lost} delivery />
+            <Line label="Given back to vendor" type={type} sign="−" value={row.vendor_return ?? 0} delivery />
+            <Line label="Lost" type={type} sign="−" value={row.lost} weight={row.lost_weight} delivery />
             <Line label="Handed to next driver" type={type} sign="−" value={row.handed_over} delivery />
             <View style={[styles.between, styles.total]}>
                 <Text style={styles.totalText}>Left in vehicle</Text>
@@ -145,7 +146,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 </Text>
             </View>
             <Line label="Still to collect" type={type} value={row.to_collect} />
-            <Line label="Still to deliver" type={type} value={row.to_deliver} delivery />
+            <Line label="Still to deliver" type={type} value={row.to_deliver} weight={row.to_deliver_weight} delivery />
             {unitFor(type) !== 'piece' && standardLoss + lostWeight > 0 && (
                 <View style={styles.between}>
                     <Text style={styles.totalText}>Weight loss in all</Text>
@@ -154,7 +155,12 @@ function TypeTotals({ row }: { row: TypeStock }) {
                     </Text>
                 </View>
             )}
-            {type === 'broiler' && <Text style={styles.muted}>{WEIGHT_RULE}</Text>}
+            {type === 'broiler' && (
+                <Text style={styles.muted}>
+                    1 maund of broiler is 40 kg from the vendor. The kg to the
+                    customer is set for each customer.
+                </Text>
+            )}
             {short && <ErrorNote message={SHORT_MESSAGE} />}
         </View>
     );
@@ -163,12 +169,13 @@ function TypeTotals({ row }: { row: TypeStock }) {
 /**
  * One figure; left out when it is zero, unless it is always worth saying.
  * With `delivery` it went (or goes) to customers, so broiler shows the weight
- * they get: 38 kg a maund.
+ * they get: `weight` from the server, or else 38 kg a maund.
  */
 function Line({
     label,
     type,
     value,
+    weight,
     sign = '',
     always = false,
     delivery = false,
@@ -176,6 +183,7 @@ function Line({
     label: string;
     type: PoultryType;
     value: number;
+    weight?: number;
     sign?: '+' | '−' | '';
     always?: boolean;
     delivery?: boolean;
@@ -189,7 +197,11 @@ function Line({
             <Text style={styles.lineLabel}>{label}</Text>
             <Text style={styles.lineValue}>
                 {value === 0 ? '' : sign && `${sign} `}
-                {(delivery ? deliveryQuantity : quantity)(type, value)}
+                {!delivery
+                    ? quantity(type, value)
+                    : weight === undefined
+                      ? deliveryQuantity(type, value)
+                      : withWeight(type, value, weight)}
             </Text>
         </View>
     );
@@ -202,6 +214,7 @@ const STEPS: Record<StockStep['kind'], { label: string; icon: IconName }> = {
     delivered: { label: 'Delivered', icon: 'check-circle' },
     returned: { label: 'Brought back to warehouse', icon: 'keyboard-return' },
     loss: { label: 'Lost', icon: 'alert-circle' },
+    vendor_return: { label: 'Given back to vendor', icon: 'keyboard-return' },
     handed_over: { label: 'Handed to next driver', icon: 'account-switch' },
 };
 
@@ -243,12 +256,21 @@ function Step({ step }: { step: StockStep }) {
                         ]}
                     >
                         {change.quantity < 0 ? '−' : '+'}{' '}
-                        {(step.kind === 'collected' || step.kind === 'loaded'
-                            ? quantity
-                            : deliveryQuantity)(
-                            change.poultry_type,
-                            Math.abs(change.quantity),
-                        )}
+                        {step.kind === 'collected' || step.kind === 'loaded'
+                            ? quantity(
+                                  change.poultry_type,
+                                  Math.abs(change.quantity),
+                              )
+                            : change.weight === undefined
+                              ? deliveryQuantity(
+                                    change.poultry_type,
+                                    Math.abs(change.quantity),
+                                )
+                              : withWeight(
+                                    change.poultry_type,
+                                    Math.abs(change.quantity),
+                                    change.weight,
+                                )}
                     </Text>
                 </View>
             ))}

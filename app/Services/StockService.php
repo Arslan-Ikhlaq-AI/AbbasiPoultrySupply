@@ -29,6 +29,7 @@ use Illuminate\Support\Facades\DB;
  *   returned unsold            vehicle -, warehouse +
  *   vehicle changes driver     vehicle - on the first trip, vehicle + on the next (same vehicle)
  *   loss / adjustment          whichever place it happened
+ *   given back to the vendor   whichever place it was (taken on guarantee, see GuaranteeService)
  *
  * Purchases and deliveries write their own movements (syncPurchase / syncDelivery),
  * so the balance always follows what really happened.
@@ -130,7 +131,7 @@ class StockService
     {
         StockMovement::query()->where('purchase_id', $purchase->id)->delete();
 
-        $quantity = (float) $purchase->quantity;
+        $quantity = $purchase->taken();
 
         if ($quantity <= 0) {
             return;

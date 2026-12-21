@@ -14,6 +14,8 @@ import {
 } from '@/components/app';
 import { ExpenseStatusPill } from '@/components/expenses/expense-status';
 import { PRINT_CSS } from '@/components/reports/print-css';
+import { RunningAmount } from '@/components/reports/running-amount';
+import type { DayBalance } from '@/components/reports/running-amount';
 import {
     Empty,
     Money,
@@ -41,7 +43,7 @@ import { formatQty } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { accounts as accountsRoute } from '@/routes/settlements';
 
-type Props = SettlementPageProps<AccountReport>;
+type Props = SettlementPageProps<AccountReport> & { balance: DayBalance };
 
 /**
  * Account settlement for one day: vendors, customers, the drivers' takings,
@@ -51,6 +53,7 @@ export default function AccountSettlement({
     report,
     settlement,
     changed,
+    balance,
     ...nav
 }: Props) {
     const [settling, setSettling] = useState(false);
@@ -122,6 +125,8 @@ export default function AccountSettlement({
                     },
                 ]}
             />
+
+            <RunningAmount balance={balance} today={nav.today} />
 
             <div className="grid gap-6 xl:grid-cols-2 print:grid-cols-2">
                 <CashFlow report={report} counted={counted ?? null} />
@@ -413,10 +418,12 @@ export default function AccountSettlement({
             </div>
 
             <SettleDialog
+                key={nav.date}
                 open={settling}
                 onOpenChange={setSettling}
                 date={nav.date}
                 expected={cash.net_cash}
+                total={balance.total}
                 settlement={settlement}
             />
         </Page>
@@ -694,16 +701,22 @@ function SettleDialog({
     onOpenChange,
     date,
     expected,
+    total,
     settlement,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     date: string;
     expected: number;
+    /** Previous amount + profit at the end of the day. */
+    total: number;
     settlement: Settlement | null;
 }) {
     const [counted, setCounted] = useState(
         settlement?.cash_counted != null ? String(settlement.cash_counted) : '',
+    );
+    const [carry, setCarry] = useState<'total' | 'cash'>(
+        settlement?.carry_amount != null ? 'cash' : 'total',
     );
     const diff = counted === '' ? null : (Number(counted) || 0) - expected;
 
@@ -758,6 +771,57 @@ function SettleDialog({
                         </div>
                     </Field>
 
+                    <fieldset className="grid gap-2">
+                        <legend className="mb-2 text-sm font-semibold">
+                            {t('The next day starts with')}
+                        </legend>
+                        <CarryOption
+                            value="total"
+                            checked={carry === 'total'}
+                            onSelect={() => setCarry('total')}
+                            title={t('Previous amount + profit: :amount', {
+                                amount: formatRupees(total),
+                            })}
+                        />
+                        <CarryOption
+                            value="cash"
+                            checked={carry === 'cash'}
+                            onSelect={() => setCarry('cash')}
+                            title={t('The cash in hand')}
+                            hint={t(
+                                'Everything is settled: the next day starts from the cash you have now.',
+                            )}
+                        />
+                    </fieldset>
+
+                    {carry === 'cash' && (
+                        <Field
+                            label={t('Cash in hand now')}
+                            htmlFor="carry-amount"
+                            error={errors.carry_amount}
+                            hint={t(
+                                'All the cash you have, also from the days before.',
+                            )}
+                        >
+                            <div className="relative">
+                                <RupeePrefix />
+                                <Input
+                                    id="carry-amount"
+                                    name="carry_amount"
+                                    type="number"
+                                    inputMode="decimal"
+                                    min="0"
+                                    step="any"
+                                    required
+                                    defaultValue={
+                                        settlement?.carry_amount ?? undefined
+                                    }
+                                    className={moneyInputClass}
+                                />
+                            </div>
+                        </Field>
+                    )}
+
                     <Field
                         label={t('Note')}
                         htmlFor="account-note"
@@ -775,6 +839,47 @@ function SettleDialog({
                 </>
             )}
         </FormDialog>
+    );
+}
+
+/** One of the two amounts the next day can start with. */
+function CarryOption({
+    value,
+    checked,
+    onSelect,
+    title,
+    hint,
+}: {
+    value: 'total' | 'cash';
+    checked: boolean;
+    onSelect: () => void;
+    title: string;
+    hint?: string;
+}) {
+    return (
+        <label
+            className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 text-sm',
+                checked && 'border-primary bg-primary/[0.05]',
+            )}
+        >
+            <input
+                type="radio"
+                name="carry"
+                value={value}
+                checked={checked}
+                onChange={onSelect}
+                className="mt-0.5 size-4 accent-primary"
+            />
+            <span>
+                <span className="block font-semibold">{title}</span>
+                {hint && (
+                    <span className="block text-xs text-muted-foreground">
+                        {hint}
+                    </span>
+                )}
+            </span>
+        </label>
     );
 }
 

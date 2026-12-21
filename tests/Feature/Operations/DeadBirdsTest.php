@@ -242,4 +242,61 @@ class DeadBirdsTest extends TestCase
         $this->reportDead($order, 9.5, User::factory()->role(UserRole::Accountant)->create())->assertRedirect();
         $this->assertSame(50400.0, (float) $order->fresh()->total_amount);
     }
+
+    private function reportDeadByHand(Order $order, float $kg, float $amount)
+    {
+        return $this->actingAs($this->manager)->post(route('orders.dead', $order), [
+            'items' => [['id' => $order->items->first()->id, 'dead_quantity' => $kg, 'dead_amount' => $amount]],
+        ]);
+    }
+
+    public function test_the_price_of_the_dead_birds_can_be_typed_by_hand(): void
+    {
+        $order = $this->deliver('2026-12-09', 100, 56000);
+
+        // By the rate it would be Rs 5,600; the office agreed on Rs 5,000.
+        $this->reportDeadByHand($order, 9.5, 5000)->assertSessionHasNoErrors()->assertRedirect();
+
+        $order->refresh();
+        $this->assertSame(51000.0, (float) $order->total_amount);
+        $this->assertSame(5000.0, $order->deadAmount());
+        $this->assertSame(10.0, (float) $order->items->first()->dead_quantity);
+        $this->assertSame(-5000.0, $this->shop->balance());
+
+        // A new rate changes the bill, not what was typed for the dead birds.
+        app(OrderService::class)->updateRates($order, [$order->items->first()->id => 500]);
+        $this->assertSame(45000.0, (float) $order->fresh()->total_amount);
+
+        // Saved without an amount: by the rate again.
+        $this->reportDead($order->fresh(), 9.5);
+        $order->refresh();
+        $this->assertNull($order->items->first()->manual_dead_amount);
+        $this->assertSame(45000.0, (float) $order->total_amount);
+        $this->assertSame(5000.0, $order->deadAmount());
+    }
+
+    public function test_the_typed_price_comes_off_a_bill_typed_by_hand(): void
+    {
+        $order = $this->deliver('2026-12-09', 100, 0);
+        app(OrderService::class)->setBill($order, 50000);
+
+        $this->reportDeadByHand($order->fresh(), 9.5, 3000)->assertSessionHasNoErrors();
+
+        $order->refresh();
+        $this->assertSame(47000.0, (float) $order->total_amount);
+        $this->assertSame(3000.0, $order->deadAmount());
+        $this->assertSame(500.0, $order->billedRate($order->items->first()));
+    }
+
+    public function test_a_typed_price_needs_a_weight_and_cannot_be_more_than_the_bill(): void
+    {
+        $order = $this->deliver('2026-12-09', 100, 0);
+
+        $this->reportDeadByHand($order, 0, 5000);
+        $this->reportDeadByHand($order, 9.5, 56001);
+
+        $order->refresh();
+        $this->assertSame(56000.0, (float) $order->total_amount);
+        $this->assertSame(0.0, $order->deadAmount());
+    }
 }

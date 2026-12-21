@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\GuaranteeRequest;
 use App\Http\Requests\PlanItemRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Resources\PickupResource;
@@ -12,6 +13,7 @@ use App\Models\PurchasePlan;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
 use App\Models\Vendor;
+use App\Services\GuaranteeService;
 use App\Services\PurchasePlanService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,6 +45,7 @@ class PurchasePlanController extends Controller
             $request->rate(),
             $this->maybe(Trip::class, $data['trip_id'] ?? null),
             $data['note'] ?? null,
+            $request->boolean('on_guarantee'),
         );
 
         return $this->pickup($item)->response()->setStatusCode(201);
@@ -50,7 +53,7 @@ class PurchasePlanController extends Controller
 
     public function updateItem(PlanItemRequest $request, PurchasePlanItem $item): PickupResource
     {
-        $this->plans->updateItem($item, $request->quantity(), $request->rate(), $request->validated('note'));
+        $this->plans->updateItem($item, $request->quantity(), $request->rate(), $request->validated('note'), $request->has('on_guarantee') ? $request->boolean('on_guarantee') : null);
 
         if ($request->has('trip_id')) {
             $this->plans->assign($item, $this->maybe(Trip::class, $request->validated('trip_id')));
@@ -79,7 +82,13 @@ class PurchasePlanController extends Controller
 
     public function collectItem(StockQuantityRequest $request, PurchasePlanItem $item): PickupResource
     {
-        return $this->pickup($this->plans->collect($item, $request->quantity(), $request->user(), $request->validated('note')));
+        return $this->pickup($this->plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'), $request->onGuarantee()));
+    }
+
+    /** POST /purchase-plan-items/{item}/guarantee  {poultry_type, died, died_unit, given_back, given_back_unit} */
+    public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $item, GuaranteeService $guarantee): PickupResource
+    {
+        return $this->pickup($guarantee->finish($item, $request->died(), $request->givenBack(), $request->user()));
     }
 
     public function undoCollect(PurchasePlanItem $item): PickupResource

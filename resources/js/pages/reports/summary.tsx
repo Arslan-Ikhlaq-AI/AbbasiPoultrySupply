@@ -2,6 +2,7 @@ import { FileSpreadsheet, Printer } from 'lucide-react';
 import { Page } from '@/components/app';
 import { PRINT_CSS } from '@/components/reports/print-css';
 import { RangeFilter } from '@/components/reports/range-filter';
+import { RangeAmount } from '@/components/reports/running-amount';
 import {
     CashPanel,
     CollectionsPanel,
@@ -155,6 +156,8 @@ export default function SummaryReport({ from, to, today, report }: Props) {
                     },
                 ]}
             />
+
+            <RangeAmount balance={report.balance} from={from} to={to} />
 
             <div className="grid gap-6 lg:grid-cols-2 print:grid-cols-2">
                 <ProfitPanel report={report} />

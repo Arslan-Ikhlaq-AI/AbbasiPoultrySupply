@@ -22,6 +22,7 @@ import {
 import { CollectForm } from '../forms/CollectForm';
 import { DeliverForm } from '../forms/DeliverForm';
 import { EndTripForm, stockLeft } from '../forms/EndTripForm';
+import { GuaranteeForm } from '../forms/GuaranteeForm';
 import { FailForm } from '../forms/FailForm';
 import { RouteStrip } from '../RouteStrip';
 import { colors } from '../theme';
@@ -31,6 +32,7 @@ import { VehicleStockView } from './VehicleStock';
 
 type OpenForm =
     | { kind: 'collect'; pickup: Pickup }
+    | { kind: 'guarantee'; pickup: Pickup }
     | { kind: 'deliver'; order: Order }
     | { kind: 'fail'; order: Order }
     | { kind: 'end' }
@@ -175,6 +177,9 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                                 onCollect={() =>
                                     setForm({ kind: 'collect', pickup })
                                 }
+                                onGuarantee={() =>
+                                    setForm({ kind: 'guarantee', pickup })
+                                }
                             />
                         ))}
 
@@ -226,6 +231,13 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
 
             {form?.kind === 'collect' && (
                 <CollectForm
+                    pickup={form.pickup}
+                    onClose={close}
+                    onSaved={saved}
+                />
+            )}
+            {form?.kind === 'guarantee' && (
+                <GuaranteeForm
                     pickup={form.pickup}
                     onClose={close}
                     onSaved={saved}
@@ -399,9 +411,12 @@ function Place({ text }: { text: string }) {
 function PickupCard({
     pickup,
     onCollect,
+    onGuarantee,
 }: {
     pickup: Pickup;
     onCollect: () => void;
+    /** Taken on guarantee: say what died and what goes back. */
+    onGuarantee: () => void;
 }) {
     return (
         <View style={styles.card}>
@@ -413,6 +428,11 @@ function PickupCard({
                     {quantity(pickup.poultry_type, pickup.quantity)}
                 </Text>
             </View>
+            {pickup.on_guarantee && (
+                <Text style={styles.muted}>
+                    On guarantee: we pay only for what is delivered.
+                </Text>
+            )}
             {pickup.note && <Text style={styles.note}>{pickup.note}</Text>}
             {pickup.status === 'collected' ? (
                 <View style={styles.done}>
@@ -425,7 +445,20 @@ function PickupCard({
                         )}
                     </Text>
                 </View>
-            ) : (
+            ) : null}
+            {pickup.guarantee?.finished && (
+                <Text style={styles.muted}>
+                    {`${quantity(pickup.poultry_type, pickup.payable_quantity ?? 0)} delivered · ${quantity(pickup.poultry_type, pickup.guarantee.died)} died · ${quantity(pickup.poultry_type, pickup.guarantee.given_back)} given back`}
+                </Text>
+            )}
+            {pickup.guarantee?.finished === false && (
+                <Button
+                    label="Finish guarantee"
+                    icon="shield-check"
+                    onPress={onGuarantee}
+                />
+            )}
+            {pickup.status !== 'collected' && (
                 <View style={styles.buttons}>
                     <Button
                         label="Call"
@@ -516,7 +549,11 @@ function DeliveryCard({
                     {[
                         customer.area ?? customer.address,
                         ...order.items.map((item) =>
-                            deliveryQuantity(item.poultry_type, item.quantity),
+                            deliveryQuantity(
+                                item.poultry_type,
+                                item.quantity,
+                                item.kg_per_maund,
+                            ),
                         ),
                     ]
                         .filter(Boolean)
@@ -539,7 +576,11 @@ function DeliveryCard({
                 <View key={item.id} style={styles.line}>
                     <TypeBadge type={item.poultry_type} />
                     <Text style={styles.amount}>
-                        {deliveryQuantity(item.poultry_type, item.quantity)}
+                        {deliveryQuantity(
+                                item.poultry_type,
+                                item.quantity,
+                                item.kg_per_maund,
+                            )}
                     </Text>
                 </View>
             ))}

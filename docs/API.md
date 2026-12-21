@@ -97,15 +97,27 @@ Rates may be sent per maund with `rate_unit: "maund"` where noted. A unit that d
 Broiler loses weight on the way to the customer. The standard is 2 kg per maund: a maund is **bought as 40 kg** and
 **delivered as 38 kg**, and the customer pays for the full maund.
 
+Not every customer gets 38. `broiler_kg_per_maund` on a customer (30 to 40, up to 2 decimals, 38 when never set) is the kg
+they get for a maund. Every order item keeps its own copy in `kg_per_maund`: a new order takes it from the customer, and
+you may send `items[].kg_per_maund` to `POST /orders` and `PUT /orders/{id}` to change it for that order only. Left out on
+an update, the order keeps what it had. Changing the customer does not touch orders already made. Always work out the kg
+of an order from the item's `kg_per_maund` (or read `delivery_weight`), never from a fixed 38.
+
 - Every broiler `quantity` in this API counts 40 kg per maund, on orders and deliveries too. An order of 10 maund has
   `quantity: 400`, a full delivery of it has `delivered_quantity: 400`, and the bill is 400 x `rate`. Stock goes down
   by the same 400, so nothing is left on the vehicle and no loss has to be recorded.
 - What the customer gets on the scale is in `delivery_weight` and `delivered_weight` of every order item
-  (`quantity * 38 / 40` for broiler, the same number for breeder and layer). Show these as the kg of an order:
+  (`quantity * kg_per_maund / 40` for broiler, the same number for breeder and layer). Show these as the kg of an order:
   `10 maund (380 kg)`. A pickup or stock figure stays `10 maund (400 kg)`.
 - On orders and deliveries send `"unit": "maund"`. A broiler quantity sent in kg there is also counted at 40 per
   maund (send 400 for 10 maund), not as the weight on the customer's scale.
-- A customer who writes kg on WhatsApp means weight in the hand: `ORDER BROILER 190 KG` is 5 maund.
+- A customer who writes kg on WhatsApp means weight in the hand: `ORDER BROILER 190 KG` is 5 maund
+  (for a customer who gets 38 kg a maund; their own kg per maund is used).
+
+**A bill typed by hand.** `POST /orders/{id}/deliver` (office only) takes `"manual_bill": true, "bill_amount": 50000`: the
+customer owes that amount, whatever the rate and weight say. `"manual_bill": false` puts the order back to the rate;
+leave it out to keep what was set. Orders show it in `manual_amount` (`null` = by the rate) and what the rates give in
+`rate_amount`. A driver cannot change it.
 
 **Delivering by the scale.** In `POST /driver/orders/{id}/deliver` (and `POST /orders/{id}/deliver`) an item may carry
 `delivered_weight` instead of `delivered_quantity`: the kg on the customer's scale. The bill follows what was handed
@@ -121,8 +133,10 @@ as a loss with a reason that starts with `Weight loss`, at once, and the vehicle
 is still on the vehicle: that is weighed when the trip ends. In `POST /driver/trips/{id}/end` an item may carry
 `weight` (kg on the scale as it came off) instead of `quantity`; what is missing is saved as weight loss as well.
 
-In `vehicle_stock.types[]`, `standard_loss` is the kg that what was collected or loaded loses by the standard
-(2 kg a maund of broiler) and `lost_weight` is `lost` as kg on the scale. Their sum is the weight loss of the trip.
+In `vehicle_stock.types[]`, `standard_loss` is the kg between what was collected or loaded (40 a maund of broiler) and
+what customers get for it (38, or their own `kg_per_maund` for what was delivered to them), and `lost_weight` is `lost`
+as kg on the scale. Their sum is the weight loss of the trip. `delivered_weight` and `to_deliver_weight` are `delivered`
+and `to_deliver` on the customers' scales, and so is `weight` in `steps[].changes[]`.
 
 ## 3. Errors
 
@@ -342,6 +356,7 @@ Order `status` values: `needs_confirmation`, `pending`, `collected` (collected f
 | Endpoint                            | Body                                                                          | Result                                                                                                                                                                   |
 | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /driver/pickups/{id}/collect` | `{"poultry_type": "broiler", "quantity": 298, "unit": "kg", "note": null}`    | Pickup becomes `collected`; the purchase is recorded; the stock is on the vehicle. When all the driver's pickups are collected, their waiting orders become `collected`. |
+| `POST /driver/pickups/{id}/guarantee` | `{"poultry_type": "broiler", "died": 1, "died_unit": "maund", "given_back": 2, "given_back_unit": "maund"}` | Finishes a pickup taken [on guarantee](#on-guarantee). |
 | `POST /driver/orders/{id}/start`    | none                                                                          | Order becomes `in_transit`                                                                                                                                               |
 | `POST /driver/orders/{id}/deliver`  | see below                                                                     | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
 | `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                               | Order becomes `failed`                                                                                                                                                   |
@@ -349,7 +364,7 @@ Order `status` values: `needs_confirmation`, `pending`, `collected` (collected f
 | `POST /driver/trips/{id}/end`       | none, or `{"items": [{"poultry_type": "broiler", "quantity": 2, "unit": "maund"}]}` | The trip ends in one step and leaves the app. Refused while a pickup or delivery is not finished. See "Ending a trip" below.                                             |
 | `POST /driver/trips/{id}/unload`    | `{"items": [{"poultry_type": "broiler", "quantity": 2, "unit": "maund"}]}`    | Not needed any more: ending the trip empties the vehicle. Kept for older versions of the app.                                                                            |
 
-`trip_id` on a return may be left out: it is then the driver's first open trip. A return cannot be more than is on the vehicle.
+`trip_id` on a return may be left out: it is then the driver's first open trip. A return cannot be more than is on the vehicle. Broiler can be sent as `weight` instead of `quantity`: the kg on the scale as it came off the vehicle (38 kg is one maund).
 
 Delivering, unloading and ending are refused (`422`) before the trip's delivery date.
 
@@ -449,6 +464,7 @@ A plan is addressed by its date. It is created the first time you touch it.
 | `POST /purchase-plans/{date}/send`       | Not needed any more (see below). Still answers: sends what is ready, and refuses if a pickup has no driver or rate |
 | `POST /purchase-plans/{date}/reopen`     | Back to draft. Pickups already with the drivers stay with them                                                     |
 | `POST /purchase-plan-items/{id}/collect` | `poultry_type`, `quantity`, `unit`: same as the driver's "collect", for the office                                 |
+| `POST /purchase-plan-items/{id}/guarantee` | `poultry_type`, `died`, `died_unit`, `given_back`, `given_back_unit`: finish a pickup taken on guarantee (see below) |
 | `POST /purchase-plan-items/{id}/undo`    | Undo a collection entered by mistake                                                                               |
 
 Splitting a purchase is just several items of the same type: 300 kg from one vendor and 200 kg from another.
@@ -456,6 +472,19 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 **Giving is sending.** A pickup goes to the driver's app by itself as soon as it has a driver (`trip_id` or
 `driver_id`) and a `rate`; its `sent_at` is then set. The first pickup that goes out also marks the plan
 `confirmed`. So `confirm` and `send` are no longer needed. They are kept so older clients keep working.
+
+### On guarantee
+
+A vendor can give weak or ill birds "on guarantee": sell them, and pay only for what was delivered. Send
+`"on_guarantee": true` when adding or changing a pickup, or when collecting it (left out = as it was planned).
+
+- Once collected, the birds are on the vehicle as usual, but the vendor is owed nothing: `payable_quantity` is 0
+  and `guarantee` is `{"finished": false, "died": 0, "given_back": 100, "open_orders": 0}`. The two quantities are a
+  suggestion from what the trip shows (kg or pieces).
+- `POST .../guarantee` finishes it. The vendor is then owed for collected - died - given back, at the pickup's rate.
+  Send it again to correct the figures. It can be done before or after the trip ends.
+- Birds given back show as the stock movement `vendor_return`; dead ones as `loss`. Birds that are off the stock
+  already (written off when the trip ended, or dead at the customer) are not taken off a second time.
 
 ## 7. Customers
 
@@ -512,13 +541,16 @@ off the route, and leaving it out keeps the place.
 ```
 POST /orders/{id}/dead
 {
-    "items": [{ "id": 44, "dead_quantity": 9.5 }],
+    "items": [{ "id": 44, "dead_quantity": 9.5, "dead_amount": 5000 }],
     "note": "Called at 4 pm"
 }
 ```
 
 - `dead_quantity` is what the customer says: kg on their scale (broiler and breeder), pieces for layer. It cannot be more
   than was delivered. Sending it again replaces the earlier number; `0` puts the bill back.
+- `dead_amount` is optional: the money to take off, typed by hand. Exactly that comes off, whatever the rate says; it
+  cannot be more than the bill of that item, and needs a `dead_quantity`. Leave it out to use the rate. Each item gives
+  it back as `manual_dead_amount` (`null` = by the rate).
 - The bill (`total_amount`) comes down by the dead quantity at the rate the customer pays. The order shows it as
   `dead_amount`, with `dead_note` and `dead_reported_at`; each item has `dead_quantity` (as stored) and `dead_weight`
   (as the customer weighed it). Stock does not move.
@@ -677,9 +709,9 @@ Stock is in one of two places: in the `warehouse`, or on a `vehicle` (out with a
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /stock`                                   | Per type: `warehouse`, `vehicle`, `unit_cost`, `value`                                                                                            |
 | `GET /stock/movements?type=&from=&to=`         | Every change, with who and why                                                                                                                    |
-| `POST /stock/returns`                          | `poultry_type`, `quantity`, `unit`, `trip_id` (optional), `note`                                                                                  |
-| `POST /stock/losses`                           | `poultry_type`, `quantity`, `unit`, `reason` (required), `trip_id` (optional)                                                                     |
-| `POST /stock/adjustments`                      | `poultry_type`, `counted`, `unit` (optional), `reason`: sets the warehouse balance to the counted quantity. The user and the reason are recorded. |
+| `POST /stock/returns`                          | `poultry_type`, `quantity`, `unit` (or `weight`: kg off a vehicle, 38 to the maund), `trip_id` (optional), `note`                                                                                  |
+| `POST /stock/losses`                           | `poultry_type`, `quantity`, `unit` (or `weight`: kg off a vehicle, 38 to the maund), `reason` (required), `trip_id` (optional)                                                                     |
+| `POST /stock/adjustments`                      | `poultry_type`, `counted`, `unit` (optional; warehouse kg are 40 to the maund), `reason`: sets the warehouse balance to the counted quantity. The user and the reason are recorded. |
 | `GET /bulk-purchases` · `POST /bulk-purchases` | Buy straight into the warehouse: `vendor_id`, `purchase_date`, `poultry_type`, `quantity`, `unit`, `rate`, `rate_unit`, `note`                    |
 | `DELETE /bulk-purchases/{id}`                  | Removes the purchase and its stock                                                                                                                |
 
