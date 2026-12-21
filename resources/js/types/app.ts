@@ -141,6 +141,21 @@ export type Pickup = {
     estimated_amount: number;
     status: PickupStatus;
     collected_quantity: number | null;
+    /** The vendor is paid only for what is delivered (weak or ill birds). */
+    on_guarantee: boolean;
+    /**
+     * On guarantee, once collected. Until it is finished `died` and
+     * `given_back` are a suggestion, worked out from the trip.
+     */
+    guarantee: {
+        finished: boolean;
+        died: number;
+        given_back: number;
+        /** Deliveries of the trip still to do. */
+        open_orders: number;
+    } | null;
+    /** What the vendor is paid for: 0 until collected, and until a guarantee is finished. */
+    payable_quantity: number;
     collected_at: string | null;
     /** Name of who entered the collected amount (driver in the app, or office). */
     collected_by: string | null;
@@ -197,6 +212,8 @@ export type Customer = {
     /** The driver who normally delivers here; new orders go on their trip by themselves. */
     usual_driver_id?: number | null;
     discounts: CustomerDiscounts;
+    /** The kg of broiler they get for a maund; new orders start with it. */
+    broiler_kg_per_maund: number;
     is_active: boolean;
     /** Created automatically from WhatsApp or the website; details still to be checked. */
     needs_review: boolean;
@@ -225,6 +242,8 @@ export type CustomerOption = {
     phone_display: string;
     area: string | null;
     discounts: CustomerDiscounts;
+    /** The kg of broiler they get for a maund. */
+    kg_per_maund: number;
 };
 
 export type OrderStatus =
@@ -245,19 +264,25 @@ export type OrderItem = {
     unit: Unit;
     /**
      * Ordered, in kg / pieces. Broiler counts 40 kg per maund here as everywhere;
-     * the customer gets 38 kg per maund (deliveryWeight in @/lib/poultry).
+     * the customer gets `kg_per_maund` (deliveryWeight in @/lib/poultry).
      */
     quantity: number;
+    /** Broiler: the kg this customer gets for a maund on this order. */
+    kg_per_maund: number;
     rate: number | null;
     /** Taken off the rate, per kg / per piece. */
     discount: number;
     /** rate - discount: what the customer pays per kg / piece. */
     net_rate: number | null;
+    /** The same, but the line's share of a bill typed by hand. */
+    billed_rate: number | null;
     delivered_quantity: number | null;
     /** Found dead by the customer after the delivery, as stored (kg / pieces). */
     dead_quantity: number;
     /** The same as the customer weighed it (kg on their scale, or pieces). */
     dead_weight: number;
+    /** Taken off for them, typed by hand; null = by the rate. */
+    manual_dead_amount: number | null;
     amount: number;
 };
 
@@ -298,6 +323,10 @@ export type Order = {
     rate_pending: boolean;
     /** Delivered quantity x rate: what the customer owes for it. */
     total_amount: number;
+    /** The bill typed by hand (dead birds still come off it); null = by the rate. */
+    manual_amount: number | null;
+    /** What the bill is by the rates, whatever was typed by hand. */
+    rate_amount: number;
     /** Taken off the bill for birds found dead after delivery (total_amount is after it). */
     dead_amount: number;
     dead_note: string | null;
@@ -397,7 +426,8 @@ export type StockMovementType =
     | 'returned'
     | 'loss'
     | 'adjustment'
-    | 'handover';
+    | 'handover'
+    | 'vendor_return';
 
 export type StockMovement = {
     id: number;

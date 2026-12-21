@@ -5,6 +5,7 @@ import {
     formatBaseQty,
     formatQty,
     fromDeliveryWeight,
+    KG_PER_MAUND,
     POULTRY,
     toBase,
     toTrade,
@@ -21,17 +22,22 @@ import { cn } from '@/lib/utils';
  * (maund | kg | piece). The server converts to kg / pieces.
  *
  * With `delivery` the quantity is for a customer, so the kg under a maund of
- * broiler is the delivered weight (38 kg) instead of the bought one (40 kg).
+ * broiler is the delivered weight (38 kg, or `kgPerMaund` when this customer
+ * gets another) instead of the bought one (40 kg).
  *
  * With `weightName` broiler can also be typed in kg as it was weighed for the
  * customer (or when it came off the vehicle): press "kg". The number is then
- * submitted as `weightName` and the server turns it into maund at 38 kg.
+ * submitted as `weightName` and the server turns it into maund the same way.
+ *
+ * With `inKg` broiler can also be typed in kg as it is counted in the
+ * warehouse (40 kg a maund). It is submitted as `name` with the unit "kg".
  */
 export function QuantityInput({
     type,
     name = 'quantity',
     unitName = 'unit',
     weightName,
+    inKg = false,
     id,
     defaultValue,
     required = true,
@@ -40,12 +46,15 @@ export function QuantityInput({
     onChange,
     className,
     delivery = false,
+    kgPerMaund: customerKg,
 }: {
     type: PoultryType;
     name?: string;
     unitName?: string;
     /** Lets broiler be typed in kg on the scale; the kg are submitted under this name. */
     weightName?: string;
+    /** Lets broiler be typed in warehouse kg (40 a maund). `weightName` wins when both are given. */
+    inKg?: boolean;
     id?: string;
     /** In the base unit (kg / pieces). */
     defaultValue?: number | null;
@@ -57,9 +66,14 @@ export function QuantityInput({
     className?: string;
     /** For a customer: show the weight they get. */
     delivery?: boolean;
+    /** The kg this customer gets for a maund of broiler (the standard when left out). */
+    kgPerMaund?: number;
 }) {
     const tradeUnit = POULTRY[type].tradeUnit;
-    const canWeigh = weightName !== undefined && tradeUnit === 'maund';
+    const onScale = weightName !== undefined;
+    const canWeigh = (onScale || inKg) && tradeUnit === 'maund';
+    // What a typed kg is worth: the weight after the road, or as it is stored.
+    const kgPerMaund = inKg && !onScale ? KG_PER_MAUND : customerKg;
     const [weighed, setWeighed] = useState(false);
     const unit = weighed ? 'kg' : tradeUnit;
     const [value, setValue] = useState(
@@ -68,14 +82,16 @@ export function QuantityInput({
             : String(toTrade(type, defaultValue)),
     );
 
-    const inBase = (text: string, inKg = weighed): number | null => {
+    const inBase = (text: string, asKg = weighed): number | null => {
         const typed = Number(text);
 
         if (text === '' || !Number.isFinite(typed)) {
             return null;
         }
 
-        return inKg ? fromDeliveryWeight(type, typed) : toBase(type, typed);
+        return asKg
+            ? fromDeliveryWeight(type, typed, kgPerMaund)
+            : toBase(type, typed);
     };
 
     const base = inBase(value);
@@ -90,7 +106,9 @@ export function QuantityInput({
             base === null
                 ? ''
                 : String(
-                      toKg ? deliveryWeight(type, base) : toTrade(type, base),
+                      toKg
+                          ? deliveryWeight(type, base, kgPerMaund)
+                          : toTrade(type, base),
                   );
 
         setWeighed(toKg);
@@ -103,7 +121,7 @@ export function QuantityInput({
             <div className="flex items-center gap-2">
                 <Input
                     id={id}
-                    name={weighed ? weightName : name}
+                    name={weighed && onScale ? weightName : name}
                     type="number"
                     inputMode="decimal"
                     step={{ maund: 'any', kg: '0.01', piece: '1' }[unit]}
@@ -118,7 +136,7 @@ export function QuantityInput({
                     placeholder={placeholder ?? '0'}
                     className="h-12 min-w-0 flex-1 [appearance:textfield] text-lg font-bold tabular-nums md:text-lg [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                 />
-                {!weighed && (
+                {!(weighed && onScale) && (
                     <input type="hidden" name={unitName} value={unit} />
                 )}
                 {canWeigh ? (
@@ -156,7 +174,9 @@ export function QuantityInput({
                         ? formatQty(type, base)
                         : formatBaseQty(
                               type,
-                              delivery ? deliveryWeight(type, base) : base,
+                              delivery
+                                  ? deliveryWeight(type, base, kgPerMaund)
+                                  : base,
                           )}
                 </p>
             )}

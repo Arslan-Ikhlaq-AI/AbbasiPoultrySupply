@@ -189,7 +189,7 @@ class InboundMessageHandler
         }
 
         try {
-            $parsed = $this->orders->parse($log->body);
+            $parsed = $this->orders->parse($log->body, (float) $customer->broiler_kg_per_maund);
         } catch (InvalidOrderMessage $e) {
             $this->markUnreadable($log, $e->getMessage());
 
@@ -341,7 +341,7 @@ class InboundMessageHandler
         }
 
         $lines = $order->items->map(
-            fn (OrderItem $item) => $item->poultry_type->label().': '.$item->poultry_type->formatDelivery($item->quantity),
+            fn (OrderItem $item) => $item->poultry_type->label().': '.$item->describe($item->quantity),
         );
 
         $reply = sprintf(

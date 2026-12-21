@@ -7,6 +7,7 @@ import {
     RupeePrefix,
     TypeBadge,
 } from '@/components/app';
+import { ManualBill } from '@/components/orders/manual-bill';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -44,9 +45,12 @@ export function DeliverDialog({
     order,
     onClose,
     action,
+    canSetBill = false,
 }: {
     order: Order | null;
     onClose: () => void;
+    /** The office may type the bill by hand; a driver only sees it. */
+    canSetBill?: boolean;
     action: (orderId: number) => RouteFormDefinition<'post'>;
 }) {
     return (
@@ -67,7 +71,13 @@ export function DeliverDialog({
             formKey={order?.id}
         >
             {(errors) =>
-                order && <DeliverFields order={order} errors={errors} />
+                order && (
+                    <DeliverFields
+                        order={order}
+                        errors={errors}
+                        canSetBill={canSetBill}
+                    />
+                )
             }
         </FormDialog>
     );
@@ -76,9 +86,11 @@ export function DeliverDialog({
 function DeliverFields({
     order,
     errors,
+    canSetBill,
 }: {
     order: Order;
     errors: Record<string, string>;
+    canSetBill: boolean;
 }) {
     const [delivered, setDelivered] = useState<Record<number, number | null>>(
         () => Object.fromEntries(order.items.map((i) => [i.id, i.quantity])),
@@ -86,6 +98,8 @@ function DeliverFields({
 
     // Only stock on a vehicle can turn out to be less than the order.
     const onTrip = (order.trip_id ?? order.trip?.id ?? null) !== null;
+
+    const broiler = order.items.find((i) => i.poultry_type === 'broiler');
 
     const total = order.items.reduce(
         (sum, item) =>
@@ -113,6 +127,7 @@ function DeliverFields({
                                     quantity: formatDeliveryQty(
                                         item.poultry_type,
                                         item.quantity,
+                                        item.kg_per_maund,
                                     ),
                                     // The rate the customer pays, after any discount.
                                     rate:
@@ -136,6 +151,7 @@ function DeliverFields({
                                 weightName={`items[${i}][delivered_weight]`}
                                 defaultValue={item.quantity}
                                 delivery
+                                kgPerMaund={item.kg_per_maund}
                                 autoFocus={i === 0}
                                 onChange={(quantity) =>
                                     setDelivered((d) => ({
@@ -154,6 +170,7 @@ function DeliverFields({
                                         item.poultry_type,
                                         item.quantity -
                                             (delivered[item.id] ?? 0),
+                                        item.kg_per_maund,
                                     ),
                                 )}
                             />
@@ -162,20 +179,29 @@ function DeliverFields({
                 ))}
             </div>
 
-            {order.items.some((item) => item.poultry_type === 'broiler') && (
+            {broiler && (
                 <p className="text-xs font-medium text-muted-foreground">
-                    {weightRuleText()} {t('The bill is for the full maund.')}
+                    {weightRuleText(broiler.kg_per_maund)}{' '}
+                    {t('The bill is for the full maund.')}
                 </p>
             )}
 
-            <div className="flex items-center justify-between rounded-xl bg-muted px-4 py-3">
-                <span className="text-sm font-semibold text-muted-foreground">
-                    {t('Bill for this delivery')}
-                </span>
-                <span className="text-xl font-bold tabular-nums">
-                    {formatRupees(Math.round(total))}
-                </span>
-            </div>
+            {canSetBill ? (
+                <ManualBill
+                    calculated={total}
+                    manual={order.manual_amount}
+                    error={errors.bill_amount}
+                />
+            ) : (
+                <div className="flex items-center justify-between rounded-xl bg-muted px-4 py-3">
+                    <span className="text-sm font-semibold text-muted-foreground">
+                        {t('Bill for this delivery')}
+                    </span>
+                    <span className="text-xl font-bold tabular-nums">
+                        {formatRupees(Math.round(order.manual_amount ?? total))}
+                    </span>
+                </div>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
                 <Field

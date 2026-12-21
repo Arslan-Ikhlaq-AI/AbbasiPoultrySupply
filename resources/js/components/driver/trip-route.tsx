@@ -81,7 +81,7 @@ function customerStop(order: Order, i: number): Stop {
             .join(', '),
         amounts: order.items.map(
             (item) =>
-                `${POULTRY[item.poultry_type].label} ${formatDeliveryQty(item.poultry_type, item.delivered_quantity ?? item.quantity)}`,
+                `${POULTRY[item.poultry_type].label} ${formatDeliveryQty(item.poultry_type, item.delivered_quantity ?? item.quantity, item.kg_per_maund)}`,
         ),
         state:
             order.status === 'failed'

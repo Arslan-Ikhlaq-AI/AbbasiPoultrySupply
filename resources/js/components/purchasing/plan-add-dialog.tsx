@@ -21,6 +21,7 @@ import {
     TypeBadge,
     TypePicker,
 } from '@/components/app';
+import { GuaranteeToggle } from '@/components/purchasing/guarantee';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { VendorAvatar } from '@/components/purchasing/vendor-avatar';
 import { VendorKindPill } from '@/components/purchasing/vendor-kind';
@@ -552,6 +553,8 @@ export function PlanAddDialog({
                                     />
                                 </Field>
                             </div>
+
+                            <GuaranteeToggle />
 
                             <div className="grid gap-5 sm:grid-cols-2">
                                 <Field

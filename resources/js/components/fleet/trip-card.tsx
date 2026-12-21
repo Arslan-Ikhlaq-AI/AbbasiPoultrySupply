@@ -335,6 +335,7 @@ export function TripCard({
                                                       formatDeliveryQty(
                                                           item.poultry_type,
                                                           item.delivered_quantity,
+                                                          item.kg_per_maund,
                                                       ),
                                                   quantity: formatQty(
                                                       item.poultry_type,
@@ -345,6 +346,7 @@ export function TripCard({
                                         : formatDeliveryQty(
                                               item.poultry_type,
                                               item.quantity,
+                                              item.kg_per_maund,
                                           )}
                                 </span>
                             ))}

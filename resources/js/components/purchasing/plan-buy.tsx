@@ -11,6 +11,7 @@ import {
 import { useState } from 'react';
 import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
 import { Field, FormDialog, QuantityInput, TypeBadge } from '@/components/app';
+import { GuaranteeToggle } from '@/components/purchasing/guarantee';
 import { stillNeeded } from '@/components/purchasing/plan-add-dialog';
 import type { PlanNeed } from '@/components/purchasing/plan-add-dialog';
 import { StepNote } from '@/components/purchasing/plan-step';
@@ -356,6 +357,7 @@ function QuickAddFields({
             ? Math.min(needed, rate.quantity)
             : needed;
     const [quantity, setQuantity] = useState<number | null>(start);
+    const [onGuarantee, setOnGuarantee] = useState(false);
 
     return (
         <>
@@ -401,9 +403,13 @@ function QuickAddFields({
                 />
             </Field>
 
+            <GuaranteeToggle onChange={setOnGuarantee} />
+
             <div className="flex items-center justify-between gap-4 rounded-2xl bg-status-good/[0.08] px-5 py-4">
                 <span className="text-sm font-semibold">
-                    {t('To pay the vendor')}
+                    {onGuarantee
+                        ? t('To pay the vendor, if all of it is delivered')
+                        : t('To pay the vendor')}
                 </span>
                 <span className="text-2xl font-bold text-status-good-text tabular-nums">
                     {formatRupees(Math.round((quantity ?? 0) * rate.rate))}

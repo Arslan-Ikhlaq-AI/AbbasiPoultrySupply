@@ -7,6 +7,7 @@ use App\Enums\PoultryType;
 use App\Enums\Unit;
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Http\Requests\GuaranteeRequest;
 use App\Http\Requests\PlanItemRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Resources\PurchasePlanResource;
@@ -17,6 +18,7 @@ use App\Models\PurchasePlan;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
 use App\Models\Vendor;
+use App\Services\GuaranteeService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
@@ -119,6 +121,7 @@ class PurchasePlanController extends Controller
             $request->rate(),
             $this->maybe(Trip::class, $data['trip_id'] ?? null),
             $data['note'] ?? null,
+            $request->boolean('on_guarantee'),
         );
 
         $this->toast(__(':name added to the plan.', ['name' => $item->vendor->name]));
@@ -128,7 +131,7 @@ class PurchasePlanController extends Controller
 
     public function updateItem(PlanItemRequest $request, PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
     {
-        $plans->updateItem($item, $request->quantity(), $request->rate(), $request->validated('note'));
+        $plans->updateItem($item, $request->quantity(), $request->rate(), $request->validated('note'), $request->has('on_guarantee') ? $request->boolean('on_guarantee') : null);
 
         if ($request->has('trip_id')) {
             $plans->assign($item, $this->maybe(Trip::class, $request->validated('trip_id')));
@@ -191,9 +194,22 @@ class PurchasePlanController extends Controller
 
     public function collectItem(StockQuantityRequest $request, PurchasePlanItem $item, PurchasePlanService $plans): RedirectResponse
     {
-        $plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'));
+        $plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'), $request->onGuarantee());
 
         $this->toast(__('Collected from :name.', ['name' => $item->vendor->name]));
+
+        return back();
+    }
+
+    /** Taken on guarantee: how much died and went back, so we know what to pay the vendor. */
+    public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $item, GuaranteeService $guarantee): RedirectResponse
+    {
+        $guarantee->finish($item, $request->died(), $request->givenBack(), $request->user());
+
+        $this->toast(__('Guarantee finished. To pay :name: Rs :amount.', [
+            'name' => $item->vendor->name,
+            'amount' => number_format((float) $item->purchase()->value('amount')),
+        ]));
 
         return back();
     }

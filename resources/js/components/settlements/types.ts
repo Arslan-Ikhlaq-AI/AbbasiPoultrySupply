@@ -16,6 +16,8 @@ export type Settlement = {
     handovers: Record<string, number>;
     /** Cash in hand when the day was closed (account settlement). */
     cash_counted: number | null;
+    /** Cash in hand the next day starts with; null = previous amount + profit. */
+    carry_amount: number | null;
     note: string | null;
 };
 
@@ -38,6 +40,10 @@ export type DriverPickup = {
     rate: number | null;
     amount: number;
     collected: boolean;
+    /** The vendor is paid only for what is delivered. */
+    on_guarantee: boolean;
+    /** On guarantee and not finished: the amount is not known yet (0). */
+    guarantee_open: boolean;
 };
 
 export type DriverDelivery = {

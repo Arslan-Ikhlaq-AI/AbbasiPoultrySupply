@@ -336,6 +336,14 @@ export default function CustomerShow({
                     empty={t('No discount: pays the day’s rate')}
                     className="flex-1"
                 />
+                <span className="flex items-center gap-1.5 text-sm font-semibold">
+                    {t('Broiler')}{' '}
+                    <span className="rounded-full bg-brand-orange/12 px-2 py-0.5 text-xs text-brand-orange tabular-nums">
+                        {t(':kg kg per maund', {
+                            kg: customer.broiler_kg_per_maund,
+                        })}
+                    </span>
+                </span>
                 {can.operations && (
                     <Link
                         href={edit(customer.id)}
@@ -516,6 +524,7 @@ function OrderRow({
                                       delivered_quantity: formatDeliveryQty(
                                           item.poultry_type,
                                           item.delivered_quantity,
+                                          item.kg_per_maund,
                                       ),
                                       quantity: formatQty(
                                           item.poultry_type,
@@ -525,6 +534,7 @@ function OrderRow({
                                 : formatDeliveryQty(
                                       item.poultry_type,
                                       item.quantity,
+                                      item.kg_per_maund,
                                   )}
                         </span>
                     ))}

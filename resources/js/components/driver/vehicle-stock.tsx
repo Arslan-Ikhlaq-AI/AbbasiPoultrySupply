@@ -17,8 +17,9 @@ import {
     formatDeliveryQty,
     formatQty,
     formatQtyLong,
+    formatWeighedQty,
+    KG_PER_MAUND,
     POULTRY,
-    weightRuleText,
 } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
@@ -27,12 +28,16 @@ import { cn } from '@/lib/utils';
 export type TypeStock = {
     poultry_type: PoultryType;
     collected: number;
-    /** kg that what was collected or loaded loses on the way by the standard (broiler: 2 kg a maund). */
+    /** kg between what was collected (40 a maund) and what customers get for it. */
     standard_loss: number;
     loaded: number;
     taken_over: number;
     delivered: number;
+    /** `delivered` as kg on the customers' scales. */
+    delivered_weight: number;
     returned: number;
+    /** Taken on guarantee, not sold, given back to the vendor. */
+    vendor_return: number;
     lost: number;
     /** `lost` as kg on the customer's scale. */
     lost_weight: number;
@@ -41,6 +46,7 @@ export type TypeStock = {
     on_vehicle: number;
     to_collect: number;
     to_deliver: number;
+    to_deliver_weight: number;
 };
 
 /** Something that changed what is on the vehicle, with what was left after it. */
@@ -53,10 +59,12 @@ export type StockStep = {
         | 'delivered'
         | 'returned'
         | 'loss'
+        | 'vendor_return'
         | 'handed_over';
     name: string | null;
     at: string | null;
-    changes: { poultry_type: PoultryType; quantity: number }[];
+    /** `weight`: the same on the customer's scale. */
+    changes: { poultry_type: PoultryType; quantity: number; weight: number }[];
     left: { poultry_type: PoultryType; quantity: number }[];
 };
 
@@ -68,6 +76,7 @@ const STEPS: Record<StockStep['kind'], { label: string; icon: LucideIcon }> = {
     taken_over: { label: t('Taken over from last driver'), icon: Users },
     delivered: { label: t('Delivered'), icon: CheckCircle2 },
     returned: { label: t('Returned to warehouse'), icon: Undo2 },
+    vendor_return: { label: t('Given back to vendor'), icon: Undo2 },
     loss: { label: t('Lost'), icon: TriangleAlert },
     handed_over: { label: t('Handed to next driver'), icon: Users },
 };
@@ -190,7 +199,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
             {row.standard_loss > 0 && (
                 <p className="flex items-center justify-between gap-3 text-base">
                     <span className="text-muted-foreground">
-                        {t('Standard weight loss (2 kg a maund)')}
+                        {t('Weight loss on the way')}
                     </span>
                     <bdi className="font-bold whitespace-nowrap tabular-nums">
                         − {formatBaseQty(type, row.standard_loss)}
@@ -202,6 +211,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 type={type}
                 sign="−"
                 value={row.delivered}
+                weight={row.delivered_weight}
                 always
                 delivery
             />
@@ -213,10 +223,18 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 delivery
             />
             <Line
+                label={t('Given back to vendor')}
+                type={type}
+                sign="−"
+                value={row.vendor_return}
+                delivery
+            />
+            <Line
                 label={t('Lost')}
                 type={type}
                 sign="−"
                 value={row.lost}
+                weight={row.lost_weight}
                 delivery
             />
             <Line
@@ -246,6 +264,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 label={t('Still to deliver')}
                 type={type}
                 value={row.to_deliver}
+                weight={row.to_deliver_weight}
                 delivery
             />
             {POULTRY[type].unit === 'kg' &&
@@ -262,7 +281,10 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 )}
             {type === 'broiler' && (
                 <p className="text-sm text-muted-foreground">
-                    {weightRuleText()}
+                    {t(
+                        '1 maund of broiler is :bought kg from the vendor. The kg to the customer is set for each customer.',
+                        { bought: KG_PER_MAUND },
+                    )}
                 </p>
             )}
             {short && (
@@ -282,13 +304,15 @@ function TypeTotals({ row }: { row: TypeStock }) {
 
 /**
  * One figure; left out when it is zero, unless it is always worth saying.
- * With `delivery` broiler shows what it weighs after the road, 38 kg a maund:
- * everything but what was just collected from a vendor or the warehouse.
+ * With `delivery` broiler shows what it weighs after the road (`weight`, or
+ * 38 kg a maund): everything but what was just collected from a vendor or the
+ * warehouse.
  */
 function Line({
     label,
     type,
     value,
+    weight,
     sign,
     always = false,
     delivery = false,
@@ -296,6 +320,7 @@ function Line({
     label: string;
     type: PoultryType;
     value: number;
+    weight?: number;
     sign?: '+' | '−';
     always?: boolean;
     delivery?: boolean;
@@ -310,7 +335,9 @@ function Line({
             <bdi className="font-bold whitespace-nowrap tabular-nums">
                 {sign && value !== 0 && `${sign} `}
                 {delivery
-                    ? formatDeliveryQty(type, value)
+                    ? weight === undefined
+                        ? formatDeliveryQty(type, value)
+                        : formatWeighedQty(type, value, weight)
                     : formatQtyLong(type, value)}
             </bdi>
         </p>
@@ -358,12 +385,16 @@ function Step({ step }: { step: StockStep }) {
                         )}
                     >
                         {change.quantity < 0 ? '−' : '+'}{' '}
-                        {(step.kind === 'collected' || step.kind === 'loaded'
-                            ? formatQtyLong
-                            : formatDeliveryQty)(
-                            change.poultry_type,
-                            Math.abs(change.quantity),
-                        )}
+                        {step.kind === 'collected' || step.kind === 'loaded'
+                            ? formatQtyLong(
+                                  change.poultry_type,
+                                  Math.abs(change.quantity),
+                              )
+                            : formatWeighedQty(
+                                  change.poultry_type,
+                                  Math.abs(change.quantity),
+                                  change.weight,
+                              )}
                     </bdi>
                 </p>
             ))}

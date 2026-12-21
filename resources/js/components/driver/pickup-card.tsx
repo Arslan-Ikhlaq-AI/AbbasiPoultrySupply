@@ -8,6 +8,11 @@ import {
 } from 'lucide-react';
 import { TypeBadge } from '@/components/app';
 import { ContactButtons } from '@/components/driver/contact-buttons';
+import {
+    FinishGuaranteeButton,
+    GuaranteePill,
+    guaranteeText,
+} from '@/components/purchasing/guarantee';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { formatQtyLong } from '@/lib/poultry';
@@ -82,9 +87,12 @@ function FarmBox({ farm }: { farm: Farm }) {
 export function PickupCard({
     pickup,
     onCollect,
+    onGuarantee,
 }: {
     pickup: Pickup;
     onCollect: () => void;
+    /** Taken on guarantee: say what died and what goes back. */
+    onGuarantee: () => void;
 }) {
     const done = pickup.status === 'collected';
 
@@ -113,6 +121,7 @@ export function PickupCard({
                 <span className="text-2xl font-bold tabular-nums">
                     {formatQtyLong(pickup.poultry_type, pickup.quantity)}
                 </span>
+                {pickup.on_guarantee && <GuaranteePill />}
             </div>
 
             {pickup.farm && <FarmBox farm={pickup.farm} />}
@@ -124,18 +133,38 @@ export function PickupCard({
             )}
 
             {done ? (
-                <p className="flex min-h-14 items-center gap-2.5 rounded-xl bg-status-good/12 px-4 py-2 text-lg font-bold text-status-good-text">
-                    <CheckCircle2
-                        className="size-6 shrink-0"
-                        aria-hidden="true"
-                    />
-                    {t('Collected :collected_quantity', {
-                        collected_quantity: formatQtyLong(
-                            pickup.poultry_type,
-                            pickup.collected_quantity ?? pickup.quantity,
-                        ),
-                    })}
-                </p>
+                <>
+                    <p className="flex min-h-14 items-center gap-2.5 rounded-xl bg-status-good/12 px-4 py-2 text-lg font-bold text-status-good-text">
+                        <CheckCircle2
+                            className="size-6 shrink-0"
+                            aria-hidden="true"
+                        />
+                        {t('Collected :collected_quantity', {
+                            collected_quantity: formatQtyLong(
+                                pickup.poultry_type,
+                                pickup.collected_quantity ?? pickup.quantity,
+                            ),
+                        })}
+                    </p>
+                    {pickup.guarantee?.finished && (
+                        <p className="text-base font-semibold text-muted-foreground tabular-nums">
+                            {guaranteeText(pickup)}
+                        </p>
+                    )}
+                    {pickup.guarantee?.finished === false && (
+                        <>
+                            <p className="text-base text-muted-foreground">
+                                {t(
+                                    'When the selling is done, write what died and what goes back to the vendor.',
+                                )}
+                            </p>
+                            <FinishGuaranteeButton
+                                onClick={onGuarantee}
+                                className="h-14 w-full text-lg"
+                            />
+                        </>
+                    )}
+                </>
             ) : (
                 <>
                     <ContactButtons

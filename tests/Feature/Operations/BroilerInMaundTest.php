@@ -9,6 +9,7 @@ use App\Models\DailyRate;
 use App\Models\Order;
 use App\Models\Purchase;
 use App\Models\SellingRate;
+use App\Models\Trip;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Services\OrderService;
@@ -102,6 +103,38 @@ class BroilerInMaundTest extends TestCase
         $this->post(route('warehouse.adjustments.store'), [
             'poultry_type' => 'breeder', 'counted' => '5', 'unit' => 'maund', 'reason' => 'Morning count',
         ])->assertSessionHasErrors('unit');
+    }
+
+    public function test_stock_corrections_can_be_typed_in_kg(): void
+    {
+        $stock = app(StockService::class);
+
+        // In the warehouse a maund is 40 kg.
+        $this->post(route('warehouse.adjustments.store'), [
+            'poultry_type' => 'broiler', 'counted' => '392', 'unit' => 'kg', 'reason' => 'Morning count',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(392.0, $stock->warehouseBalance(PoultryType::Broiler));
+
+        $this->post(route('warehouse.losses.store'), [
+            'poultry_type' => 'broiler', 'quantity' => '8', 'unit' => 'kg', 'reason' => 'Weight loss',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(384.0, $stock->warehouseBalance(PoultryType::Broiler));
+
+        // Off a vehicle it is 38 kg: 30 kg given and 8 kg missing make one maund.
+        $trip = Trip::factory()->create();
+        $stock->load(PoultryType::Broiler, 80, $trip);
+
+        $this->post(route('warehouse.losses.store'), [
+            'poultry_type' => 'broiler', 'weight' => '8', 'reason' => 'Weight loss', 'trip_id' => $trip->id,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(71.58, $stock->tripBalance($trip, PoultryType::Broiler));
+
+        $this->post(route('warehouse.returns.store'), [
+            'poultry_type' => 'broiler', 'weight' => '30', 'trip_id' => $trip->id,
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(40.0, $stock->tripBalance($trip, PoultryType::Broiler));
+
+        $this->post(route('warehouse.returns.store'), ['poultry_type' => 'broiler'])->assertSessionHasErrors('quantity');
     }
 
     public function test_a_broiler_discount_per_kg_is_kept_per_maund(): void

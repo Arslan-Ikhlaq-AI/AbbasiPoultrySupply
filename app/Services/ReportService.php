@@ -60,12 +60,14 @@ class ReportService
             $share = $orderTotal > 0 ? min(1, $amount / $orderTotal) : 0;
             $paid = round((float) $order->paid_amount * $share, 2);
 
-            $items = $order->items->map(function (OrderItem $item) use ($delivered, &$byType): array {
+            $items = $order->items->map(function (OrderItem $item) use ($order, $delivered, &$byType): array {
                 $key = $item->poultry_type->value;
-                $byType[$key] ??= ['poultry_type' => $key, 'quantity' => 0.0, 'amount' => 0.0, 'orders' => 0];
+                $byType[$key] ??= ['poultry_type' => $key, 'quantity' => 0.0, 'weight' => 0.0, 'amount' => 0.0, 'orders' => 0];
 
                 if ($delivered) {
                     $byType[$key]['quantity'] += (float) $item->delivered_quantity;
+                    // On the customer's scale: each order has its own kg per maund.
+                    $byType[$key]['weight'] += (float) $item->weightOf($item->delivered_quantity);
                     $byType[$key]['amount'] += (float) $item->amount;
                     $byType[$key]['orders']++;
                 }
@@ -76,7 +78,7 @@ class ReportService
                     'delivered_quantity' => $item->delivered_quantity === null ? null : (float) $item->delivered_quantity,
                     'rate' => $item->rate === null ? null : (float) $item->rate,
                     'discount' => (float) $item->discount,
-                    'net_rate' => $item->rate === null ? null : $item->netRate(),
+                    'net_rate' => $item->rate === null ? null : $order->billedRate($item),
                     'amount' => (float) $item->amount,
                 ];
             })->values()->all();

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
 import { Field, FormDialog, QuantityInput, TypeBadge } from '@/components/app';
+import { GuaranteeToggle } from '@/components/purchasing/guarantee';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { VendorAvatar } from '@/components/purchasing/vendor-avatar';
 import { Input } from '@/components/ui/input';
@@ -83,6 +84,7 @@ function CollectFields({
     // Correcting starts from what was entered; a new collection from the plan.
     const start = item.collected_quantity ?? item.quantity;
     const [quantity, setQuantity] = useState<number | null>(start);
+    const [onGuarantee, setOnGuarantee] = useState(item.on_guarantee);
     const cost = (quantity ?? 0) * (item.rate ?? 0);
     const difference = (quantity ?? 0) - item.quantity;
 
@@ -125,9 +127,16 @@ function CollectFields({
                 />
             </Field>
 
+            <GuaranteeToggle
+                defaultOn={item.on_guarantee}
+                onChange={setOnGuarantee}
+            />
+
             <div className="flex items-center justify-between gap-4 rounded-2xl bg-status-good/[0.08] px-5 py-4">
                 <span className="text-sm font-semibold">
-                    {t('To pay the vendor')}
+                    {onGuarantee
+                        ? t('To pay the vendor, if all of it is delivered')
+                        : t('To pay the vendor')}
                 </span>
                 <span className="text-2xl font-bold text-status-good-text tabular-nums">
                     {formatRupees(Math.round(cost))}
@@ -204,6 +213,7 @@ export function EditDialog({ item, onClose }: DialogProps) {
                                 />
                             </Field>
                         </div>
+                        <GuaranteeToggle defaultOn={item.on_guarantee} />
                         <Field
                             label={t('Note')}
                             htmlFor="edit-note"

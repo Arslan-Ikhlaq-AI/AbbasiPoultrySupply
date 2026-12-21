@@ -191,6 +191,7 @@ export function UnassignedPanel({
                                         {formatDeliveryQty(
                                             item.poultry_type,
                                             item.quantity,
+                                            item.kg_per_maund,
                                         )}
                                     </span>
                                 ))}

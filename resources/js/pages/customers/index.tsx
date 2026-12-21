@@ -45,6 +45,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { DELIVERY_KG_PER_MAUND } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { create as orderCreate } from '@/routes/orders';
 import {
@@ -465,6 +466,14 @@ function CustomerRow({
                     discounts={customer.discounts}
                     empty={t('No discount')}
                 />
+                {/* Only when it is not the usual 38 kg */}
+                {customer.broiler_kg_per_maund !== DELIVERY_KG_PER_MAUND && (
+                    <p className="mt-1 text-xs font-semibold text-brand-orange tabular-nums">
+                        {t(':kg kg per maund', {
+                            kg: customer.broiler_kg_per_maund,
+                        })}
+                    </p>
+                )}
             </div>
 
             {/* Orders and balance: side by side on phones */}

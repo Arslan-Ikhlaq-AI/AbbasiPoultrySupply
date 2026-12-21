@@ -25,6 +25,8 @@ class StockQuantityRequest extends FormRequest
     {
         return [
             ...$this->quantityRules(),
+            // Collecting: the vendor is paid only for what is delivered. Left out = as planned.
+            'on_guarantee' => ['sometimes', 'boolean'],
             'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
             'note' => ['nullable', 'string', 'max:500'],
             'reason' => ['nullable', 'string', 'max:500'],
@@ -39,6 +41,11 @@ class StockQuantityRequest extends FormRequest
     public function quantity(): float
     {
         return $this->baseQuantity($this->validated());
+    }
+
+    public function onGuarantee(): ?bool
+    {
+        return $this->has('on_guarantee') ? $this->boolean('on_guarantee') : null;
     }
 
     /**

@@ -24,6 +24,8 @@ import {
     TypeBadge,
 } from "@/components/app";
 import { Panel, PanelHeader } from "@/components/dashboard/panel";
+import { RunningAmount } from "@/components/reports/running-amount";
+import type { DayBalance } from "@/components/reports/running-amount";
 import { RateHistoryDialog } from "@/components/dashboard/rate-history-dialog";
 import type { RateHistory } from "@/components/dashboard/rate-history-dialog";
 import { StatCard } from "@/components/dashboard/stat-card";
@@ -106,6 +108,8 @@ type Props = {
     steps: Step[];
     alerts: { level: "warning" | "critical"; message: string; href: string }[];
     setup: Setup;
+    /** Previous amount + today's profit = what we have now. */
+    balance: DayBalance;
     /** Only sent when "Rate history" is opened. */
     rate_history?: RateHistory;
 };
@@ -165,6 +169,7 @@ export default function Dashboard({
     steps,
     alerts,
     setup,
+    balance,
     rate_history: rateHistory,
 }: Props) {
     const { auth } = usePage().props;
@@ -364,6 +369,10 @@ export default function Dashboard({
                     footnote={t("At the last buying rate")}
                 />
             </div>
+
+            {auth.can.reports && (
+                <RunningAmount balance={balance} today={date} />
+            )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
                 {/* Today's vendor rates */}

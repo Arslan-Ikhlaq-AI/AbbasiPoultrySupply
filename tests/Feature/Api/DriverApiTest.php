@@ -237,7 +237,7 @@ class DriverApiTest extends TestCase
 
         $this->assertSame(['collected', 'loaded', 'loaded', 'loaded', 'delivered', 'delivered', 'returned'], array_column($steps, 'kind'));
         $this->assertSame($first->customer->name, $steps[4]['name']);
-        $this->assertEquals([['poultry_type' => 'broiler', 'quantity' => -10], ['poultry_type' => 'layer', 'quantity' => -5]], $steps[4]['changes']);
+        $this->assertEquals([['poultry_type' => 'broiler', 'quantity' => -10, 'weight' => 9.5], ['poultry_type' => 'layer', 'quantity' => -5, 'weight' => 5]], $steps[4]['changes']);
         $this->assertEquals($left(490, 50, 15), $steps[4]['left']);
         $this->assertEquals($left(490, 40, 15), $steps[5]['left']);
         $this->assertEquals($left(490, 40, 0), $steps[6]['left']);

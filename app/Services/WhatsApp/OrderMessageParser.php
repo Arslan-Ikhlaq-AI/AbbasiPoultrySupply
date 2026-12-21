@@ -11,7 +11,7 @@ use App\Enums\Unit;
  * One line per poultry type (case-insensitive, extra words are fine):
  *   ORDER BROILER 5 MAUND     stored as 200 (40 per maund); the customer gets 190 kg
  *   ORDER BROILER 5           the same: broiler is dealt in maund
- *   ORDER BROILER 190 KG      still understood: kg is what the customer gets, 38 kg a maund, so 5 maund
+ *   ORDER BROILER 190 KG      still understood: kg is what the customer gets, 38 kg a maund (or their own kg), so 5 maund
  *   ORDER BREEDER 50 KG
  *   ORDER LAYER 30            pieces
  *
@@ -35,9 +35,11 @@ class OrderMessageParser
     }
 
     /**
+     * @param  float|null  $kgPerMaund  the kg of broiler this customer gets for a maund (null = the standard)
+     *
      * @throws InvalidOrderMessage
      */
-    public function parse(?string $text): ParsedOrder
+    public function parse(?string $text, ?float $kgPerMaund = null): ParsedOrder
     {
         $text = MessageText::normalize($text);
 
@@ -73,7 +75,7 @@ class OrderMessageParser
             }
 
             $unit = $this->unit($part, $type);
-            $base = $type->soldToBase($quantity, $unit);
+            $base = $type->soldToBase($quantity, $unit, $kgPerMaund);
 
             if ($base <= 0 || $base > self::MAX_QUANTITY) {
                 throw new InvalidOrderMessage(sprintf('The quantity %s does not look right.', $quantity));

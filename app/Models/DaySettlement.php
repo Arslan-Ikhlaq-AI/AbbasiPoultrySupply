@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property string $settlement_date
  * @property array<int|string, float>|null $handovers Driver id => cash handed in (driver kind only)
  * @property string|null $cash_counted Cash in hand when the day was closed (account kind only)
+ * @property string|null $carry_amount Cash in hand the next day starts with (account kind only); null = previous amount + profit
  * @property string|null $note
  * @property array<string, mixed>|null $snapshot The report as it was when settled
  * @property Carbon|null $settled_at
@@ -26,7 +27,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $unsettled_by
  */
 #[Fillable([
-    'kind', 'settlement_date', 'handovers', 'cash_counted', 'note', 'snapshot',
+    'kind', 'settlement_date', 'handovers', 'cash_counted', 'carry_amount', 'note', 'snapshot',
     'settled_at', 'settled_by', 'unsettled_at', 'unsettled_by',
 ])]
 class DaySettlement extends Model
@@ -38,6 +39,7 @@ class DaySettlement extends Model
             'handovers' => 'array',
             'snapshot' => 'array',
             'cash_counted' => 'decimal:2',
+            'carry_amount' => 'decimal:2',
             'settled_at' => 'datetime',
             'unsettled_at' => 'datetime',
         ];

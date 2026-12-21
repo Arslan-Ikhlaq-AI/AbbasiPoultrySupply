@@ -12,7 +12,9 @@ namespace App\Enums;
  *
  * Broiler loses weight between the farm and the customer. The standard is 2 kg
  * per maund: a maund is bought as 40 kg and delivered as 38 kg, and the customer
- * pays for the full maund. So broiler is counted in maund from start to end and
+ * pays for the full maund. Some customers get another weight (37, 37.5, 39 kg):
+ * it is set on the customer, kept on each order line, and given to the methods
+ * here as $kgPerMaund (null = the standard). So broiler is counted in maund from start to end and
  * stored at 40 kg per maund everywhere, orders and deliveries included: stock
  * and money need no correction. Only the weight said to the customer and the
  * driver is the lighter one (deliveryWeight, formatDelivery).
@@ -45,8 +47,8 @@ enum PoultryType: string
     }
 
     /**
-     * Units the app can read for this type. The pages only offer the trade unit;
-     * broiler in kg still comes in over WhatsApp and the API.
+     * Units the app can read for this type. Most pages only offer the trade unit;
+     * broiler in kg comes in from stock counts and losses, WhatsApp and the API.
      *
      * @return list<Unit>
      */
@@ -103,15 +105,21 @@ enum PoultryType: string
      * What the customer gets on the scale for a stored quantity: 400 of broiler
      * (10 maund) is 380 kg. Breeder and layer are handed over as they are stored.
      */
-    public function deliveryWeight(float|string|null $quantity): ?float
+    public function deliveryWeight(float|string|null $quantity, float|string|null $kgPerMaund = null): ?float
     {
         if ($quantity === null) {
             return null;
         }
 
         return $this->losesWeight()
-            ? round((float) $quantity * Unit::DELIVERY_KG_PER_MAUND / Unit::KG_PER_MAUND, 2)
+            ? round((float) $quantity * $this->deliveryKg($kgPerMaund) / Unit::KG_PER_MAUND, 2)
             : round((float) $quantity, 2);
+    }
+
+    /** The kg a maund is handed over as: what was set, or the standard. */
+    private function deliveryKg(float|string|null $kgPerMaund): float
+    {
+        return (float) $kgPerMaund > 0 ? (float) $kgPerMaund : Unit::DELIVERY_KG_PER_MAUND;
     }
 
     /** The kg a stored quantity loses on the way by the standard: 20 kg for 400 of broiler, nothing for the others. */
@@ -121,10 +129,10 @@ enum PoultryType: string
     }
 
     /** The other way: a weight on the customer's scale as it is stored. 38 kg of broiler is 40 (one maund). */
-    public function fromDeliveryWeight(float $weight): float
+    public function fromDeliveryWeight(float $weight, float|string|null $kgPerMaund = null): float
     {
         return $this->losesWeight()
-            ? round($weight * Unit::KG_PER_MAUND / Unit::DELIVERY_KG_PER_MAUND, 2)
+            ? round($weight * Unit::KG_PER_MAUND / $this->deliveryKg($kgPerMaund), 2)
             : round($weight, 2);
     }
 
@@ -132,10 +140,10 @@ enum PoultryType: string
      * A quantity a customer said in $unit, converted to the base unit. Their kg
      * of broiler is weight in the hand: "200 kg" is 5.263 maund, stored as 210.53.
      */
-    public function soldToBase(float $quantity, ?Unit $unit = null): float
+    public function soldToBase(float $quantity, ?Unit $unit = null, float|string|null $kgPerMaund = null): float
     {
         return ($unit ?? $this->baseUnit()) === Unit::Kg
-            ? $this->fromDeliveryWeight($quantity)
+            ? $this->fromDeliveryWeight($quantity, $kgPerMaund)
             : $this->toBase($quantity, $unit);
     }
 
@@ -146,9 +154,9 @@ enum PoultryType: string
     }
 
     /** "10 maund (380 kg)", "50 kg", "25 pcs": ordered by or delivered to a customer. */
-    public function formatDelivery(float|string|null $quantity): string
+    public function formatDelivery(float|string|null $quantity, float|string|null $kgPerMaund = null): string
     {
-        return $this->describe((float) $quantity, (float) $this->deliveryWeight($quantity));
+        return $this->describe((float) $quantity, (float) $this->deliveryWeight($quantity, $kgPerMaund));
     }
 
     /** The quantity in the trade unit, with its $weight in kg beside it when that is another unit. */

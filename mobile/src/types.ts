@@ -35,6 +35,18 @@ export type Pickup = {
     quantity: number;
     status: 'pending' | 'collected' | 'cancelled';
     collected_quantity: number | null;
+    /** The vendor is paid only for what is delivered. These three are missing from an older server. */
+    on_guarantee?: boolean;
+    /** Once collected. Until it is finished the quantities are a suggestion. */
+    guarantee?: {
+        finished: boolean;
+        died: number;
+        given_back: number;
+        /** Deliveries of the trip still to do. */
+        open_orders: number;
+    } | null;
+    /** Once the guarantee is finished: what was delivered. */
+    payable_quantity?: number;
     note: string | null;
     /** Where to collect, when the vendor sent us to a farm. */
     farm?: { name: string | null; address: string | null } | null;
@@ -55,6 +67,8 @@ export type OrderItem = {
     id: number;
     poultry_type: PoultryType;
     quantity: number;
+    /** The kg this customer gets for a maund of broiler. Missing from an older server. */
+    kg_per_maund?: number;
     rate: number | null;
     delivered_quantity: number | null;
 };
@@ -92,9 +106,13 @@ export type TypeStock = {
     taken_over: number;
     delivered: number;
     returned: number;
+    /** Taken on guarantee, given back to the vendor. Missing from an older server. */
+    vendor_return?: number;
     lost: number;
     /** `lost` as kg on the customer's scale. Missing from an older server. */
     lost_weight?: number;
+    delivered_weight?: number;
+    to_deliver_weight?: number;
     handed_over: number;
     /** Negative = more was delivered than was collected or loaded. */
     on_vehicle: number;
@@ -112,12 +130,18 @@ export type StockStep = {
         | 'delivered'
         | 'returned'
         | 'loss'
+        | 'vendor_return'
         | 'handed_over';
     /** The customer, the vendor, or a note. */
     name: string | null;
     at: string | null;
     /** Plus = came onto the vehicle, minus = went off it. */
-    changes: { poultry_type: PoultryType; quantity: number }[];
+    /** `weight`: the same on the customer's scale. Missing from an older server. */
+    changes: {
+        poultry_type: PoultryType;
+        quantity: number;
+        weight?: number;
+    }[];
     left: { poultry_type: PoultryType; quantity: number }[];
 };
 

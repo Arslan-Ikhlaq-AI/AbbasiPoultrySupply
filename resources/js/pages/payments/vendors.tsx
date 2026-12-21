@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
 import VendorPaymentController from '@/actions/App/Http/Controllers/VendorPaymentController';
 import {
     EmptyState,
@@ -32,6 +33,10 @@ import { StatCard } from '@/components/dashboard/stat-card';
 import { daysAgoLabel, formatDate } from '@/components/payments/format';
 import { Pager, SearchBox } from '@/components/payments/list-tools';
 import { PaymentsNav } from '@/components/payments/payments-nav';
+import {
+    GuaranteeDialog,
+    OpenGuarantees,
+} from '@/components/purchasing/guarantee';
 import { RangeFilter } from '@/components/reports/range-filter';
 import { rangeLabel } from '@/components/reports/types';
 import { Button } from '@/components/ui/button';
@@ -48,7 +53,7 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { index as paymentsIndex } from '@/routes/payments';
 import { index as vendorPaymentsIndex } from '@/routes/vendor-payments';
-import type { Option, Paginated, PaymentMethod } from '@/types/app';
+import type { Option, Paginated, PaymentMethod, Pickup } from '@/types/app';
 
 type VendorRow = {
     id: number;
@@ -100,6 +105,8 @@ type Props = {
         paid_today: number;
         by_method: { value: string; label: string; amount: number }[];
     };
+    /** Taken on guarantee and not finished: not in the balances yet. */
+    guarantees: Pickup[];
     vendorOptions: Option[];
     methods: Option[];
 };
@@ -140,11 +147,13 @@ export default function VendorPayments({
     vendors,
     payments,
     summary,
+    guarantees,
     vendorOptions,
     methods,
 }: Props) {
     const { can } = usePage().props.auth;
     const [paying, setPaying] = useState<VendorRow | null>(null);
+    const [finishing, setFinishing] = useState<Pickup | null>(null);
     const [removing, setRemoving] = useState<VendorPayment | null>(null);
     const [query, setQuery] = useState('');
     const [showAll, setShowAll] = useState(false);
@@ -211,6 +220,13 @@ export default function VendorPayments({
                     footnote={t('Vendors we paid more than we owe')}
                 />
             </div>
+
+            <OpenGuarantees items={guarantees} onFinish={setFinishing} />
+            <GuaranteeDialog
+                item={finishing}
+                action={(id) => PurchasePlanController.finishGuarantee.form(id)}
+                onClose={() => setFinishing(null)}
+            />
 
             {/* 1. Who we owe */}
             <Panel>

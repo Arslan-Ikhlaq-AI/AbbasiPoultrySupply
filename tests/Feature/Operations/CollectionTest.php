@@ -9,6 +9,7 @@ use App\Models\Customer;
 use App\Models\Expense;
 use App\Models\Order;
 use App\Models\Payment;
+use App\Models\Purchase;
 use App\Models\StockMovement;
 use App\Models\Trip;
 use App\Models\User;
@@ -300,7 +301,6 @@ class CollectionTest extends TestCase
                 ->where('day.at_delivery', 42400)
                 ->where('day.by_accountant', 0)
                 ->where('day.purchases', 70000)
-                ->where('day.cost_of_sales', 70000)
                 ->where('day.gross_profit', 8400)
                 ->where('day.expenses', 1000)
                 ->where('day.net_profit', 7400)
@@ -333,6 +333,24 @@ class CollectionTest extends TestCase
                 ->where('received.totals.by_accountant', 36000)
                 ->where('received.totals.for_earlier', 36000)
                 ->where('customers.totals.received_later', 36000)
+            );
+    }
+
+    public function test_the_day_summary_takes_off_the_whole_vendor_cost_even_when_not_all_was_sold(): void
+    {
+        // 10 kg more than was sold: it still has to be paid to the vendor.
+        Purchase::query()->where('purchase_date', '2026-12-09')->firstOrFail()
+            ->update(['quantity' => 150, 'amount' => 75000]);
+
+        $this->actingAs($this->accountant)
+            ->get(route('reports.daily', ['date' => '2026-12-09']))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('day.sales', 78400)
+                ->where('day.purchases', 75000)
+                ->where('day.gross_profit', 3400)
+                ->where('day.net_profit', 2400)
+                ->where('types.0.bought_amount', 75000)
+                ->where('types.0.profit', 3400)
             );
     }
 

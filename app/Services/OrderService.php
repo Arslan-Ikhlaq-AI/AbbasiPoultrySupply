@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\DB;
  * checking (from the website, or WhatsApp from an unknown number) waits until
  * a person confirms it.
  *
- * @phpstan-type ItemInput array{poultry_type: PoultryType, quantity: float, rate?: float|null, discount?: float|null}
+ * @phpstan-type ItemInput array{poultry_type: PoultryType, quantity: float, rate?: float|null, discount?: float|null, kg_per_maund?: float|null}
  */
 class OrderService
 {
@@ -60,10 +60,11 @@ class OrderService
     ): Order {
         $this->assertItems($items);
 
-        // An item that does not say its discount gets the customer's usual one.
+        // An item that does not say its discount or its kg per maund gets the customer's usual one.
         $items = array_map(fn (array $item) => [
             ...$item,
             'discount' => $item['discount'] ?? $customer->discountFor($item['poultry_type']),
+            'kg_per_maund' => $item['kg_per_maund'] ?? (float) $customer->broiler_kg_per_maund,
         ], $items);
 
         $order = DB::transaction(function () use ($customer, $date, $items, $note, $source, $by, $status) {
@@ -217,6 +218,13 @@ class OrderService
                 'sent_at' => $moved ? null : $order->sent_at,
             ]);
 
+            // A line that does not say its kg per maund keeps what it had; a new one gets the customer's usual one.
+            $had = $order->items()->get()->pluck('kg_per_maund', 'poultry_type.value');
+            $items = array_map(fn (array $item) => [
+                ...$item,
+                'kg_per_maund' => $item['kg_per_maund'] ?? (float) ($had[$item['poultry_type']->value] ?? $order->customer->broiler_kg_per_maund),
+            ], $items);
+
             $order->items()->delete();
             $this->writeItems($order, $items);
             $this->routes->renumber($oldTrip);
@@ -226,7 +234,8 @@ class OrderService
     }
 
     /**
-     * Correct the selling rate (and discount) after delivery; the amount owed follows.
+     * Correct the selling rate (and discount) after delivery; the amount owed
+     * follows. A bill that was typed by hand goes back to the rates.
      *
      * @param  array<int, float>  $rates  order item id => rate
      * @param  array<int, float>  $discounts  order item id => discount per kg / piece (missing = keep it)
@@ -246,19 +255,152 @@ class OrderService
                     throw new BusinessRuleException(__('The discount cannot be more than the rate.'));
                 }
 
-                $item->fill(['rate' => $rate, 'discount' => $discount]);
-                $item->amount = round($item->billedQuantity() * $item->netRate(), 2);
-                $item->save();
+                $item->update(['rate' => $rate, 'discount' => $discount]);
             }
 
             if ($order->status->isDelivered()) {
-                $order->update(['total_amount' => round((float) $order->items()->sum('amount'), 2)]);
+                $order->manual_amount = null;
+                $this->writeBill($order);
             }
         });
 
         Activity::log('order.rates_changed', "Changed the rates on order {$order->number()}", $order);
 
         return $order->load('items');
+    }
+
+    /**
+     * Type the bill of an order by hand, before or after delivery (null = back
+     * to quantity x rate). Before delivery it is the price the driver sees and
+     * the order is billed at. After delivery the amount owed changes at once;
+     * money already paid above the new bill becomes the customer's credit.
+     */
+    public function setBill(Order $order, ?float $amount, ?User $by = null): Order
+    {
+        if (! $order->status->isOpen() && ! $order->status->isDelivered()) {
+            throw new BusinessRuleException(__('This order is already :status and cannot be changed.', ['status' => strtolower(__($order->status->label()))]));
+        }
+
+        $before = $order->manual_amount;
+
+        DB::transaction(function () use ($order, $amount) {
+            $order->load('items', 'customer');
+            $this->fillManualAmount($order, $amount);
+
+            if (! $order->status->isDelivered()) {
+                $order->save();
+
+                return;
+            }
+
+            $this->writeBill($order);
+            $this->payments->releaseOverpayment($order, "Bill changed on order {$order->number()}");
+            $this->payments->useAdvance($order->customer);
+        });
+
+        $order->refresh()->load('customer', 'items');
+        $this->logBill($order, $before, $by);
+
+        return $order;
+    }
+
+    private function fillManualAmount(Order $order, ?float $amount): void
+    {
+        if ($amount !== null && $amount < 0) {
+            throw new BusinessRuleException(__('The bill cannot be less than zero.'));
+        }
+
+        $order->manual_amount = $amount === null ? null : round($amount, 2);
+    }
+
+    /** Who typed which bill, when it is not what it was. */
+    private function logBill(Order $order, ?string $before, ?User $by): void
+    {
+        if ($order->manual_amount === $before) {
+            return;
+        }
+
+        Activity::log(
+            'order.bill_changed',
+            $order->manual_amount === null
+                ? "Put the bill of order {$order->number()} for {$order->customer->name} back to the rate"
+                : 'Set the bill of order '.$order->number()." for {$order->customer->name} to Rs ".number_format((float) $order->manual_amount).' by hand',
+            $order,
+            ['manual_before' => $before, 'manual_after' => $order->manual_amount, 'by_rate' => $order->rateAmount()],
+            $by,
+        );
+    }
+
+    /**
+     * Work out what each line of a delivered order costs, and the total.
+     *
+     * By the rates: (delivered - dead) x (rate - discount). A bill typed by hand
+     * is shared over the lines by what they are worth at the rates, so reports
+     * per type add up to it; dead birds come off each line's share. What was
+     * typed by hand for the dead birds comes off as it is, whatever the rate.
+     */
+    private function writeBill(Order $order): void
+    {
+        $items = $order->items;
+        $shares = $order->manual_amount === null ? null : $this->shareBill($items, (float) $order->manual_amount);
+
+        foreach ($items as $item) {
+            $delivered = (float) $item->delivered_quantity;
+
+            if ($item->manual_dead_amount !== null) {
+                $full = round($shares === null ? $delivered * $item->netRate() : $shares[$item->id], 2);
+                $off = (float) $item->manual_dead_amount;
+
+                if ($off > $full) {
+                    throw new BusinessRuleException(__('More cannot be taken off for dead :type than its bill (Rs :amount).', [
+                        'type' => strtolower(__($item->poultry_type->label())),
+                        'amount' => number_format($full, floor($full) === $full ? 0 : 2),
+                    ]));
+                }
+
+                $item->amount = round($full - $off, 2);
+                $item->save();
+
+                continue;
+            }
+
+            $item->amount = round(match (true) {
+                $shares === null => $item->billedQuantity() * $item->netRate(),
+                $delivered > 0 => $shares[$item->id] * $item->billedQuantity() / $delivered,
+                default => 0,
+            }, 2);
+            $item->save();
+        }
+
+        $order->total_amount = round((float) $items->sum(fn (OrderItem $i) => (float) $i->amount), 2);
+        $order->save();
+    }
+
+    /**
+     * @param  Collection<int, OrderItem>  $items
+     * @return array<int, float> order item id => its part of the bill
+     */
+    private function shareBill(Collection $items, float $bill): array
+    {
+        $shares = $items->mapWithKeys(fn (OrderItem $i) => [$i->id => 0.0])->all();
+        $handed = $items->filter(fn (OrderItem $i) => (float) $i->delivered_quantity > 0);
+        $worth = $handed->mapWithKeys(fn (OrderItem $i) => [$i->id => (float) $i->delivered_quantity * $i->netRate()]);
+
+        // No rates at all: share it by quantity.
+        if ($worth->sum() <= 0) {
+            $worth = $handed->mapWithKeys(fn (OrderItem $i) => [$i->id => (float) $i->delivered_quantity]);
+        }
+
+        $total = $worth->sum();
+        $left = $bill;
+
+        foreach ($worth as $id => $value) {
+            // The last line takes what is left, so the parts add up to the bill.
+            $shares[$id] = $id === $worth->keys()->last() ? $left : round($bill * $value / $total, 2);
+            $left = round($left - $shares[$id], 2);
+        }
+
+        return $shares;
     }
 
     /**
@@ -489,6 +631,7 @@ class OrderService
      * @param  bool|null  $partial  null = work it out from the quantities
      * @param  list<int>  $emptied  order item ids of which the driver gave all that was in the vehicle:
      *                              what the trip still shows of that type is not there, so it is weight loss
+     * @param  float|false|null  $bill  the bill typed by hand; null = by the rates; false = leave it as it was set on the order
      */
     public function deliver(
         Order $order,
@@ -499,6 +642,7 @@ class OrderService
         ?string $note = null,
         ?bool $partial = null,
         array $emptied = [],
+        float|false|null $bill = false,
     ): Order {
         if ($order->status === OrderStatus::NeedsConfirmation) {
             throw new BusinessRuleException(__('Check and confirm this order before delivering it.'));
@@ -512,10 +656,11 @@ class OrderService
             throw new BusinessRuleException(__('The amount collected cannot be less than zero.'));
         }
 
-        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied) {
+        $manualBefore = $order->manual_amount;
+
+        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied, $bill) {
             $order->load('items', 'customer');
             $short = false;
-            $total = 0.0;
 
             foreach ($order->items as $item) {
                 $delivered = round(max(0, (float) ($quantities[$item->id] ?? $item->quantity)), 2);
@@ -523,13 +668,7 @@ class OrderService
                     ? (float) $item->rate
                     : (SellingRate::rateFor($item->poultry_type, $order->delivery_date) ?? 0.0);
 
-                $item->update([
-                    'delivered_quantity' => $delivered,
-                    'rate' => $rate,
-                    'amount' => round($delivered * $item->netRate($rate), 2),
-                ]);
-
-                $total += (float) $item->amount;
+                $item->update(['delivered_quantity' => $delivered, 'rate' => $rate]);
                 $short = $short || $this->isShort($item, $delivered);
             }
 
@@ -537,10 +676,15 @@ class OrderService
                 throw new BusinessRuleException(__('Nothing was delivered. Use "Delivery failed" instead.'));
             }
 
+            if ($bill !== false) {
+                $this->fillManualAmount($order, $bill);
+            }
+
+            $this->writeBill($order);
+
             $order->update([
                 'status' => ($partial ?? $short) ? OrderStatus::PartiallyDelivered : OrderStatus::Delivered,
                 'delivered_at' => now(),
-                'total_amount' => round($total, 2),
                 'note' => $note ?? $order->note,
                 'failure_reason' => null,
             ]);
@@ -567,6 +711,8 @@ class OrderService
 
         $order->refresh()->load('customer', 'items', 'trip.driver', 'trip.vehicle');
 
+        $this->logBill($order, $manualBefore, $by);
+
         Activity::log(
             'order.delivered',
             "Delivered order {$order->number()} to {$order->customer->name} (Rs ".number_format((float) $order->total_amount).')',
@@ -583,7 +729,7 @@ class OrderService
     }
 
     /**
-     * The driver was to give 38 kg and the vehicle had only 30: the birds lost
+     * The driver was to give 38 kg (or this customer's kg a maund) and the vehicle had only 30: the birds lost
      * more weight than the standard. They said that was all of it, so what the
      * trip still shows of that type is written off as weight loss here, at
      * once, and the vehicle is empty. (Stock that really is left is weighed
@@ -620,7 +766,7 @@ class OrderService
     /**
      * The customer called after the delivery: some of the birds were dead.
      * They do not pay for those, so the bill comes down by the dead quantity
-     * at the rate they pay.
+     * at the rate they pay, or by the amount typed by hand.
      *
      *   Not paid yet: the customer simply owes less.
      *   Already paid (to the driver or the office): the money above the new
@@ -632,8 +778,9 @@ class OrderService
      * Stock does not move: the birds had already left the vehicle.
      *
      * @param  array<int, float>  $dead  order item id => dead quantity in kg / pieces, as stored
+     * @param  array<int, float>  $amounts  order item id => money to take off, typed by hand (missing = by the rate)
      */
-    public function reportDead(Order $order, array $dead, ?string $note = null, ?User $by = null): Order
+    public function reportDead(Order $order, array $dead, ?string $note = null, ?User $by = null, array $amounts = []): Order
     {
         if (! $order->status->isDelivered()) {
             throw new BusinessRuleException(__('Dead birds can only be taken off an order that was delivered.'));
@@ -642,7 +789,7 @@ class OrderService
         $before = (float) $order->total_amount;
         $credited = 0.0;
 
-        DB::transaction(function () use ($order, $dead, $note, &$credited) {
+        DB::transaction(function () use ($order, $dead, $amounts, $note, &$credited) {
             $order->load('items', 'customer');
 
             foreach ($order->items as $item) {
@@ -659,19 +806,29 @@ class OrderService
                 if ($quantity > (float) $item->delivered_quantity) {
                     throw new BusinessRuleException(__('More :type cannot be dead than was delivered (:quantity).', [
                         'type' => strtolower(__($item->poultry_type->label())),
-                        'quantity' => $item->poultry_type->formatDelivery($item->delivered_quantity),
+                        'quantity' => $item->describe($item->delivered_quantity),
                     ]));
                 }
 
+                $amount = isset($amounts[$item->id]) ? round((float) $amounts[$item->id], 2) : null;
+
+                if ($amount !== null && $amount < 0) {
+                    throw new BusinessRuleException(__('The amount taken off cannot be less than zero.'));
+                }
+
+                if ($amount !== null && $quantity <= 0) {
+                    throw new BusinessRuleException(__('Type how much was dead too, not only the amount.'));
+                }
+
                 $item->dead_quantity = $quantity;
-                $item->amount = round($item->billedQuantity() * $item->netRate(), 2);
-                $item->save();
+                $item->manual_dead_amount = $amount;
             }
+
+            $this->writeBill($order);
 
             $any = $order->items->contains(fn (OrderItem $i) => (float) $i->dead_quantity > 0);
 
             $order->update([
-                'total_amount' => round((float) $order->items->sum(fn (OrderItem $i) => (float) $i->amount), 2),
                 'dead_note' => $any ? ($note !== null && trim($note) !== '' ? trim($note) : null) : null,
                 'dead_reported_at' => $any ? now() : null,
             ]);
@@ -685,7 +842,7 @@ class OrderService
         $deducted = $order->deadAmount();
         $birds = $order->items
             ->filter(fn (OrderItem $i) => (float) $i->dead_quantity > 0)
-            ->map(fn (OrderItem $i) => $i->poultry_type->formatDelivery($i->dead_quantity).' '.strtolower($i->poultry_type->label()))
+            ->map(fn (OrderItem $i) => $i->describe($i->dead_quantity).' '.strtolower($i->poultry_type->label()))
             ->implode(', ');
 
         Activity::log(
@@ -694,7 +851,7 @@ class OrderService
                 ? 'Took Rs '.number_format($deducted)." off order {$order->number()} for {$order->customer->name}: dead birds ({$birds})"
                 : "Removed the dead birds deduction from order {$order->number()} for {$order->customer->name}",
             $order,
-            ['dead' => $birds, 'deducted' => $deducted, 'bill_before' => $before, 'bill_after' => (float) $order->total_amount, 'credited' => $credited],
+            ['dead' => $birds, 'deducted' => $deducted, 'by_hand' => $order->items->contains(fn (OrderItem $i) => $i->manual_dead_amount !== null), 'bill_before' => $before, 'bill_after' => (float) $order->total_amount, 'credited' => $credited],
             $by,
         );
 
@@ -852,7 +1009,7 @@ class OrderService
             ]);
 
             foreach ($order->items as $item) {
-                $item->update(['delivered_quantity' => null, 'dead_quantity' => 0, 'amount' => 0]);
+                $item->update(['delivered_quantity' => null, 'dead_quantity' => 0, 'manual_dead_amount' => null, 'amount' => 0]);
                 $this->stock->syncDelivery($order, $item, $by);
             }
         });
@@ -938,6 +1095,8 @@ class OrderService
             $order->items()->create([
                 'poultry_type' => $item['poultry_type'],
                 'quantity' => round($item['quantity'], 2),
+                // Only broiler is counted in maund.
+                'kg_per_maund' => $item['poultry_type']->losesWeight() ? ($item['kg_per_maund'] ?? Unit::DELIVERY_KG_PER_MAUND) : Unit::DELIVERY_KG_PER_MAUND,
                 'rate' => $rate,
                 // A usual discount bigger than the day's rate stops at the rate.
                 'discount' => $rate === null ? $discount : min($discount, (float) $rate),

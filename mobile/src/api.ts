@@ -156,8 +156,24 @@ export const api = {
     tasks: () => request<{ data: Tasks }>('GET', '/driver/tasks'),
     collect: (
         id: number,
-        data: { poultry_type: PoultryType; quantity: number; unit: Unit },
+        data: {
+            poultry_type: PoultryType;
+            quantity: number;
+            unit: Unit;
+            on_guarantee?: boolean;
+        },
     ) => request('POST', `/driver/pickups/${id}/collect`, data),
+    /** Taken on guarantee: what died, and what went back to the vendor. */
+    finishGuarantee: (
+        id: number,
+        data: {
+            poultry_type: PoultryType;
+            died: number;
+            died_unit: Unit;
+            given_back: number;
+            given_back_unit: Unit;
+        },
+    ) => request('POST', `/driver/pickups/${id}/guarantee`, data),
     start: (id: number) => request('POST', `/driver/orders/${id}/start`),
     deliver: (
         id: number,
@@ -218,7 +234,9 @@ export const api = {
     returnStock: (data: {
         trip_id: number;
         poultry_type: PoultryType;
-        quantity: number;
-        unit: Unit;
+        /** `quantity` in `unit`, or `weight` in kg on the scale as it came off the vehicle. */
+        quantity?: number;
+        unit?: Unit;
+        weight?: number;
     }) => request('POST', '/driver/returns', data),
 };

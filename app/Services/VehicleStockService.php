@@ -6,6 +6,7 @@ use App\Enums\PickupStatus;
 use App\Enums\PoultryType;
 use App\Enums\StockMovementType;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\PurchasePlanItem;
 use App\Models\StockMovement;
 use App\Models\Trip;
@@ -74,22 +75,44 @@ class VehicleStockService
             (float) $mine->filter(fn (StockMovement $m) => $this->kind($m) === $kind)->sum(fn (StockMovement $m) => (float) $m->vehicle_change),
         ), 2);
 
+        // Customers can get another weight for a maund, so what went to them is
+        // weighed order by order.
+        $weigh = fn (string $kind): float => round(
+            $mine->filter(fn (StockMovement $m) => $this->kind($m) === $kind)->sum(fn (StockMovement $m) => $this->weight($m)),
+            2);
+        $deliveredWeight = $weigh('delivered');
+        $lostWeight = $weigh('loss');
+
+        $toDeliver = $orders
+            ->filter(fn (Order $order) => $order->status->isOpen())
+            ->flatMap(fn (Order $order) => $order->items)
+            ->where('poultry_type', $type);
+
         return [
             'poultry_type' => $type->value,
             'unit' => $type->baseUnit()->value,
             // Came onto the vehicle.
             'collected' => $sum('collected'),
-            // The kg that what was collected or loaded loses on the way by the standard (broiler:
-            // 2 kg a maund). It is not stock: the maund count stays. Shown so the kg add up.
-            'standard_loss' => $type->standardLoss($sum('collected') + $sum('loaded')),
+            // The kg between the 40 a maund was collected as and what customers get for it (broiler:
+            // 2 kg a maund by the standard, more or less for a customer with another weight).
+            // It is not stock: the maund count stays. Shown so the kg add up.
+            'standard_loss' => round(
+                $type->standardLoss($sum('collected') + $sum('loaded'))
+                + $type->deliveryWeight($sum('delivered')) - $deliveredWeight
+                + $type->deliveryWeight($sum('loss')) - $lostWeight,
+                2),
             'loaded' => $sum('loaded'),
             'taken_over' => round($sum('taken_over') + $fromLastDriver, 2),
             // Went off the vehicle.
             'delivered' => $sum('delivered'),
+            // The same on the customers' scales.
+            'delivered_weight' => $deliveredWeight,
             'returned' => $sum('returned'),
+            // Taken on guarantee, not sold, given back to the vendor.
+            'vendor_return' => $sum('vendor_return'),
             'lost' => $sum('loss'),
             // "lost" on the customer's scale: 0.211 maund of broiler that was not there is 8 kg.
-            'lost_weight' => (float) $type->deliveryWeight($sum('loss')),
+            'lost_weight' => $lostWeight,
             'handed_over' => $sum('handed_over'),
             'on_vehicle' => round((float) $mine->sum(fn (StockMovement $m) => (float) $m->vehicle_change) + $fromLastDriver, 2),
             // Still ahead of the driver.
@@ -97,11 +120,8 @@ class VehicleStockService
                 ->where('poultry_type', $type)
                 ->where('status', PickupStatus::Pending)
                 ->sum(fn (PurchasePlanItem $p) => (float) $p->quantity), 2),
-            'to_deliver' => round((float) $orders
-                ->filter(fn (Order $order) => $order->status->isOpen())
-                ->flatMap(fn (Order $order) => $order->items)
-                ->where('poultry_type', $type)
-                ->sum(fn ($item) => (float) $item->quantity), 2),
+            'to_deliver' => round((float) $toDeliver->sum(fn (OrderItem $item) => (float) $item->quantity), 2),
+            'to_deliver_weight' => round((float) $toDeliver->sum(fn (OrderItem $item) => (float) $item->weightOf($item->quantity)), 2),
         ];
     }
 
@@ -154,6 +174,8 @@ class VehicleStockService
                 'changes' => $group->map(fn (StockMovement $m) => [
                     'poultry_type' => $m->poultry_type->value,
                     'quantity' => (float) $m->vehicle_change,
+                    // On the customer's scale (always above zero).
+                    'weight' => $this->weight($m),
                 ])->values()->all(),
                 'left' => array_map(fn (PoultryType $type) => [
                     'poultry_type' => $type->value,
@@ -216,6 +238,14 @@ class VehicleStockService
             PoultryType::cases(),
             fn (PoultryType $type) => $movements->contains('poultry_type', $type) || $waiting->contains('poultry_type', $type),
         ));
+    }
+
+    /** What moved, on the scale after the road: at the customer's own kg per maund when it was for an order. */
+    private function weight(StockMovement $movement): float
+    {
+        $quantity = abs((float) $movement->vehicle_change);
+
+        return (float) ($movement->orderItem?->weightOf($quantity) ?? $movement->poultry_type->deliveryWeight($quantity));
     }
 
     /** The movement type, with a handover told apart by the side this trip was on. */

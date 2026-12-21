@@ -8,6 +8,7 @@ import {
     Info,
     NotebookPen,
     Route,
+    Scale,
     Sparkles,
     Store,
     Wallet,
@@ -24,6 +25,7 @@ import {
     Segmented,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { KgPerMaundInput } from '@/components/orders/kg-per-maund-input';
 import { RoutePlacePicker } from '@/components/route/route-place-picker';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -33,7 +35,12 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { formatRate } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { KG_PER_MAUND, POULTRY, POULTRY_TYPES } from '@/lib/poultry';
+import {
+    DELIVERY_KG_PER_MAUND,
+    KG_PER_MAUND,
+    POULTRY,
+    POULTRY_TYPES,
+} from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import {
@@ -141,6 +148,9 @@ export default function CustomerForm({
 }: Props) {
     const [discounts, setDiscounts] = useState<Discounts>(() =>
         startDiscounts(customer),
+    );
+    const [kg, setKg] = useState(
+        String(customer?.broiler_kg_per_maund ?? DELIVERY_KG_PER_MAUND),
     );
     const [active, setActive] = useState(customer?.is_active ?? true);
     const [name, setName] = useState(customer?.name ?? '');
@@ -333,9 +343,35 @@ export default function CustomerForm({
                                 />
                             </Step>
 
-                            {/* 3. Usual discount */}
+                            {/* 3. What a maund weighs for them */}
                             <Step
                                 number={3}
+                                icon={Scale}
+                                title={t('Broiler: kg per maund')}
+                                description={t(
+                                    'We buy a maund as 40 kg. How many kg does this customer get for one maund? It is filled into every new order, and you can change it on the order.',
+                                )}
+                            >
+                                <Field
+                                    label={t('Kg per maund')}
+                                    htmlFor="customer-kg"
+                                    error={errors.broiler_kg_per_maund}
+                                    hint={t(
+                                        'Most customers get 38 kg. They still pay for the full maund.',
+                                    )}
+                                >
+                                    <KgPerMaundInput
+                                        id="customer-kg"
+                                        name="broiler_kg_per_maund"
+                                        value={kg}
+                                        onChange={setKg}
+                                    />
+                                </Field>
+                            </Step>
+
+                            {/* 4. Usual discount */}
+                            <Step
+                                number={4}
                                 icon={BadgePercent}
                                 title={t('Usual discount')}
                                 description={t(
@@ -362,8 +398,8 @@ export default function CustomerForm({
                                 </div>
                             </Step>
 
-                            {/* 4. Money */}
-                            <Step number={4} icon={Wallet} title={t('Money')}>
+                            {/* 5. Money */}
+                            <Step number={5} icon={Wallet} title={t('Money')}>
                                 <div className="grid gap-5 md:grid-cols-2">
                                     <Field
                                         label={t('Already owes us')}
@@ -421,9 +457,9 @@ export default function CustomerForm({
                                 </div>
                             </Step>
 
-                            {/* 5. Notes */}
+                            {/* 6. Notes */}
                             <Step
-                                number={5}
+                                number={6}
                                 icon={NotebookPen}
                                 title={t('Notes')}
                             >

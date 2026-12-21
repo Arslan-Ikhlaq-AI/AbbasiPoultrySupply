@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Enums\Unit;
 use App\Models\Customer;
 use App\Support\PhoneNumber;
 use Illuminate\Foundation\Http\FormRequest;
@@ -36,6 +37,8 @@ class CustomerRequest extends FormRequest
             'breeder_discount' => $this->input('breeder_discount') ?: 0,
             'breeder_discount_unit' => $this->input('breeder_discount_unit') ?: 'kg',
             'layer_discount' => $this->input('layer_discount') ?: 0,
+            // Left empty = the standard. Not sent at all = keep what the customer has.
+            ...($this->has('broiler_kg_per_maund') ? ['broiler_kg_per_maund' => $this->input('broiler_kg_per_maund') ?: Unit::DELIVERY_KG_PER_MAUND] : []),
         ]);
     }
 
@@ -66,6 +69,8 @@ class CustomerRequest extends FormRequest
             'breeder_discount' => ['numeric', 'min:0', 'max:100000'],
             'breeder_discount_unit' => [Rule::in(['kg', 'maund'])],
             'layer_discount' => ['numeric', 'min:0', 'max:100000'],
+            // The kg of broiler they get for a maund (we buy 40): fills in on their orders.
+            'broiler_kg_per_maund' => ['sometimes', ...Unit::deliveryKgRules()],
         ];
     }
 
@@ -89,6 +94,7 @@ class CustomerRequest extends FormRequest
             'broiler_discount' => __('broiler discount'),
             'breeder_discount' => __('breeder discount'),
             'layer_discount' => __('layer discount'),
+            'broiler_kg_per_maund' => __('kg per maund'),
         ];
     }
 }

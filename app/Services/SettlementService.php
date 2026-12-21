@@ -255,6 +255,9 @@ class SettlementService
                 'rate' => $item->purchase ? (float) $item->purchase->rate : ($item->rate === null ? null : (float) $item->rate),
                 'amount' => round($amount, 2),
                 'collected' => $collected,
+                'on_guarantee' => $item->on_guarantee,
+                // Collected on guarantee, not finished yet: the amount is still 0.
+                'guarantee_open' => $item->isGuaranteeOpen(),
             ];
         })->values()->all();
 
@@ -292,7 +295,8 @@ class SettlementService
                 'collected' => $get(StockMovementType::Collected),
                 'loaded' => $get(StockMovementType::Loaded),
                 'delivered' => 0.0 - $get(StockMovementType::Delivered),
-                'returned' => 0.0 - $get(StockMovementType::Returned),
+                // To the warehouse, or back to the vendor (taken on guarantee).
+                'returned' => 0.0 - $get(StockMovementType::Returned) - $get(StockMovementType::VendorReturn),
                 'lost' => 0.0 - $get(StockMovementType::Loss),
                 // + taken over from the previous driver, - handed to the next one.
                 'handover' => $get(StockMovementType::Handover),
@@ -733,14 +737,15 @@ class SettlementService
      * Close a day off with the figures as they are now.
      *
      * @param  array<int|string, float|int|string|null>  $handovers  driver id => cash handed in (driver kind)
+     * @param  float|null  $carryAmount  cash in hand the next day starts with (account kind); null = previous amount + profit
      */
-    public function settle(SettlementKind $kind, string $date, User $by, array $handovers = [], ?float $cashCounted = null, ?string $note = null): DaySettlement
+    public function settle(SettlementKind $kind, string $date, User $by, array $handovers = [], ?float $cashCounted = null, ?string $note = null, ?float $carryAmount = null): DaySettlement
     {
         if ($date > today()->toDateString()) {
             throw new BusinessRuleException(__('A day that has not happened yet cannot be settled.'));
         }
 
-        $settlement = DB::transaction(function () use ($kind, $date, $by, $handovers, $cashCounted, $note) {
+        $settlement = DB::transaction(function () use ($kind, $date, $by, $handovers, $cashCounted, $note, $carryAmount) {
             $settlement = DaySettlement::query()->lockForUpdate()->firstOrNew(['kind' => $kind, 'settlement_date' => $date]);
 
             if ($settlement->isSettled()) {
@@ -768,6 +773,7 @@ class SettlementService
             $settlement->fill([
                 'handovers' => $kind === SettlementKind::Driver ? $handovers : null,
                 'cash_counted' => $kind === SettlementKind::Account ? $cashCounted : null,
+                'carry_amount' => $kind === SettlementKind::Account ? $carryAmount : null,
                 'note' => $note,
                 'snapshot' => $report,
                 'settled_at' => now(),
@@ -870,6 +876,7 @@ class SettlementService
             'unsettled_by' => $settlement->unsettler?->name,
             'handovers' => (object) ($settlement->handovers ?? []),
             'cash_counted' => $settlement->cash_counted === null ? null : (float) $settlement->cash_counted,
+            'carry_amount' => $settlement->carry_amount === null ? null : (float) $settlement->carry_amount,
             'note' => $settlement->note,
         ];
     }

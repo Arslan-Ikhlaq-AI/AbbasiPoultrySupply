@@ -49,6 +49,8 @@ export type ReportOrder = {
 export type ReportTypeTotal = {
     poultry_type: PoultryType;
     quantity: number;
+    /** The same on the customer's scale (each order has its own kg per maund). */
+    weight: number;
     amount: number;
     average_rate: number | null;
     orders: number;

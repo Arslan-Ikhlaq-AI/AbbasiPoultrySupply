@@ -211,8 +211,12 @@ class CollectionService
             'quantity' => (float) $item->delivered_quantity,
             // Found dead by the customer: stored like the quantity, and as they weighed it.
             'dead_quantity' => (float) $item->dead_quantity,
-            'dead_weight' => (float) $item->poultry_type->deliveryWeight($item->dead_quantity),
-            'rate' => $item->rate === null ? null : $item->netRate(),
+            'dead_weight' => (float) $item->weightOf($item->dead_quantity),
+            // Broiler: the kg this customer gets for a maund.
+            'kg_per_maund' => (float) $item->kg_per_maund,
+            // Taken off for them, typed by hand; null = by the rate.
+            'manual_dead_amount' => $item->manual_dead_amount === null ? null : (float) $item->manual_dead_amount,
+            'rate' => $item->rate === null ? null : $order->billedRate($item),
             'amount' => (float) $item->amount,
         ])->values()->all();
 

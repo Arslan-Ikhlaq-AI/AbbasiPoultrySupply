@@ -34,7 +34,10 @@ class OverallReportService
     /** Longer than this, the breakdown is by month instead of by day. */
     private const int MAX_DAYS = 62;
 
-    public function __construct(private readonly ReportService $reports) {}
+    public function __construct(
+        private readonly ReportService $reports,
+        private readonly DaySummaryService $days,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -90,6 +93,8 @@ class OverallReportService
                 // An estimate (cost is the average buying rate), so whole rupees.
                 'net_profit' => round($netProfit),
             ],
+            // Previous amount + the profit of each day (as in the day by day summary) = total.
+            'balance' => $this->days->days($from, $to)['balance'],
             'now' => $summary['now'],
             'periods' => $this->periods($from, $to),
         ];

@@ -9,6 +9,7 @@ import {
     CheckCircle2,
     Plus,
     ReceiptText,
+    Scale,
     ShoppingBasket,
     UserRound,
     X,
@@ -26,6 +27,10 @@ import {
 import { Panel } from '@/components/dashboard/panel';
 import { discountText } from '@/components/customers/discount-chips';
 import { CustomerPicker } from '@/components/orders/customer-picker';
+import {
+    kgPerMaund,
+    KgPerMaundInput,
+} from '@/components/orders/kg-per-maund-input';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -37,7 +42,8 @@ import {
 } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
-    formatQty,
+    DELIVERY_KG_PER_MAUND,
+    formatDeliveryQty,
     POULTRY,
     POULTRY_TYPES,
     rateSuffix,
@@ -69,6 +75,8 @@ type Props = {
     customerId: number | null;
     /** Editing: the customer's usual discount (a new order reads it from `customers`). */
     usualDiscounts: CustomerDiscounts | null;
+    /** Editing: the kg of broiler the customer usually gets for a maund. */
+    usualKgPerMaund: number | null;
     sellingRates: Rates;
 };
 
@@ -84,6 +92,10 @@ type Line = {
     discount: string;
     /** Typed by hand: stays put when another customer is picked. */
     discountTouched: boolean;
+    /** Broiler: the kg the customer gets for a maund, as typed. */
+    kg: string;
+    /** Typed by hand: stays put when another customer is picked. */
+    kgTouched: boolean;
 };
 
 type Lines = Record<PoultryType, Line | null>;
@@ -128,6 +140,7 @@ function newLine(
     type: PoultryType,
     rates: Rates,
     usual: CustomerDiscounts | null,
+    usualKg: number,
 ): Line {
     return {
         quantity: null,
@@ -135,6 +148,8 @@ function newLine(
         rateTouched: false,
         discount: usualText(usual, type),
         discountTouched: false,
+        kg: String(usualKg),
+        kgTouched: false,
     };
 }
 
@@ -142,11 +157,12 @@ function startLines(
     order: Order | null,
     rates: Rates,
     usual: CustomerDiscounts | null,
+    usualKg: number,
 ): Lines {
     const lines: Lines = { broiler: null, breeder: null, layer: null };
 
     if (!order) {
-        lines.broiler = newLine('broiler', rates, usual);
+        lines.broiler = newLine('broiler', rates, usual, usualKg);
 
         return lines;
     }
@@ -163,6 +179,8 @@ function startLines(
                     ? boxText(item.poultry_type, item.discount)
                     : '',
             discountTouched: true,
+            kg: String(item.kg_per_maund),
+            kgTouched: true,
         };
     }
 
@@ -192,6 +210,19 @@ function work(type: PoultryType, line: Line) {
     };
 }
 
+/** "5 maund (187.5 kg)": the line as the customer gets it. */
+function lineQty(
+    type: PoultryType,
+    line: Line,
+    usualKg: number = DELIVERY_KG_PER_MAUND,
+): string {
+    return formatDeliveryQty(
+        type,
+        line.quantity,
+        kgPerMaund(line.kg) ?? usualKg,
+    );
+}
+
 /** "items.0.quantity" -> "items[0][quantity]", to find the field with an error. */
 function fieldName(key: string): string {
     const [first, ...rest] = key.split('.');
@@ -207,6 +238,7 @@ export default function OrderForm({
     customers,
     customerId,
     usualDiscounts,
+    usualKgPerMaund,
     sellingRates,
 }: Props) {
     // The chosen customer's usual discount, filled into each line.
@@ -216,8 +248,15 @@ export default function OrderForm({
             customers.find((c) => c.id === customerId)?.discounts ??
             null,
     );
+    // The kg of broiler they usually get for a maund.
+    const [usualKg, setUsualKg] = useState<number>(
+        () =>
+            usualKgPerMaund ??
+            customers.find((c) => c.id === customerId)?.kg_per_maund ??
+            DELIVERY_KG_PER_MAUND,
+    );
     const [lines, setLines] = useState<Lines>(() =>
-        startLines(order, sellingRates, usual),
+        startLines(order, sellingRates, usual, usualKg),
     );
     const [deliveryDate, setDeliveryDate] = useState(
         order?.delivery_date ?? date,
@@ -310,22 +349,27 @@ export default function OrderForm({
         );
     };
 
-    /** A new customer brings their usual discount to every line not typed by hand. */
+    /** A new customer brings their usual discount and kg per maund to every line not typed by hand. */
     const pickCustomer = (c: CustomerOption | null) => {
         const next = c?.discounts ?? null;
 
         setCustomer(c ? { name: c.name, detail: c.phone_display } : null);
+        const nextKg = c?.kg_per_maund ?? DELIVERY_KG_PER_MAUND;
         setUsual(next);
+        setUsualKg(nextKg);
         setLines((all) => {
             const changed = { ...all };
 
             for (const p of POULTRY_TYPES) {
                 const line = changed[p.value];
 
-                if (line && !line.discountTouched) {
+                if (line) {
                     changed[p.value] = {
                         ...line,
-                        discount: usualText(next, p.value),
+                        discount: line.discountTouched
+                            ? line.discount
+                            : usualText(next, p.value),
+                        kg: line.kgTouched ? line.kg : String(nextKg),
                     };
                 }
             }
@@ -476,6 +520,7 @@ export default function OrderForm({
                                                 index={index}
                                                 line={line}
                                                 usual={usual?.[p.value] ?? null}
+                                                usualKg={usualKg}
                                                 dayRate={sellingRates[p.value]}
                                                 errors={errors}
                                                 onChange={(change) =>
@@ -500,6 +545,7 @@ export default function OrderForm({
                                                             p.value,
                                                             sellingRates,
                                                             usual,
+                                                            usualKg,
                                                         ),
                                                     }))
                                                 }
@@ -727,6 +773,7 @@ function TypeLine({
     index,
     line,
     usual,
+    usualKg,
     dayRate,
     errors,
     onChange,
@@ -738,6 +785,8 @@ function TypeLine({
     line: Line;
     /** The customer's usual discount on this type, if any. */
     usual: CustomerDiscount | null;
+    /** The kg of broiler the customer usually gets for a maund. */
+    usualKg: number;
     dayRate: DayRate;
     errors: Record<string, string>;
     onChange: (change: Partial<Line>) => void;
@@ -827,6 +876,7 @@ function TypeLine({
                         autoFocus={line.quantity === null}
                         onChange={(quantity) => onChange({ quantity })}
                         delivery
+                        kgPerMaund={kgPerMaund(line.kg) ?? usualKg}
                     />
                 </Field>
                 <Field
@@ -924,6 +974,43 @@ function TypeLine({
                 </Field>
             </div>
 
+            {/* How many kg this customer gets for a maund: theirs by default, can be changed for this order */}
+            {type === 'broiler' && (
+                <div className="grid gap-2 border-t border-dashed px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <span className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-sm">
+                            <Scale
+                                className="size-4 shrink-0 text-brand-orange"
+                                aria-hidden="true"
+                            />
+                            <span>
+                                <span className="block font-semibold">
+                                    {t('Kg per maund')}
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                    {kgPerMaund(line.kg) === usualKg
+                                        ? t("Customer's usual weight")
+                                        : t(
+                                              'Only for this order. Usually :kg kg.',
+                                              { kg: usualKg },
+                                          )}
+                                </span>
+                            </span>
+                        </span>
+                        <KgPerMaundInput
+                            name={`items[${index}][kg_per_maund]`}
+                            value={line.kg}
+                            onChange={(kg) => onChange({ kg, kgTouched: true })}
+                        />
+                    </div>
+                    {errors[`items.${index}.kg_per_maund`] && (
+                        <p className="text-sm font-medium text-destructive">
+                            {errors[`items.${index}.kg_per_maund`]}
+                        </p>
+                    )}
+                </div>
+            )}
+
             {/* The customer's usual discount: on by default, easy to take off */}
             {usual && usual.amount > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-dashed bg-status-good/[0.05] px-4 py-2.5 text-sm">
@@ -978,8 +1065,7 @@ function TypeLine({
             {(line.quantity ?? 0) > 0 && w.rate > 0 && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t bg-muted/30 px-4 py-2.5 text-sm">
                     <span className="text-muted-foreground tabular-nums">
-                        {formatQty(type, line.quantity)} ×{' '}
-                        {rateText(type, w.net)}
+                        {lineQty(type, line, usualKg)} × {rateText(type, w.net)}
                     </span>
                     {w.saved > 0 && (
                         <span className="rounded-full bg-status-good/12 px-2 py-0.5 text-xs font-bold text-status-good-text tabular-nums">
@@ -1073,7 +1159,7 @@ function Summary({
                                         {POULTRY[type].label}
                                     </span>
                                     <span className="block text-xs text-muted-foreground tabular-nums">
-                                        {formatQty(type, line.quantity)}
+                                        {lineQty(type, line)}
                                         {w.rate > 0 &&
                                             ` × ${rateText(type, w.net)}`}
                                     </span>

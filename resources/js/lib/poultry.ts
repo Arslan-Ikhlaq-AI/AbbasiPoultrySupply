@@ -15,7 +15,9 @@ import { t } from '@/lib/i18n';
  * maund: a maund is bought as 40 kg and delivered as 38 kg, and the customer
  * pays for the full maund. Broiler travels at 40 kg per maund everywhere,
  * orders included; only the weight shown for a customer is the lighter one
- * (deliveryWeight, formatDeliveryQty).
+ * (deliveryWeight, formatDeliveryQty). Some customers get another weight (37,
+ * 37.5, 39 kg): it is set on the customer and kept on each order line as
+ * `kg_per_maund`, and given to the functions here.
  */
 export type PoultryType = 'broiler' | 'breeder' | 'layer';
 export type Unit = 'kg' | 'maund' | 'piece';
@@ -23,8 +25,12 @@ export type Unit = 'kg' | 'maund' | 'piece';
 /** A maund when it is bought, and in every number that travels. */
 export const KG_PER_MAUND = 40;
 
-/** A maund of broiler when it is handed to the customer. */
+/** A maund of broiler when it is handed to the customer, unless theirs says otherwise. */
 export const DELIVERY_KG_PER_MAUND = 38;
+
+/** What may be set for a customer or an order: never more than was bought. */
+export const MIN_DELIVERY_KG = 30;
+export const MAX_DELIVERY_KG = KG_PER_MAUND;
 
 export type PoultryInfo = {
     value: PoultryType;
@@ -132,16 +138,24 @@ export function formatQtyLong(
 }
 
 /** What the customer gets on the scale for a stored quantity: 400 of broiler (10 maund) is 380 kg. */
-export function deliveryWeight(type: PoultryType, quantity: number): number {
+export function deliveryWeight(
+    type: PoultryType,
+    quantity: number,
+    kgPerMaund: number = DELIVERY_KG_PER_MAUND,
+): number {
     return type === 'broiler'
-        ? round((quantity * DELIVERY_KG_PER_MAUND) / KG_PER_MAUND, 2)
+        ? round((quantity * kgPerMaund) / KG_PER_MAUND, 2)
         : quantity;
 }
 
 /** The other way: kg on the customer's scale as it is stored. 38 kg of broiler is 40 (one maund). */
-export function fromDeliveryWeight(type: PoultryType, weight: number): number {
+export function fromDeliveryWeight(
+    type: PoultryType,
+    weight: number,
+    kgPerMaund: number = DELIVERY_KG_PER_MAUND,
+): number {
     return type === 'broiler'
-        ? round((weight * KG_PER_MAUND) / DELIVERY_KG_PER_MAUND, 2)
+        ? round((weight * KG_PER_MAUND) / kgPerMaund, 2)
         : weight;
 }
 
@@ -149,19 +163,35 @@ export function fromDeliveryWeight(type: PoultryType, weight: number): number {
 export function formatDeliveryQty(
     type: PoultryType,
     quantity: number | null,
+    kgPerMaund: number = DELIVERY_KG_PER_MAUND,
+): string {
+    return formatWeighedQty(
+        type,
+        quantity,
+        deliveryWeight(type, quantity ?? 0, kgPerMaund),
+    );
+}
+
+/** The same with a weight that is already known, as for many customers together. */
+export function formatWeighedQty(
+    type: PoultryType,
+    quantity: number | null,
+    weight: number,
 ): string {
     const text = formatQty(type, quantity);
 
     return factor(type) === 1 || !quantity
         ? text
-        : `${text} (${formatBaseQty(type, deliveryWeight(type, quantity))})`;
+        : `${text} (${formatBaseQty(type, weight)})`;
 }
 
 /** Said where both weights show: "1 maund is 40 kg from the vendor and 38 kg to the customer." */
-export function weightRuleText(): string {
+export function weightRuleText(
+    kgPerMaund: number = DELIVERY_KG_PER_MAUND,
+): string {
     return t(
         '1 maund of broiler is :bought kg from the vendor and :delivered kg to the customer.',
-        { bought: KG_PER_MAUND, delivered: DELIVERY_KG_PER_MAUND },
+        { bought: KG_PER_MAUND, delivered: kgPerMaund },
     );
 }
 

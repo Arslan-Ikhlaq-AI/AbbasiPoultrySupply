@@ -6,8 +6,10 @@ use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DeliverOrderRequest;
 use App\Http\Requests\EndTripRequest;
+use App\Http\Requests\GuaranteeRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\UnloadRequest;
+use App\Http\Requests\WeighedStockRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\StockMovementResource;
@@ -17,6 +19,7 @@ use App\Models\PurchasePlanItem;
 use App\Models\Trip;
 use App\Models\User;
 use App\Services\DriverTaskService;
+use App\Services\GuaranteeService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
@@ -45,7 +48,17 @@ class DriverTaskController extends Controller
     {
         $this->tasks->authorizePickup($this->user($request), $pickup);
 
-        $pickup = $plans->collect($pickup, $request->quantity(), $request->user(), $request->validated('note'));
+        $pickup = $plans->collect($pickup, $request->quantity(), $request->user(), $request->validated('note'), $request->onGuarantee());
+
+        return response()->json(['data' => (new PickupResource($pickup->load('vendor', 'trip.driver', 'trip.vehicle')))->resolve($request)]);
+    }
+
+    /** POST /driver/pickups/{pickup}/guarantee: what died and what went back to the vendor. */
+    public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $pickup, GuaranteeService $guarantee): JsonResponse
+    {
+        $this->tasks->authorizePickup($this->user($request), $pickup);
+
+        $pickup = $guarantee->finish($pickup, $request->died(), $request->givenBack(), $request->user());
 
         return response()->json(['data' => (new PickupResource($pickup->load('vendor', 'trip.driver', 'trip.vehicle')))->resolve($request)]);
     }
@@ -85,7 +98,7 @@ class DriverTaskController extends Controller
     }
 
     /** POST /driver/returns: unsold stock brought back to the warehouse. */
-    public function storeReturn(StockQuantityRequest $request, StockService $stock): JsonResponse
+    public function storeReturn(WeighedStockRequest $request, StockService $stock): JsonResponse
     {
         $trip = $this->tasks->returnTrip($this->user($request), $request->integer('trip_id') ?: null);
 

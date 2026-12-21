@@ -190,6 +190,7 @@ export function QuantityField({
     onChange,
     delivery = false,
     weigh = false,
+    kgPerMaund,
 }: {
     type: PoultryType;
     value: Quantity;
@@ -198,6 +199,8 @@ export function QuantityField({
     delivery?: boolean;
     /** Offer kg on the scale beside maund. */
     weigh?: boolean;
+    /** The kg this customer gets for a maund of broiler (38 when left out). */
+    kgPerMaund?: number;
 }) {
     const amount = parseNumber(value.text);
     const canWeigh = weigh && unitFor(type) === 'maund';
@@ -212,12 +215,12 @@ export function QuantityField({
             return onChange({ ...value, unit });
         }
 
-        const base = weighedBase(type, amount, value.unit);
+        const base = weighedBase(type, amount, value.unit, kgPerMaund);
 
         onChange({
             text: String(
                 unit === 'kg'
-                    ? deliveryWeight(type, base)
+                    ? deliveryWeight(type, base, kgPerMaund)
                     : fromBase(base, unit),
             ),
             unit,
@@ -272,7 +275,7 @@ export function QuantityField({
                     ={' '}
                     {Number(
                         (delivery
-                            ? deliveryWeight(type, toBase(amount, 'maund'))
+                            ? deliveryWeight(type, toBase(amount, 'maund'), kgPerMaund)
                             : toBase(amount, 'maund')
                         ).toFixed(2),
                     )}{' '}
@@ -282,7 +285,11 @@ export function QuantityField({
             {canWeigh && value.unit === 'kg' && !!amount && (
                 <Text style={styles.inKg}>
                     ={' '}
-                    {fromBase(fromDeliveryWeight(type, amount), 'maund')} maund
+                    {fromBase(
+                        fromDeliveryWeight(type, amount, kgPerMaund),
+                        'maund',
+                    )}{' '}
+                    maund
                 </Text>
             )}
         </View>

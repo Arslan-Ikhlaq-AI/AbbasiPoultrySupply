@@ -41,8 +41,10 @@ export function ReturnForm({
                 api.returnStock({
                     trip_id: tripId,
                     poultry_type: type,
-                    quantity: amount,
-                    unit: value.unit,
+                    // Broiler typed in kg is weight on the scale as it came off the vehicle.
+                    ...(value.unit === 'kg' && TRADE_UNIT[type] === 'maund'
+                        ? { weight: amount }
+                        : { quantity: amount, unit: value.unit }),
                 }),
             onSaved,
         );
@@ -66,7 +68,13 @@ export function ReturnForm({
                 }}
             />
             <Label>How much?</Label>
-            <QuantityField type={type} value={value} onChange={setValue} />
+            <QuantityField
+                delivery
+                weigh
+                type={type}
+                value={value}
+                onChange={setValue}
+            />
             <ErrorNote message={error} />
             <Button
                 label="Save"

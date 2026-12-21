@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $sent_at
  * @property Carbon|null $delivered_at
  * @property string $total_amount
+ * @property string|null $manual_amount the bill typed by hand; null = worked out from the rate
  * @property string $paid_amount
  * @property string|null $payments_max_paid_on
  * @property string|null $note
@@ -36,7 +37,7 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'customer_id', 'delivery_date', 'status', 'source', 'trip_id', 'stop_number', 'sent_at', 'delivered_at',
-    'total_amount', 'paid_amount', 'note', 'failure_reason', 'dead_note', 'dead_reported_at', 'created_by',
+    'total_amount', 'manual_amount', 'paid_amount', 'note', 'failure_reason', 'dead_note', 'dead_reported_at', 'created_by',
 ])]
 class Order extends Model
 {
@@ -54,6 +55,7 @@ class Order extends Model
             'delivered_at' => 'datetime',
             'dead_reported_at' => 'datetime',
             'total_amount' => 'decimal:2',
+            'manual_amount' => 'decimal:2',
             'paid_amount' => 'decimal:2',
         ];
     }
@@ -106,15 +108,53 @@ class Order extends Model
         return max(0, round((float) $this->total_amount - (float) $this->paid_amount, 2));
     }
 
-    /** Expected value before delivery: ordered quantity x (rate - discount). */
+    /** Expected value before delivery: the bill typed by hand, or ordered quantity x (rate - discount). */
     public function estimatedAmount(): float
     {
+        if ($this->manual_amount !== null) {
+            return (float) $this->manual_amount;
+        }
+
         return round($this->items->sum(fn (OrderItem $i) => (float) $i->quantity * $i->netRate()), 2);
+    }
+
+    /**
+     * What the bill is by the rates, whatever was typed by hand: on what was
+     * delivered (dead birds not taken off yet), or on what was ordered before that.
+     */
+    public function rateAmount(): float
+    {
+        $delivered = $this->status->isDelivered();
+
+        return round($this->items->sum(
+            fn (OrderItem $i) => (float) ($delivered ? $i->delivered_quantity : $i->quantity) * $i->netRate(),
+        ), 2);
+    }
+
+    /**
+     * What the customer really pays per kg / piece of one line. With a bill
+     * typed by hand that is the line's share of it, not the rate.
+     */
+    public function billedRate(OrderItem $item): float
+    {
+        // Dead birds priced by hand: the rate is the one before that money came off.
+        if ($this->manual_amount !== null && $this->status->isDelivered() && $item->manual_dead_amount !== null && (float) $item->delivered_quantity > 0) {
+            return round(((float) $item->amount + (float) $item->manual_dead_amount) / (float) $item->delivered_quantity, 4);
+        }
+
+        return $this->manual_amount !== null && $this->status->isDelivered() && $item->billedQuantity() > 0
+            ? round((float) $item->amount / $item->billedQuantity(), 4)
+            : $item->netRate();
     }
 
     /** Money taken off by the discounts: on what was delivered, or on what was ordered before that. */
     public function discountAmount(): float
     {
+        // A bill typed by hand is the final price: no discount comes off it.
+        if ($this->manual_amount !== null) {
+            return 0.0;
+        }
+
         $delivered = $this->status->isDelivered();
 
         return round($this->items->sum(function (OrderItem $i) use ($delivered) {
@@ -129,6 +169,10 @@ class Order extends Model
     {
         if (! $this->status->isDelivered()) {
             return 0.0;
+        }
+
+        if ($this->manual_amount !== null) {
+            return max(0, round((float) $this->manual_amount - (float) $this->total_amount, 2));
         }
 
         return round($this->items->sum(fn (OrderItem $i) => $i->deadAmount()), 2);

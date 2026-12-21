@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\PoultryType;
 use App\Enums\StockMovementType;
 use App\Enums\Unit;
-use App\Http\Requests\StockQuantityRequest;
+use App\Http\Requests\WeighedStockRequest;
 use App\Http\Resources\StockMovementResource;
 use App\Http\Resources\TripResource;
 use App\Models\StockMovement;
@@ -84,7 +84,7 @@ class WarehouseController extends Controller
     }
 
     /** Unsold stock brought back to the warehouse. */
-    public function storeReturn(StockQuantityRequest $request, StockService $stock): RedirectResponse
+    public function storeReturn(WeighedStockRequest $request, StockService $stock): RedirectResponse
     {
         $type = $request->poultryType();
         $trip = $this->maybe(Trip::class, $request->validated('trip_id'));
@@ -97,7 +97,7 @@ class WarehouseController extends Controller
     }
 
     /** Dead birds, weight loss, missing stock (warehouse, or a driver's vehicle). */
-    public function storeLoss(StockQuantityRequest $request, StockService $stock): RedirectResponse
+    public function storeLoss(WeighedStockRequest $request, StockService $stock): RedirectResponse
     {
         $extra = $request->validate([
             'reason' => ['required', 'string', 'max:500'],

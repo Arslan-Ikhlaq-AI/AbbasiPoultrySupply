@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests;
 
-use App\Enums\PoultryType;
 use App\Models\Order;
+use App\Models\OrderItem;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -27,32 +27,52 @@ class DeadBirdsRequest extends FormRequest
             'items.*.id' => ['required', 'integer'],
             // Empty or 0 = none dead on this line.
             'items.*.dead_quantity' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            // Money to take off, typed by hand. Empty = dead quantity x rate.
+            'items.*.dead_amount' => ['nullable', 'numeric', 'gt:0', 'max:1000000000'],
             'note' => ['nullable', 'string', 'max:500'],
         ];
     }
 
     /**
      * Dead quantities as they are stored, keyed by order item id. A kg of
-     * broiler is weight in the customer's hand (38 kg to the maund).
+     * broiler is weight in the customer's hand (38 kg to the maund, or what the order says).
      *
      * @return array<int, float>
      */
     public function quantities(Order $order): array
     {
-        $types = $order->items->pluck('poultry_type', 'id');
+        $lines = $order->items->keyBy('id');
         $quantities = [];
 
         foreach ($this->validated('items') ?? [] as $row) {
-            $type = $types->get((int) $row['id']);
+            $line = $lines->get((int) $row['id']);
 
-            if (! $type instanceof PoultryType) {
+            if (! $line instanceof OrderItem) {
                 continue; // not a line of this order
             }
 
-            $quantities[(int) $row['id']] = $type->soldToBase((float) ($row['dead_quantity'] ?? 0));
+            $quantities[(int) $row['id']] = $line->fromWeight((float) ($row['dead_quantity'] ?? 0));
         }
 
         return $quantities;
+    }
+
+    /**
+     * The amounts typed by hand, keyed by order item id.
+     *
+     * @return array<int, float>
+     */
+    public function amounts(): array
+    {
+        $amounts = [];
+
+        foreach ($this->validated('items') ?? [] as $row) {
+            if (isset($row['dead_amount'])) {
+                $amounts[(int) $row['id']] = (float) $row['dead_amount'];
+            }
+        }
+
+        return $amounts;
     }
 
     public function note(): ?string

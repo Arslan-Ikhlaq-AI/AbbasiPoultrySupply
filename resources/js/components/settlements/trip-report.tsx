@@ -498,6 +498,13 @@ function PickupTable({ trip, several }: { trip: TripDay; several: boolean }) {
                             <tr key={p.id}>
                                 <td className={cn(td, "font-semibold")}>
                                     {p.vendor}
+                                    {p.on_guarantee && (
+                                        <Pill tone="warning" className="ms-2">
+                                            {p.guarantee_open
+                                                ? t("Guarantee not finished")
+                                                : t("On guarantee")}
+                                        </Pill>
+                                    )}
                                 </td>
                                 {several && (
                                     <td className={cn(td, "whitespace-nowrap")}>
