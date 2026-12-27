@@ -24,8 +24,8 @@ import {
     TypeBadge,
 } from "@/components/app";
 import { Panel, PanelHeader } from "@/components/dashboard/panel";
-import { RunningAmount } from "@/components/reports/running-amount";
-import type { DayBalance } from "@/components/reports/running-amount";
+import { CashSummary } from "@/components/reports/cash-summary";
+import type { DayCash } from "@/components/reports/cash-summary";
 import { RateHistoryDialog } from "@/components/dashboard/rate-history-dialog";
 import type { RateHistory } from "@/components/dashboard/rate-history-dialog";
 import { StatCard } from "@/components/dashboard/stat-card";
@@ -109,7 +109,7 @@ type Props = {
     alerts: { level: "warning" | "critical"; message: string; href: string }[];
     setup: Setup;
     /** Previous amount + today's profit = what we have now. */
-    balance: DayBalance;
+    balance: DayCash;
     /** Only sent when "Rate history" is opened. */
     rate_history?: RateHistory;
 };
@@ -371,7 +371,7 @@ export default function Dashboard({
             </div>
 
             {auth.can.reports && (
-                <RunningAmount balance={balance} today={date} />
+                <CashSummary balance={balance} today={date} />
             )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

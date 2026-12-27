@@ -3,12 +3,41 @@ import { dateLocale } from '@/lib/i18n';
 import type { PoultryType } from '@/lib/poultry';
 import type { OrderStatus } from '@/types/app';
 
-/** The three filters (ReportController::filters). */
+/** What is chosen (ReportController::filters). */
 export type ReportFilters = {
     customer: number | null;
     from: string;
     to: string;
     type: PoultryType | null;
+    show: 'all' | 'deliveries' | 'payments';
+    method: string | null;
+    bill: 'unpaid' | 'partial' | 'paid' | null;
+    driver: number | null;
+    /** The columns of the statement to show. */
+    columns: string[];
+};
+
+/** CustomerStatementService::COLUMNS */
+export type ReportColumn = {
+    key: string;
+    label: string;
+    /** Cannot be hidden. */
+    always: boolean;
+};
+
+/** CustomerStatementService::statement(). Lines come as text, ready to show. */
+export type Statement = {
+    opening: number;
+    closing: number;
+    amount: number;
+    payment: number;
+    rows: {
+        date: string;
+        amount: number | null;
+        payment: number | null;
+        balance: number;
+        lines: Record<string, string[]>;
+    }[];
 };
 
 export type ReportCustomerOption = {
@@ -90,6 +119,8 @@ export type CustomerReport = {
         paid: number;
         paid_at_delivery: number;
         owed: number;
+        /** The payments listed; account.received is all of them. */
+        received: number;
     };
     account: {
         brought_forward: number;

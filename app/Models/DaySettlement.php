@@ -18,7 +18,7 @@ use Illuminate\Support\Carbon;
  * @property string $settlement_date
  * @property array<int|string, float>|null $handovers Driver id => cash handed in (driver kind only)
  * @property string|null $cash_counted Cash in hand when the day was closed (account kind only)
- * @property string|null $carry_amount Cash in hand the next day starts with (account kind only); null = previous amount + profit
+ * @property string|null $carry_amount Total cash in hand at the end of the day (account kind only); null = as calculated
  * @property string|null $note
  * @property array<string, mixed>|null $snapshot The report as it was when settled
  * @property Carbon|null $settled_at

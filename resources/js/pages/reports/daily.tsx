@@ -13,11 +13,8 @@ import type { ReactNode } from 'react';
 import { DateNav, Page, Pill, TypeBadge } from '@/components/app';
 import { ExpenseStatusPill } from '@/components/expenses/expense-status';
 import { PRINT_CSS } from '@/components/reports/print-css';
-import { RunningAmount } from '@/components/reports/running-amount';
-import type {
-    DayBalance,
-    RangeBalance,
-} from '@/components/reports/running-amount';
+import { CashSummary } from '@/components/reports/cash-summary';
+import type { DayCash, RangeBalance } from '@/components/reports/cash-summary';
 import {
     Empty,
     Money,
@@ -69,11 +66,12 @@ type DayRow = {
     salaries: number;
     gross_profit: number;
     net_profit: number;
-    /** Carried over from the day before (or set by hand). */
-    previous: number;
-    /** previous + net_profit: goes to the next day. */
-    total: number;
-    previous_set: DayBalance['set'];
+    /** previous + today = total, which goes to the next day. */
+    previous_cash: number;
+    today_cash: number;
+    total_cash: number;
+    /** Which of the three a person set. */
+    cash_set: ('previous' | 'today' | 'total')[];
     driver_settled: boolean;
     account_settled: boolean;
 };
@@ -117,7 +115,7 @@ type SettledState = {
 
 type Props = DateNavProps & {
     day: DayRow;
-    balance: DayBalance;
+    balance: DayCash;
     types: TypeRow[];
     delivered: {
         drivers: Pick<
@@ -201,7 +199,7 @@ export default function DailySummary({
     return (
         <Page
             eyebrow={t('Reports')}
-            title={t('Day by day summary')}
+            title={t('Full details of the day')}
             description={t(
                 'What was delivered and what was received on the day, side by side, with purchases, expenses and profit. Nothing is settled here.',
             )}
@@ -217,7 +215,7 @@ export default function DailySummary({
             }
         >
             <style>{PRINT_CSS}</style>
-            <PrintHeading title={t('Day by day summary')} date={nav.date} />
+            <PrintHeading title={t('Full details of the day')} date={nav.date} />
 
             <div className="print:hidden">
                 <DateNav
@@ -281,7 +279,7 @@ export default function DailySummary({
                 ]}
             />
 
-            <RunningAmount balance={balance} today={nav.today} />
+            <CashSummary balance={balance} today={nav.today} />
 
             <div className="grid gap-6 xl:grid-cols-2 print:grid-cols-1">
                 <DeliveredSection delivered={delivered} />
@@ -1090,6 +1088,11 @@ function MonthSection({
                 aria-label={t('Not settled')}
             />
         );
+    const byHand = (
+        <span className="block text-xs font-medium text-muted-foreground">
+            {t('Set by hand')}
+        </span>
+    );
 
     return (
         <Section
@@ -1116,11 +1119,17 @@ function MonthSection({
                             <th className={cn(th, num)}>{t('Purchases')}</th>
                             <th className={cn(th, num)}>{t('Expenses')}</th>
                             <th className={cn(th, num)}>{t('Gross profit')}</th>
-                            <th className={cn(th, num)}>
-                                {t('Previous amount')}
-                            </th>
                             <th className={cn(th, num)}>{t('Net profit')}</th>
-                            <th className={cn(th, num)}>{t('Total amount')}</th>
+                            <th className={cn(th, num)}>
+                                {t('Paid to vendors')}
+                            </th>
+                            <th className={cn(th, num)}>
+                                {t('Previous cash')}
+                            </th>
+                            <th className={cn(th, num)}>
+                                {t('Cash of the day')}
+                            </th>
+                            <th className={cn(th, num)}>{t('Total cash')}</th>
                             <th className={cn(th, num)}>{t('Still unpaid')}</th>
                             <th className={th}>{t('D / A')}</th>
                         </tr>
@@ -1165,20 +1174,22 @@ function MonthSection({
                                     <Money value={r.gross_profit} tone="diff" />
                                 </td>
                                 <td className={cn(td, num)}>
-                                    <Money value={r.previous} />
-                                    {r.previous_set && (
-                                        <span className="block text-xs font-medium text-muted-foreground">
-                                            {r.previous_set.source === 'cash'
-                                                ? t('Cash in hand')
-                                                : t('Set by hand')}
-                                        </span>
-                                    )}
-                                </td>
-                                <td className={cn(td, num)}>
                                     <Money value={r.net_profit} tone="diff" />
                                 </td>
+                                <td className={cn(td, num)}>
+                                    <Money value={r.paid_vendors} />
+                                </td>
+                                <td className={cn(td, num)}>
+                                    <Money value={r.previous_cash} />
+                                    {r.cash_set.includes('previous') && byHand}
+                                </td>
+                                <td className={cn(td, num)}>
+                                    <Money value={r.today_cash} tone="diff" />
+                                    {r.cash_set.includes('today') && byHand}
+                                </td>
                                 <td className={cn(td, num, 'font-bold')}>
-                                    <Money value={r.total} />
+                                    <Money value={r.total_cash} />
+                                    {r.cash_set.includes('total') && byHand}
                                 </td>
                                 <td className={cn(td, num)}>
                                     <Money value={r.unpaid} tone="owed" />
@@ -1222,11 +1233,20 @@ function MonthSection({
                                 />
                             </td>
                             <td className={cn(td, num)}>
+                                <Money
+                                    value={month.totals.net_profit}
+                                    tone="diff"
+                                />
+                            </td>
+                            <td className={cn(td, num)}>
+                                <Money value={month.totals.paid_vendors} />
+                            </td>
+                            <td className={cn(td, num)}>
                                 <Money value={month.balance.previous} />
                             </td>
                             <td className={cn(td, num)}>
                                 <Money
-                                    value={month.totals.net_profit}
+                                    value={month.balance.today}
                                     tone="diff"
                                 />
                             </td>

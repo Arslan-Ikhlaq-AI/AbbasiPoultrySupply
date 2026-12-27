@@ -2,35 +2,48 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\PaymentMethod;
 use App\Enums\PoultryType;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Models\Customer;
+use App\Models\Driver;
+use App\Services\CustomerStatementService;
 use App\Services\ReportService;
+use App\Support\CustomerReportFilters;
+use App\Support\PdfDownload;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The customer report: pick a customer, two dates and (optionally) a poultry
- * type, and see every order, what it came to, what was paid and what is owed.
+ * The customer report: pick a customer, two dates and any other filter, and see
+ * day by day what they got, what it came to, what was paid and what is owed.
  */
 class ReportController extends Controller
 {
     use WorksWithDates;
 
-    public function index(Request $request, ReportService $reports): Response
+    public function index(Request $request, ReportService $reports, CustomerStatementService $statements): Response
     {
+        $customer = $this->customer($request);
         $filters = $this->filters($request);
-        $customer = $filters['customer'];
+        $columns = $this->columns($request);
 
         return Inertia::render('reports/index', [
             'filters' => [
                 'customer' => $customer?->id,
-                'from' => $filters['from'],
-                'to' => $filters['to'],
-                'type' => $filters['type']?->value,
+                'from' => $filters->from,
+                'to' => $filters->to,
+                'type' => $filters->type?->value,
+                'show' => $filters->show,
+                'method' => $filters->method?->value,
+                'bill' => $filters->bill,
+                'driver' => $filters->driver,
+                'columns' => array_keys($columns),
             ],
             'today' => today()->toDateString(),
             'customers' => Customer::query()->orderBy('name')->get()->map(fn (Customer $c) => [
@@ -40,10 +53,37 @@ class ReportController extends Controller
                 'area' => $c->area,
                 'is_active' => $c->is_active,
             ])->all(),
+            'drivers' => Driver::query()->orderBy('name')->get(['id', 'name']),
+            'methods' => array_map(fn (PaymentMethod $m) => ['value' => $m->value, 'label' => $m->label()], PaymentMethod::cases()),
+            'columns' => array_map(fn (string $key, string $label) => [
+                'key' => $key,
+                'label' => $label,
+                'always' => in_array($key, CustomerStatementService::ALWAYS, true),
+            ], array_keys(CustomerStatementService::COLUMNS), CustomerStatementService::COLUMNS),
+            'firstDay' => $customer ? $this->firstDay($customer) : null,
             'report' => $customer
-                ? $reports->customerReport($customer, $filters['from'], $filters['to'], $filters['type'])
+                ? $reports->customerReport($customer, $filters->from, $filters->to, $filters->type, $filters)
                 : null,
+            'statement' => $customer ? $statements->statement($customer, $filters) : null,
         ]);
+    }
+
+    /** Download the statement as a PDF, with the chosen filters and columns. */
+    public function pdf(Request $request, CustomerStatementService $statements): HttpResponse
+    {
+        $customer = $this->customer($request);
+        abort_if($customer === null, 404);
+
+        $filters = $this->filters($request);
+        $columns = $this->columns($request);
+
+        return PdfDownload::make('pdf.customer-statement', [
+            'customer' => $customer,
+            'statement' => $statements->statement($customer, $filters),
+            'columns' => $columns,
+            'chosen' => $this->chosen($filters),
+            'narrowed' => $filters->narrows(),
+        ], __('Customer report'), $this->fileName($customer, $filters, 'pdf'), landscape: count($columns) > 8);
     }
 
     /**
@@ -51,22 +91,13 @@ class ReportController extends Controller
      */
     public function export(Request $request, ReportService $reports): StreamedResponse
     {
-        $filters = $this->filters($request);
-        $customer = $filters['customer'];
-
+        $customer = $this->customer($request);
         abort_if($customer === null, 404);
 
-        $type = $filters['type'];
-        $report = $reports->customerReport($customer, $filters['from'], $filters['to'], $type);
-        $rows = $this->rows($report, $filters['from'], $filters['to'], $type);
-
-        $name = sprintf(
-            'customer-report-%s%s-%s-to-%s.csv',
-            Str::slug($customer->name) ?: $customer->id,
-            $type ? '-'.$type->value : '',
-            $filters['from'],
-            $filters['to'],
-        );
+        $filters = $this->filters($request);
+        $report = $reports->customerReport($customer, $filters->from, $filters->to, $filters->type, $filters);
+        $rows = $this->rows($report, $filters);
+        $name = $this->fileName($customer, $filters, 'csv');
 
         return response()->streamDownload(function () use ($rows) {
             $out = fopen('php://output', 'w');
@@ -85,30 +116,104 @@ class ReportController extends Controller
         }, $name, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
-    /**
-     * The three filters. Dates default to the first of this month up to today.
-     *
-     * @return array{customer: Customer|null, from: string, to: string, type: PoultryType|null}
-     */
-    private function filters(Request $request): array
+    private function customer(Request $request): ?Customer
     {
         $id = $request->query('customer');
-        $customer = is_numeric($id) ? Customer::query()->find((int) $id) : null;
 
+        return is_numeric($id) ? Customer::query()->find((int) $id) : null;
+    }
+
+    /** What is chosen. Dates default to the first of this month up to today; anything unknown is left out. */
+    private function filters(Request $request): CustomerReportFilters
+    {
         $from = $this->dateFrom($request, 'from', today()->startOfMonth()->toDateString());
-        $to = max($from, $this->dateFrom($request, 'to', today()->toDateString()));
+        $method = PaymentMethod::tryFrom($request->string('method')->toString());
+        $show = $request->string('show')->toString();
+        $bill = $request->string('bill')->toString();
 
-        $type = PoultryType::tryFrom((string) $request->query('type', ''));
+        return new CustomerReportFilters(
+            from: $from,
+            to: max($from, $this->dateFrom($request, 'to', today()->toDateString())),
+            type: PoultryType::tryFrom($request->string('type')->toString()),
+            // A payment method only leaves payments to show.
+            show: $method !== null ? 'payments' : (in_array($show, CustomerReportFilters::SHOW, true) ? $show : 'all'),
+            method: $method,
+            bill: in_array($bill, CustomerReportFilters::BILLS, true) ? $bill : null,
+            driver: Driver::query()->whereKey($request->integer('driver'))->value('id'),
+        );
+    }
 
-        return ['customer' => $customer, 'from' => $from, 'to' => $to, 'type' => $type];
+    /**
+     * The columns to show (?columns=order,rate), every one when none are given.
+     *
+     * @return array<string, string>
+     */
+    private function columns(Request $request): array
+    {
+        if (! is_string($request->query('columns'))) {
+            return CustomerStatementService::COLUMNS;
+        }
+
+        $keep = [...explode(',', $request->query('columns')), ...CustomerStatementService::ALWAYS];
+
+        return array_filter(CustomerStatementService::COLUMNS, fn (string $key) => in_array($key, $keep, true), ARRAY_FILTER_USE_KEY);
+    }
+
+    /** The first day this customer got or paid something, for "All time". */
+    private function firstDay(Customer $customer): ?string
+    {
+        $days = array_filter([$customer->orders()->min('delivery_date'), $customer->payments()->min('paid_on')]);
+
+        return $days === [] ? null : substr((string) min($days), 0, 10);
+    }
+
+    /**
+     * What was chosen, in words for the top of the PDF.
+     *
+     * @return array<string, string>
+     */
+    private function chosen(CustomerReportFilters $filters): array
+    {
+        $day = fn (string $date) => Carbon::parse($date)->format('d-m-Y');
+
+        return array_filter([
+            __('From') => $day($filters->from),
+            __('To') => $day($filters->to),
+            __('Type') => $filters->type ? __($filters->type->label()) : null,
+            __('Show') => match (true) {
+                $filters->method !== null, $filters->show === 'all' => null,
+                default => __($filters->show === 'payments' ? 'Only payments' : 'Only deliveries'),
+            },
+            __('Paid by') => $filters->method ? __($filters->method->label()) : null,
+            __('Bill') => match ($filters->bill) {
+                'paid' => __('Paid'),
+                'partial' => __('Partly paid'),
+                'unpaid' => __('Unpaid'),
+                default => null,
+            },
+            __('Driver') => $filters->driver ? Driver::query()->whereKey($filters->driver)->value('name') : null,
+        ]);
+    }
+
+    private function fileName(Customer $customer, CustomerReportFilters $filters, string $extension): string
+    {
+        return sprintf(
+            'customer-report-%s%s-%s-to-%s.%s',
+            Str::slug($customer->name) ?: $customer->id,
+            $filters->type ? '-'.$filters->type->value : '',
+            $filters->from,
+            $filters->to,
+            $extension,
+        );
     }
 
     /**
      * @param  array<string, mixed>  $report
      * @return list<list<mixed>>
      */
-    private function rows(array $report, string $from, string $to, ?PoultryType $type): array
+    private function rows(array $report, CustomerReportFilters $filters): array
     {
+        ['from' => $from, 'to' => $to, 'type' => $type] = get_object_vars($filters);
         $customer = $report['customer'];
         $totals = $report['totals'];
         $account = $report['account'];
@@ -120,6 +225,10 @@ class ReportController extends Controller
             ['Area', $customer['area']],
             ['Dates', $from.' to '.$to],
             ['Type', $type?->label() ?? 'All types'],
+            ...($filters->method ? [['Paid by', $filters->method->label()]] : []),
+            ...($filters->show !== 'all' ? [['Show', 'Only '.$filters->show]] : []),
+            ...($filters->bill ? [['Bill', $filters->bill]] : []),
+            ...($filters->driver ? [['Driver', Driver::query()->whereKey($filters->driver)->value('name')]] : []),
             [],
             ['Orders', $totals['orders']],
             ['Delivered orders', $totals['delivered_orders']],
@@ -179,7 +288,7 @@ class ReportController extends Controller
             ];
         }
 
-        $rows[] = ['TOTAL', '', '', $account['received'], '', '', ''];
+        $rows[] = ['TOTAL', '', '', $totals['received'], '', '', ''];
 
         return $rows;
     }

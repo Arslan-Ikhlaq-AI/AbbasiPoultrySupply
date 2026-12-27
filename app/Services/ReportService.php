@@ -13,6 +13,7 @@ use App\Models\Payment;
 use App\Models\Purchase;
 use App\Models\StockMovement;
 use App\Models\Vendor;
+use App\Support\CustomerReportFilters;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -34,18 +35,19 @@ class ReportService
      * With a poultry type, only orders with that type are listed and only that
      * type's lines count. An order's payments are then shared between its
      * types in proportion to their amounts, so bought = paid + owed still holds.
-     * The account (brought forward, received, balance) always covers every type.
+     * The account (brought forward, received, balance) always covers everything,
+     * whatever else is chosen in $filters.
      *
      * @return array<string, mixed>
      */
-    public function customerReport(Customer $customer, string $from, string $to, ?PoultryType $type = null): array
+    public function customerReport(Customer $customer, string $from, string $to, ?PoultryType $type = null, ?CustomerReportFilters $filters = null): array
     {
-        $orders = $customer->orders()
+        $filters ??= new CustomerReportFilters($from, $to, $type);
+
+        $orders = $filters->orders($customer)
             ->with(['items' => fn ($q) => $q->when($type, fn ($q) => $q->where('poultry_type', $type))->orderBy('id')])
             ->withSum(['payments as collected_at_delivery' => fn ($q) => $q->where('source', PaymentSource::Delivery)], 'amount')
-            ->whereBetween('delivery_date', [$from, $to])
             ->where('status', '!=', OrderStatus::Cancelled)
-            ->when($type, fn ($q) => $q->whereHas('items', fn ($q) => $q->where('poultry_type', $type)))
             ->orderBy('delivery_date')
             ->orderBy('id')
             ->get();
@@ -112,9 +114,8 @@ class ReportService
             ])
             ->values()->all();
 
-        $payments = $customer->payments()
+        $payments = $filters->payments($customer)
             ->with('order', 'collector')
-            ->whereBetween('paid_on', [$from, $to])
             ->orderBy('paid_on')
             ->orderBy('id')
             ->get()
@@ -139,7 +140,7 @@ class ReportService
         $paidBefore = (float) $customer->payments()->where('paid_on', '<', $from)->sum('amount');
         $broughtForward = round((float) $customer->opening_balance + $billedBefore - $paidBefore, 2);
         $billed = round((float) $customer->orders()->whereBetween('delivery_date', [$from, $to])->sum('total_amount'), 2);
-        $received = round(array_sum(array_column($payments, 'amount')), 2);
+        $received = round((float) $customer->payments()->whereBetween('paid_on', [$from, $to])->sum('amount'), 2);
 
         return [
             'customer' => [
@@ -161,6 +162,8 @@ class ReportService
                 'paid' => round(array_sum(array_column($delivered, 'paid')), 2),
                 'paid_at_delivery' => round(array_sum(array_column($delivered, 'paid_at_delivery')), 2),
                 'owed' => round(array_sum(array_column($delivered, 'owed')), 2),
+                // The payments listed here; all of them are in the account below.
+                'received' => round(array_sum(array_column($payments, 'amount')), 2),
             ],
             'account' => [
                 'brought_forward' => $broughtForward,

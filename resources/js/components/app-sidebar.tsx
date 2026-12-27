@@ -8,6 +8,7 @@ import {
     HandCoins,
     LayoutGrid,
     MessageSquareText,
+    NotebookText,
     ReceiptText,
     ShoppingCart,
     SlidersHorizontal,
@@ -50,9 +51,11 @@ import {
 import { index as purchasePlanIndex } from '@/routes/purchase-plan';
 import { index as ratesIndex } from '@/routes/rates';
 import {
-    daily as reportsDaily,
+    day as reportsDay,
     index as reportsIndex,
+    payments as reportsPayments,
     summary as reportsSummary,
+    vendors as reportsVendors,
 } from '@/routes/reports';
 import {
     accounts as accountSettlement,
@@ -175,6 +178,12 @@ export function AppSidebar() {
         ...(can.reports
             ? [
                   {
+                      title: t('Payments report'),
+                      href: reportsPayments(),
+                      icon: NotebookText,
+                      isActive: url.startsWith('/reports/payments'),
+                  },
+                  {
                       title: t('Close the day'),
                       href: closeDay(),
                       icon: CalendarCheck,
@@ -242,14 +251,20 @@ export function AppSidebar() {
         items: [
             {
                 title: t('Day by day summary'),
-                href: reportsDaily(),
-                isActive: url.startsWith('/reports/daily'),
+                href: reportsDay(),
+                // Also lit on the full details of a day (/reports/daily).
+                isActive: url.startsWith('/reports/day'),
             },
             // Lit whatever customer, dates or type are chosen.
             {
                 title: t('Customer report'),
                 href: reportsIndex(),
                 isActive: isCurrentUrl(reportsIndex()),
+            },
+            {
+                title: t('Vendor report'),
+                href: reportsVendors(),
+                isActive: url.startsWith('/reports/vendors'),
             },
             { title: t('Trip report'), href: tripsIndex() },
             ...(can.operations

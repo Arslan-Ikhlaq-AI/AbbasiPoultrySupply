@@ -14,8 +14,8 @@ import {
 } from '@/components/app';
 import { ExpenseStatusPill } from '@/components/expenses/expense-status';
 import { PRINT_CSS } from '@/components/reports/print-css';
-import { RunningAmount } from '@/components/reports/running-amount';
-import type { DayBalance } from '@/components/reports/running-amount';
+import { CashSummary } from '@/components/reports/cash-summary';
+import type { DayCash } from '@/components/reports/cash-summary';
 import {
     Empty,
     Money,
@@ -43,7 +43,7 @@ import { formatQty } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import { accounts as accountsRoute } from '@/routes/settlements';
 
-type Props = SettlementPageProps<AccountReport> & { balance: DayBalance };
+type Props = SettlementPageProps<AccountReport> & { balance: DayCash };
 
 /**
  * Account settlement for one day: vendors, customers, the drivers' takings,
@@ -126,7 +126,7 @@ export default function AccountSettlement({
                 ]}
             />
 
-            <RunningAmount balance={balance} today={nav.today} />
+            <CashSummary balance={balance} today={nav.today} />
 
             <div className="grid gap-6 xl:grid-cols-2 print:grid-cols-2">
                 <CashFlow report={report} counted={counted ?? null} />
@@ -708,7 +708,7 @@ function SettleDialog({
     onOpenChange: (open: boolean) => void;
     date: string;
     expected: number;
-    /** Previous amount + profit at the end of the day. */
+    /** Total cash at the end of the day. */
     total: number;
     settlement: Settlement | null;
 }) {
@@ -779,7 +779,7 @@ function SettleDialog({
                             value="total"
                             checked={carry === 'total'}
                             onSelect={() => setCarry('total')}
-                            title={t('Previous amount + profit: :amount', {
+                            title={t('Total cash: :amount', {
                                 amount: formatRupees(total),
                             })}
                         />

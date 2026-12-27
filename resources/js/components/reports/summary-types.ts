@@ -1,6 +1,6 @@
 import type { PoultryType } from '@/lib/poultry';
 import type { OrderStatus } from '@/types/app';
-import type { RangeBalance } from './running-amount';
+import type { RangeBalance } from './cash-summary';
 
 type MethodRow = {
     method: string;

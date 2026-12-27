@@ -6,8 +6,8 @@ use App\Enums\SettlementKind;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Models\DaySettlement;
 use App\Models\Trip;
+use App\Services\CashService;
 use App\Services\CollectionService;
-use App\Services\DaySummaryService;
 use App\Services\SettlementService;
 use App\Services\StockService;
 use App\Services\TripService;
@@ -35,7 +35,7 @@ class SettlementController extends Controller
      * "Close the day": the four things to finish a day, in order, each with its
      * state and one button to the place where it is done.
      */
-    public function close(Request $request, CollectionService $collections, StockService $stock, TripService $tripService, DaySummaryService $summary): Response
+    public function close(Request $request, CollectionService $collections, StockService $stock, TripService $tripService, CashService $cash): Response
     {
         $date = $this->dateFrom($request);
         $trips = Trip::query()->where('trip_date', $date)->get(['id', 'ended_at']);
@@ -53,7 +53,7 @@ class SettlementController extends Controller
             'owed' => (float) ($collections->day($date)['totals']['day_outstanding'] ?? 0),
             'collection' => $this->collection($collections, $date),
             'driverSettled' => (bool) DaySettlement::for(SettlementKind::Driver, $date)?->isSettled(),
-            'balance' => $summary->balance($date),
+            'balance' => $cash->day($date),
             'accountSettled' => (bool) DaySettlement::for(SettlementKind::Account, $date)?->isSettled(),
         ]);
     }
@@ -122,11 +122,11 @@ class SettlementController extends Controller
         ];
     }
 
-    public function accounts(Request $request, SettlementService $settlements, DaySummaryService $summary): Response
+    public function accounts(Request $request, SettlementService $settlements, CashService $cash): Response
     {
         return $this->page('settlements/accounts', SettlementKind::Account, $request, $settlements)
             // Always live, also on a settled day: an earlier day may still change it.
-            ->with('balance', $summary->balance(min($this->dateFrom($request), today()->toDateString())));
+            ->with('balance', $cash->day(min($this->dateFrom($request), today()->toDateString())));
     }
 
     /**
@@ -160,7 +160,7 @@ class SettlementController extends Controller
             'handovers' => ['nullable', 'array'],
             'handovers.*' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'cash_counted' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
-            // What the next day starts with: the total (previous + profit), or the cash in hand.
+            // What the next day starts with: the calculated total cash, or the cash in hand.
             'carry' => ['nullable', 'in:total,cash'],
             'carry_amount' => ['nullable', 'required_if:carry,cash', 'numeric', 'min:0', 'max:999999999'],
             'note' => ['nullable', 'string', 'max:1000'],

@@ -23,8 +23,8 @@ import {
     PostButton,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
-import { RunningAmount } from '@/components/reports/running-amount';
-import type { DayBalance } from '@/components/reports/running-amount';
+import { CashSummary } from '@/components/reports/cash-summary';
+import type { DayCash } from '@/components/reports/cash-summary';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { formatRupees, formatTime } from '@/lib/format';
@@ -53,7 +53,7 @@ type Props = DateNavProps & {
     collection: Collection;
     driverSettled: boolean;
     accountSettled: boolean;
-    balance: DayBalance;
+    balance: DayCash;
 };
 
 type Collection = {
@@ -293,7 +293,7 @@ export default function CloseDay({
                 </ol>
             </Panel>
 
-            <RunningAmount balance={balance} today={nav.today} />
+            <CashSummary balance={balance} today={nav.today} />
 
             <FormDialog
                 open={markingDone}

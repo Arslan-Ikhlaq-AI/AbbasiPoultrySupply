@@ -31,7 +31,7 @@ class DaySummaryService
 {
     public function __construct(
         private readonly SettlementService $settlements,
-        private readonly PreviousAmountService $previous,
+        private readonly CashService $cash,
     ) {}
 
     /**
@@ -51,8 +51,8 @@ class DaySummaryService
 
         return [
             'day' => $summary,
-            // What we already had + the profit of the day = what we have now.
-            'balance' => $this->withNext($summary),
+            // Previous cash + the cash of the day = total cash.
+            'balance' => $this->cash->day($date),
             'types' => $this->types($date),
             // The driver settlement: what each driver picked up and delivered.
             'delivered' => [
@@ -78,33 +78,6 @@ class DaySummaryService
                 'account' => $this->settled(SettlementKind::Account, $date),
             ],
             'month' => $days,
-        ];
-    }
-
-    /**
-     * The running amount of one day: previous amount + net profit = total, and
-     * what the next day starts with when a person set it.
-     *
-     * @return array{date: string, previous: float, profit: float, total: float, set: array<string, mixed>|null, next: array<string, mixed>|null}
-     */
-    public function balance(string $date): array
-    {
-        return $this->withNext($this->days($date, $date)['rows'][0]);
-    }
-
-    /**
-     * @param  array<string, mixed>  $row  a row of days()
-     * @return array{date: string, previous: float, profit: float, total: float, set: array<string, mixed>|null, next: array<string, mixed>|null}
-     */
-    private function withNext(array $row): array
-    {
-        return [
-            'date' => $row['date'],
-            'previous' => $row['previous'],
-            'profit' => $row['net_profit'],
-            'total' => $row['total'],
-            'set' => $row['previous_set'],
-            'next' => $this->previous->setFor(Carbon::parse($row['date'])->addDay()->toDateString()),
         ];
     }
 
@@ -183,13 +156,13 @@ class DaySummaryService
 
     /**
      * Each day from $from to $to: deliveries, sales, money in (driver and
-     * accountant), purchases, vendor payments, expenses, profit, the running
-     * amount (previous + profit = total) and whether the two settlements are closed.
+     * accountant), purchases, vendor payments, expenses, profit, the cash
+     * (previous + today = total) and whether the two settlements are closed.
      *
-     * "balance" is the running amount over all the days together. "adjusted" is
-     * what people changed by hand between two days.
+     * "balance" is the cash over all the days together. "adjusted" is what
+     * people changed by hand.
      *
-     * @return array{from: string, to: string, rows: list<array<string, mixed>>, totals: array<string, float|int>, balance: array{previous: float, profit: float, adjusted: float, total: float}}
+     * @return array{from: string, to: string, rows: list<array<string, mixed>>, totals: array<string, float|int>, balance: array{previous: float, today: float, adjusted: float, total: float}}
      */
     public function days(string $from, string $to): array
     {
@@ -263,11 +236,17 @@ class DaySummaryService
             ];
         }
 
-        $running = $this->previous->run(array_column($rows, 'net_profit', 'date'));
+        $running = $this->cash->run($from, $to);
 
         foreach ($rows as $i => $row) {
             $day = $running['days'][$row['date']];
-            $rows[$i] += ['previous' => $day['previous'], 'total' => $day['total'], 'previous_set' => $day['set']];
+            $rows[$i] += [
+                'previous_cash' => $day['previous'],
+                'today_cash' => $day['today'],
+                'total_cash' => $day['total'],
+                // Which of the three a person set.
+                'cash_set' => array_keys(array_filter($day['set'])),
+            ];
         }
 
         unset($running['days']);

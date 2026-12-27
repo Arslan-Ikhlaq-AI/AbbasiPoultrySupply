@@ -737,7 +737,7 @@ class SettlementService
      * Close a day off with the figures as they are now.
      *
      * @param  array<int|string, float|int|string|null>  $handovers  driver id => cash handed in (driver kind)
-     * @param  float|null  $carryAmount  cash in hand the next day starts with (account kind); null = previous amount + profit
+     * @param  float|null  $carryAmount  total cash in hand at the end of the day (account kind); null = as calculated
      */
     public function settle(SettlementKind $kind, string $date, User $by, array $handovers = [], ?float $cashCounted = null, ?string $note = null, ?float $carryAmount = null): DaySettlement
     {

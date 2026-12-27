@@ -24,7 +24,7 @@ export function lastDays(today: string, days: number): string {
 }
 
 /** Quick ways to fill in the two dates. */
-function shortcuts(
+export function shortcuts(
     today: string,
 ): { label: string; from: string; to: string }[] {
     const now = parseLocalDate(today);

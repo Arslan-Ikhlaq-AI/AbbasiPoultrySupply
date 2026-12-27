@@ -413,7 +413,7 @@ function TakenBy({ payment }: { payment: ReportPayment }) {
 }
 
 function PaymentsPanel({ report }: { report: CustomerReport }) {
-    const { payments, account } = report;
+    const { payments, totals } = report;
 
     return (
         <Panel>
@@ -461,7 +461,7 @@ function PaymentsPanel({ report }: { report: CustomerReport }) {
                         <li className="flex justify-between gap-3 p-4 text-sm font-bold">
                             <span>{t('Total received')}</span>
                             <span className="tabular-nums">
-                                {formatRupees(account.received)}
+                                {formatRupees(totals.received)}
                             </span>
                         </li>
                     </ul>
@@ -553,7 +553,7 @@ function PaymentsPanel({ report }: { report: CustomerReport }) {
                                         {t('Total received')}
                                     </th>
                                     <td className={cn(td, money, 'pe-5')}>
-                                        {formatRupees(account.received)}
+                                        {formatRupees(totals.received)}
                                     </td>
                                 </tr>
                             </tbody>

@@ -3,11 +3,13 @@
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AssignmentController;
 use App\Http\Controllers\BulkPurchaseController;
+use App\Http\Controllers\CashController;
 use App\Http\Controllers\CollectionController;
 use App\Http\Controllers\ContactRequestController;
 use App\Http\Controllers\CustomerController;
 use App\Http\Controllers\DailyRateController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DaySheetController;
 use App\Http\Controllers\DaySummaryController;
 use App\Http\Controllers\DeliveryRouteController;
 use App\Http\Controllers\DriverController;
@@ -18,7 +20,6 @@ use App\Http\Controllers\FormLinks\VendorRateFormController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
-use App\Http\Controllers\PreviousAmountController;
 use App\Http\Controllers\PurchasePlanController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SellingRateController;
@@ -29,6 +30,7 @@ use App\Http\Controllers\TripController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VendorController;
 use App\Http\Controllers\VendorPaymentController;
+use App\Http\Controllers\VendorReportController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WebhookController;
 use App\Http\Controllers\WhatsAppController;
@@ -226,9 +228,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('allow:reports')->group(function () {
         Route::get('reports', [ReportController::class, 'index'])->name('reports.index');
         Route::get('reports/export', [ReportController::class, 'export'])->name('reports.export');
+        Route::get('reports/pdf', [ReportController::class, 'pdf'])->name('reports.pdf');
         Route::get('reports/summary', [SummaryReportController::class, 'index'])->name('reports.summary');
-        // One day at a time: delivered (driver settlement) + received (account settlement) + profit.
+        // Day by day summary: one simple sheet per day, also as a PDF.
+        Route::get('reports/day', [DaySheetController::class, 'index'])->name('reports.day');
+        Route::get('reports/day/pdf', [DaySheetController::class, 'pdf'])->name('reports.day-pdf');
+        // Vendor report: every pickup, payment and balance, vendor by vendor. Also as a PDF and for Excel.
+        Route::get('reports/vendors', [VendorReportController::class, 'index'])->name('reports.vendors');
+        Route::get('reports/vendors/pdf', [VendorReportController::class, 'pdf'])->name('reports.vendors-pdf');
+        Route::get('reports/vendors/export', [VendorReportController::class, 'export'])->name('reports.vendors-export');
+        // The same day in full detail: delivered (driver settlement) + received (account settlement) + profit.
         Route::get('reports/daily', [DaySummaryController::class, 'index'])->name('reports.daily');
+        // Money in and out on one day: customers, previous cash, expenses, vendors, what remains.
+        Route::get('reports/payments', [CashController::class, 'report'])->name('reports.payments');
+        Route::get('reports/payments/pdf', [CashController::class, 'pdf'])->name('reports.payments-pdf');
         Route::get('reports/summary/export', [SummaryReportController::class, 'export'])->name('reports.summary-export');
 
         // End-of-day settlement: one page for the drivers, one for the accounts.
@@ -241,9 +254,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settlements/accounts', [SettlementController::class, 'accounts'])->name('settlements.accounts');
         // Every trip (one vehicle with all its drivers) for the chosen days.
         Route::get('settlements/trips', [SettlementController::class, 'trips'])->name('settlements.trips');
-        // The previous amount of a day: typed in by hand, or carried over from the day before again.
-        Route::post('previous-amount', [PreviousAmountController::class, 'store'])->name('previous-amount.store');
-        Route::post('previous-amount/clear', [PreviousAmountController::class, 'clear'])->name('previous-amount.clear');
+        // Previous cash, today's cash and total cash of a day typed in by hand (empty = calculated).
+        Route::post('cash', [CashController::class, 'store'])->name('cash.store');
         Route::post('settlements/{kind}/settle', [SettlementController::class, 'settle'])->whereIn('kind', ['driver', 'account'])->name('settlements.settle');
         Route::post('settlements/{kind}/unsettle', [SettlementController::class, 'unsettle'])->whereIn('kind', ['driver', 'account'])->name('settlements.unsettle');
     });

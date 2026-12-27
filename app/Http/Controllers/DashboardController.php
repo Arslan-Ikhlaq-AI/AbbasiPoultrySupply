@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\CashService;
 use App\Services\DashboardService;
-use App\Services\DaySummaryService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -13,14 +13,14 @@ use Inertia\Response;
  */
 class DashboardController extends Controller
 {
-    public function __invoke(Request $request, DashboardService $dashboard, DaySummaryService $summary): Response
+    public function __invoke(Request $request, DashboardService $dashboard, CashService $cash): Response
     {
         return Inertia::render('dashboard', [
             ...$dashboard->today(),
             // Today's selling rate and today's drivers, set at the top of the page.
             'setup' => $dashboard->setup(),
             // Previous amount + today's profit = what we have now.
-            'balance' => $summary->balance(today()->toDateString()),
+            'balance' => $cash->day(today()->toDateString()),
             // Only loaded when "Rate history" is opened.
             'rate_history' => Inertia::optional(fn () => $dashboard->rateHistory($request->string('history')->toString() ?: null)),
         ]);

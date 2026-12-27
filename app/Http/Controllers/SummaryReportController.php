@@ -166,13 +166,13 @@ class SummaryReportController extends Controller
 
         $balance = $r['balance'];
         $rows[] = [];
-        $rows[] = ['PREVIOUS AMOUNT AND PROFIT'];
-        $rows[] = ['Previous amount (before '.$r['from'].')', $balance['previous']];
-        $rows[] = ['Profit of these days (delivered less all bought, expenses and salaries)', $balance['profit']];
+        $rows[] = ['PREVIOUS CASH AND TOTAL CASH'];
+        $rows[] = ['Previous cash (before '.$r['from'].')', $balance['previous']];
+        $rows[] = ['Cash of these days (received less paid to vendors, expenses and salaries)', $balance['today']];
         if ($balance['adjusted'] != 0) {
-            $rows[] = ['Changed by hand or by cash in hand', $balance['adjusted']];
+            $rows[] = ['Changed by hand', $balance['adjusted']];
         }
-        $rows[] = ['Total amount at the end of '.$r['to'], $balance['total']];
+        $rows[] = ['Total cash at the end of '.$r['to'], $balance['total']];
 
         $rows[] = [];
         $rows[] = ['WHERE WE STAND TODAY'];
