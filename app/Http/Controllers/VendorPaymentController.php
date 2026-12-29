@@ -122,6 +122,18 @@ class VendorPaymentController extends Controller
                 ->whereNull('guarantee_finished_at')
                 ->oldest('collected_at')
                 ->get())->resolve($request),
+            // Finished between the chosen dates: what was picked, where it went, and what it costs.
+            'claims' => PickupResource::collection(PurchasePlanItem::query()
+                ->with('vendor', 'plan', 'trip.driver', 'trip.vehicle')
+                ->where('on_guarantee', true)
+                ->where('status', PickupStatus::Collected)
+                ->whereDate('guarantee_finished_at', '>=', $filters['from'])
+                ->whereDate('guarantee_finished_at', '<=', $filters['to'])
+                ->when($filters['vendor'], fn (Builder $q, int $id) => $q->where('vendor_id', $id))
+                ->latest('guarantee_finished_at')
+                ->latest('id')
+                ->limit(100)
+                ->get())->resolve($request),
             'vendorOptions' => Vendor::query()->orderBy('name')->get(['id', 'name'])->map(fn (Vendor $v) => ['value' => (string) $v->id, 'label' => $v->name]),
             'methods' => collect(PaymentMethod::cases())->map(fn (PaymentMethod $m) => ['value' => $m->value, 'label' => $m->label()]),
         ]);
@@ -152,7 +164,7 @@ class VendorPaymentController extends Controller
 
         $this->toast(
             __('Rs :amount paid to :name.', ['amount' => number_format((float) $data['amount']), 'name' => $vendor->name]).' '
-            .($left > 0 ? __('We still owe Rs :amount.', ['amount' => number_format($left)]) : __('Nothing left to pay.')),
+            .($left > 0 ? __('Still payable: Rs :amount.', ['amount' => number_format($left)]) : __('Nothing left to pay.')),
         );
 
         return back();
@@ -173,7 +185,7 @@ class VendorPaymentController extends Controller
 
         $payment->delete();
 
-        $this->toast(__('Payment removed. We owe :name this money again.', ['name' => $vendor->name]));
+        $this->toast(__('Payment removed. This money is payable to :name again.', ['name' => $vendor->name]));
 
         return back();
     }

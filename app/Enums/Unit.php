@@ -49,6 +49,16 @@ enum Unit: string
         };
     }
 
+    /** Under a type's name at the top of a column. */
+    public function heading(): string
+    {
+        return match ($this) {
+            self::Kg => 'Kg',
+            self::Maund => 'Maund',
+            self::Piece => 'Pieces',
+        };
+    }
+
     /**
      * @return list<string>
      */

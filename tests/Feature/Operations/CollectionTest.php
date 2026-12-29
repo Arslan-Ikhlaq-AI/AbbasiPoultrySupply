@@ -56,9 +56,9 @@ class CollectionTest extends TestCase
         parent::setUp();
 
         $this->accountant = User::factory()->role(UserRole::Accountant)->create();
-        $this->shop = Customer::factory()->create(['name' => 'Shop', 'area' => 'Saddar']);
-        $this->hotel = Customer::factory()->create(['name' => 'Hotel', 'area' => 'Saddar']);
-        $this->cafe = Customer::factory()->create(['name' => 'Cafe']);
+        $this->shop = Customer::factory()->create(['name' => 'Shop', 'area' => 'Saddar', 'route_position' => 2]);
+        $this->hotel = Customer::factory()->create(['name' => 'Hotel', 'area' => 'Saddar', 'route_position' => 3]);
+        $this->cafe = Customer::factory()->create(['name' => 'Cafe', 'route_position' => 1]);
         $this->old = Customer::factory()->create(['name' => 'Old balance', 'opening_balance' => 5000]);
 
         [$this->shopOld] = $this->deliverDay('2026-12-05', [[$this->shop, 50, 14000], [$this->cafe, 20, 0]]);
@@ -119,7 +119,7 @@ class CollectionTest extends TestCase
                 ->where('date', '2026-12-09')
                 ->where('yesterday', '2026-12-09')
                 ->has('delivered', 2)
-                // The shop still owes, so it comes before the hotel, who paid the driver.
+                // The shop comes before the hotel on the route.
                 ->where('delivered.0.customer.name', 'Shop')
                 ->where('delivered.0.day.total', 56000)
                 ->where('delivered.0.day.paid_driver', 20000)
@@ -137,7 +137,7 @@ class CollectionTest extends TestCase
                 ->where('delivered.1.customer.name', 'Hotel')
                 ->where('delivered.1.day.status', 'paid_to_driver')
                 ->where('delivered.1.balance', 0)
-                // Below: customers with no delivery that day who still owe, biggest first.
+                // Below: customers with no delivery that day who still owe, by route.
                 ->has('others', 2)
                 ->where('others.0.customer.name', 'Cafe')
                 ->where('others.0.balance', 11200)
@@ -186,7 +186,7 @@ class CollectionTest extends TestCase
 
         $this->get(route('collections.index'))
             ->assertInertia(fn (Assert $page) => $page
-                // The shop's day is closed, but it still owes for 5 Dec, so it stays on top.
+                // The shop's day is closed, but it still owes for 5 Dec. The list stays in route order.
                 ->where('delivered.0.customer.name', 'Shop')
                 ->where('delivered.1.customer.name', 'Hotel')
                 ->where('delivered.0.day.status', 'closed')

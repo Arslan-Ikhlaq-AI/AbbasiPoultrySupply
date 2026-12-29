@@ -81,7 +81,21 @@ class GuaranteeTest extends TestCase
         return app(StockService::class)->warehouseBalance(PoultryType::Breeder);
     }
 
-    /** @return array{died: float, given_back: float, finished: bool, open_orders: int} */
+    private function assertSuggests(float $died, float $left, PurchasePlanItem $item): void
+    {
+        $form = $this->onForm($item);
+        $this->assertFalse($form['finished']);
+        // Older app versions offer what is left as given back.
+        $this->assertEquals([$died, $left, $left, 0], [$form['died'], $form['left'], $form['given_back'], $form['open_orders']]);
+    }
+
+    /** @param  array<string, mixed>  $data */
+    private function claim(PurchasePlanItem $item, array $data)
+    {
+        return $this->from('/')->post(route('purchase-plan.items.guarantee', $item), ['poultry_type' => 'breeder', ...$data]);
+    }
+
+    /** @return array<string, mixed> */
     private function onForm(PurchasePlanItem $item): array
     {
         return collect($this->get(route('purchase-plan.index'))->inertiaProps('plan.items'))->firstWhere('id', $item->id)['guarantee'];
@@ -95,7 +109,7 @@ class GuaranteeTest extends TestCase
 
         $this->sell(300);
         // 100 is still in the vehicle, so that is what the form suggests.
-        $this->assertEquals(['finished' => false, 'died' => 0, 'given_back' => 100, 'open_orders' => 0], $this->onForm($item));
+        $this->assertSuggests(0, 100, $item);
 
         $this->finish($item, 40, 60)->assertSessionHasNoErrors()->assertRedirect('/');
 
@@ -132,7 +146,7 @@ class GuaranteeTest extends TestCase
         app(TripService::class)->end($this->trip, null, ['breeder' => 60.0]);
         $this->assertSame(60.0, $this->inWarehouse());
 
-        $this->assertEquals(['finished' => false, 'died' => 40, 'given_back' => 60, 'open_orders' => 0], $this->onForm($item));
+        $this->assertSuggests(40, 60, $item);
         $this->finish($item, 40, 60)->assertSessionHasNoErrors();
 
         $this->assertSame(90000.0, $this->vendor->balance());
@@ -180,7 +194,7 @@ class GuaranteeTest extends TestCase
         app(TripService::class)->end($this->trip, null, ['breeder' => 60.0]);
 
         $this->finish($first, 40, 60)->assertSessionHasNoErrors();
-        $this->assertEquals(['finished' => false, 'died' => 0, 'given_back' => 0, 'open_orders' => 0], $this->onForm($second));
+        $this->assertSuggests(0, 0, $second);
         $this->finish($second, 0, 0)->assertSessionHasNoErrors();
 
         $this->assertSame(90000.0, $this->vendor->balance());
@@ -234,5 +248,111 @@ class GuaranteeTest extends TestCase
 
         $this->get(route('vendor-payments.index'))->assertInertia(fn (Assert $page) => $page->has('guarantees', 0));
         $this->assertSame(0.0, $this->vendor->balance());
+    }
+
+    public function test_the_rest_can_be_split_between_warehouse_and_dead(): void
+    {
+        $item = $this->take(100);
+        $this->sell(90);
+        $this->assertEquals(90, $this->onForm($item)['delivered']);
+
+        $this->claim($item, ['delivered' => 90, 'warehouse' => 5, 'died' => 5, 'given_back' => 0])->assertSessionHasNoErrors();
+
+        // 95 at Rs 300: the 5 we keep are paid for, the 5 dead are not.
+        $this->assertSame(28500.0, $this->vendor->balance());
+        $this->assertSame([0.0, 5.0], [$this->onVehicle(), $this->inWarehouse()]);
+
+        // The trip ends with nothing left, and correcting it afterwards moves the stock too.
+        app(TripService::class)->end($this->trip);
+        $this->assertSame(5.0, $this->inWarehouse());
+        $this->claim($item, ['delivered' => 90, 'warehouse' => 8, 'died' => 2, 'given_back' => 0])->assertSessionHasNoErrors();
+        $this->assertSame([0.0, 8.0], [$this->onVehicle(), $this->inWarehouse()]);
+        $this->assertSame(29400.0, $this->vendor->balance());
+    }
+
+    public function test_after_the_trip_the_warehouse_gets_exactly_what_was_typed(): void
+    {
+        $item = $this->take(100);
+        $this->sell(90);
+        // All 10 were written off when the trip ended.
+        app(TripService::class)->end($this->trip, null, ['breeder' => 0.0]);
+        $this->assertSuggests(10, 0, $item);
+
+        $this->claim($item, ['delivered' => 90, 'warehouse' => 6, 'died' => 4])->assertSessionHasNoErrors();
+        $this->assertSame(6.0, $this->inWarehouse());
+
+        // Saved again: nothing is counted twice.
+        $this->claim($item, ['delivered' => 90, 'warehouse' => 6, 'died' => 4])->assertSessionHasNoErrors();
+        $this->assertSame(6.0, $this->inWarehouse());
+        $this->assertSame(0.0, $this->onVehicle());
+    }
+
+    public function test_two_guarantees_do_not_keep_the_same_birds(): void
+    {
+        $first = $this->take(100);
+        $second = $this->take(100);
+        $this->sell(190);
+        app(TripService::class)->end($this->trip);
+        $this->assertSame(10.0, $this->inWarehouse());
+
+        $this->claim($first, ['delivered' => 90, 'warehouse' => 10, 'died' => 0]);
+        $this->assertSuggests(0, 0, $second);
+        $this->claim($second, ['delivered' => 100, 'warehouse' => 0, 'died' => 0]);
+
+        $this->assertSame(10.0, $this->inWarehouse());
+        $this->assertSame(60000.0, $this->vendor->balance());
+    }
+
+    public function test_the_office_can_change_the_amount_and_the_delivered_figure(): void
+    {
+        $item = $this->take(100);
+        $this->sell(90);
+        $claim = ['delivered' => 85, 'warehouse' => 5, 'died' => 10];
+
+        $this->claim($item, [...$claim, 'amount' => 25000])->assertSessionHasNoErrors();
+        $this->assertSame(25000.0, $this->vendor->balance());
+
+        // Not said: the agreed amount stays. Empty: back to quantity x rate.
+        $this->claim($item, $claim);
+        $this->assertSame(25000.0, $this->vendor->balance());
+        $this->get(route('vendor-payments.index'))->assertInertia(fn (Assert $page) => $page
+            ->has('claims', 1)->where('claims.0.payable_amount', 25000)->where('claims.0.guarantee.delivered', 85));
+        $this->claim($item, [...$claim, 'amount' => '']);
+        $this->assertSame(27000.0, $this->vendor->balance());
+
+        // More than was picked is refused.
+        $this->claim($item, ['delivered' => 95, 'warehouse' => 5, 'died' => 5]);
+        $this->assertSame(27000.0, $this->vendor->balance());
+
+        $this->get(route('reports.vendors'))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('report.vendors.0.rows.0.guarantee', 'Picked 100 kg, 85 kg delivered, 5 kg in the warehouse, 10 kg dead / lost'));
+        $this->get(route('reports.vendors-pdf'))->assertOk();
+    }
+
+    public function test_the_last_driver_finishes_what_the_first_one_collected_but_cannot_set_the_amount(): void
+    {
+        $next = Trip::factory()->create(['trip_date' => $this->trip->trip_date, 'vehicle_id' => $this->trip->vehicle_id, 'driver_id' => Driver::factory(), 'shift' => 2]);
+        $item = $this->take(100);
+        $this->sell(50);
+        app(TripService::class)->end($this->trip);
+        $this->sell(40, $next);
+
+        $user = User::factory()->role(UserRole::Driver)->create();
+        $next->driver->update(['user_id' => $user->id]);
+        Sanctum::actingAs($user);
+
+        $this->getJson('/api/v1/driver/tasks')->assertOk()
+            ->assertJsonPath('data.trips.0.guarantees.0.id', $item->id)
+            ->assertJsonPath('data.trips.0.guarantees.0.guarantee.left', 10);
+        $this->postJson("/api/v1/driver/pickups/{$item->id}/guarantee", ['poultry_type' => 'breeder', 'delivered' => 90, 'warehouse' => 5, 'died' => 5, 'amount' => 1])->assertOk();
+
+        $this->assertSame(28500.0, $this->vendor->balance());
+        $this->assertSame([0.0, 5.0], [$this->onVehicle($next), $this->inWarehouse()]);
+
+        // Another vehicle's driver may not.
+        $other = User::factory()->role(UserRole::Driver)->create();
+        Trip::factory()->create(['trip_date' => $this->trip->trip_date, 'driver_id' => Driver::factory()->create(['user_id' => $other->id])]);
+        Sanctum::actingAs($other);
+        $this->postJson("/api/v1/driver/pickups/{$item->id}/guarantee", ['poultry_type' => 'breeder', 'delivered' => 100])->assertForbidden();
     }
 }

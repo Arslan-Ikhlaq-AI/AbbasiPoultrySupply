@@ -31,9 +31,13 @@ class DeliverOrderRequest extends FormRequest
             'items.*.delivered_weight' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             // That was all of this type in the vehicle: what is missing is saved as weight loss.
             'items.*.nothing_left' => ['nullable', 'boolean'],
+            // With nothing_left: the kg of weight loss, typed by hand (on the customer's scale). Empty = all the trip still shows.
+            'items.*.lost_weight' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            // The rate per kg / piece agreed at the door, before any discount. Empty = keep the order's rate.
+            'items.*.rate' => ['nullable', 'numeric', 'min:0', 'max:100000'],
             'amount_collected' => ['nullable', 'numeric', 'min:0', 'max:999999999'],
             'method' => ['nullable', Rule::enum(PaymentMethod::class)],
-            // Office only: the bill typed by hand (manual_bill = 0 puts it back to the rate).
+            // The bill typed by hand (manual_bill = 0 puts it back to the rate).
             'manual_bill' => ['nullable', 'boolean'],
             'bill_amount' => ['required_if_accepted:manual_bill', 'nullable', 'numeric', 'min:0', 'max:999999999'],
             'note' => ['nullable', 'string', 'max:500'],
@@ -92,6 +96,46 @@ class DeliverOrderRequest extends FormRequest
         }
 
         return $emptied;
+    }
+
+    /**
+     * The weight loss typed by hand for the lines the vehicle had no more of.
+     *
+     * @return array<int, float> order item id => kg / pieces, as stored
+     */
+    public function losses(Order $order): array
+    {
+        $lines = $order->items->keyBy('id');
+        $emptied = $this->emptied($order);
+        $losses = [];
+
+        foreach ($this->validated('items') ?? [] as $row) {
+            $line = $lines->get((int) $row['id']);
+
+            if ($line instanceof OrderItem && isset($row['lost_weight']) && in_array($line->id, $emptied, true)) {
+                $losses[$line->id] = $line->fromWeight((float) $row['lost_weight']);
+            }
+        }
+
+        return $losses;
+    }
+
+    /**
+     * The rates changed at the delivery.
+     *
+     * @return array<int, float> order item id => rate per kg / piece
+     */
+    public function rates(): array
+    {
+        $rates = [];
+
+        foreach ($this->validated('items') ?? [] as $row) {
+            if (isset($row['rate'])) {
+                $rates[(int) $row['id']] = (float) $row['rate'];
+            }
+        }
+
+        return $rates;
     }
 
     public function amountCollected(): float

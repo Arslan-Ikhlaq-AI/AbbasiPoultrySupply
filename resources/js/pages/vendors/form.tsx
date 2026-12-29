@@ -311,11 +311,11 @@ export default function VendorForm({ vendor }: Props) {
                                 )}
                             >
                                 <Field
-                                    label={t('We already owe')}
+                                    label={t('Already payable')}
                                     htmlFor="vendor-opening-balance"
                                     error={errors.opening_balance}
                                     hint={t(
-                                        'Money we owed them before using this app. Leave empty if nothing.',
+                                        'Money payable to them from before using this app. Leave empty if nothing.',
                                     )}
                                     optional
                                 >
@@ -535,7 +535,7 @@ function ActiveSwitch({
 
 /**
  * How the vendor will look, updated while you type. When editing it also
- * shows what we owe them, counting a changed "We already owe".
+ * shows what we owe them, counting a changed "Already payable".
  */
 function ProfileCard({
     draft,
@@ -593,7 +593,7 @@ function ProfileCard({
                 <dl className="grid grid-cols-2 divide-x border-t bg-muted/30 rtl:divide-x-reverse">
                     <div className="px-5 py-4">
                         <dt className="text-xs font-medium text-muted-foreground">
-                            {balance < 0 ? t('Paid in advance') : t('We owe')}
+                            {balance < 0 ? t('Paid in advance') : t('Payable')}
                         </dt>
                         <dd className="mt-0.5 text-lg font-bold tabular-nums">
                             {formatRupees(Math.abs(balance))}

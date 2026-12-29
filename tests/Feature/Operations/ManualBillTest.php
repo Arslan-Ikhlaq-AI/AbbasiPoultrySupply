@@ -92,20 +92,22 @@ class ManualBillTest extends TestCase
         $this->assertSame(75000.0, (float) $order->fresh()->total_amount);
     }
 
-    public function test_a_driver_cannot_change_the_bill(): void
+    public function test_a_driver_can_type_the_bill_only_while_delivering(): void
     {
         $order = $this->order();
         $trip = Trip::factory()->create(['trip_date' => '2026-12-09']);
         $user = User::factory()->role(UserRole::Driver)->create();
         $trip->driver->update(['user_id' => $user->id]);
         app(OrderService::class)->assign([$order], $trip);
+        $this->fillVehicle($trip, PoultryType::Broiler, 100);
+        $this->fillVehicle($trip, PoultryType::Layer, 100);
 
-        $this->actingAs($user)->post(route('driver.deliver', $order), ['manual_bill' => '1', 'bill_amount' => '100'])
+        $this->actingAs($user)->post(route('driver.deliver', $order), ['manual_bill' => '1', 'bill_amount' => '70000'])
             ->assertSessionHasNoErrors();
-        $this->assertSame(80000.0, (float) $order->fresh()->total_amount);
+        $this->assertSame(70000.0, (float) $order->fresh()->total_amount);
 
         $this->post(route('orders.bill', $order), ['manual_bill' => '1', 'bill_amount' => '100']);
-        $this->assertSame(80000.0, (float) $order->fresh()->total_amount);
+        $this->assertSame(70000.0, (float) $order->fresh()->total_amount);
     }
 
     public function test_lowering_a_paid_bill_after_delivery_gives_the_customer_credit(): void

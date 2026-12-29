@@ -57,7 +57,7 @@ class CollectionService
             ->orderBy('id')
             ->get();
 
-        $customers = Customer::query()->withBalance()->orderBy('name')->get()->keyBy('id');
+        $customers = Customer::query()->withBalance()->byRoute()->get()->keyBy('id');
         $deliveredIds = $dayOrders->pluck('customer_id')->unique();
         $owingIds = $customers
             ->filter(fn (Customer $c) => $c->balance() > 0 && ! $deliveredIds->contains($c->id))
@@ -70,7 +70,8 @@ class CollectionService
 
         $orderRow = fn (Order $order, bool $withItems) => $this->orderRow($order, $paidBy[$order->id] ?? [], $today, $withItems);
 
-        $delivered = $deliveredIds
+        // Both lists follow the delivery route, as $customers does.
+        $delivered = $customers->keys()->intersect($deliveredIds)
             ->map(function (int $customerId) use ($customers, $dayOrders, $unpaid, $date, $opening, $orderRow): array {
                 $customer = $customers[$customerId];
                 $day = $dayOrders->where('customer_id', $customerId)->map(fn (Order $o) => $orderRow($o, true))->values();
@@ -96,11 +97,6 @@ class CollectionService
                     'day' => [...$dayTotals, 'status' => $this->dayStatus($dayTotals)],
                 ];
             })
-            // Customers who still owe anything (for this day or before) first; by area, then name.
-            ->sortBy([
-                fn (array $a, array $b) => ($b['balance'] > 0) <=> ($a['balance'] > 0),
-                fn (array $a, array $b) => [(string) $a['customer']['area'], $a['customer']['name']] <=> [(string) $b['customer']['area'], $b['customer']['name']],
-            ])
             ->values();
 
         $others = $owingIds
@@ -112,7 +108,6 @@ class CollectionService
                 ),
                 'last_delivery' => $lastDelivery[$customerId] ?? null,
             ])
-            ->sortByDesc('balance')
             ->values();
 
         $collectedToday = Payment::query()

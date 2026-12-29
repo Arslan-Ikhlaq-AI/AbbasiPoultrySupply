@@ -229,12 +229,7 @@ export function GiveTo({
                                     selected={trip?.id === row.id}
                                     onClick={() => setTripId(row.id)}
                                     title={row.driver.name}
-                                    subtitle={[
-                                        row.vehicle.name,
-                                        shiftLabel(row),
-                                    ]
-                                        .filter(Boolean)
-                                        .join(' · ')}
+                                    subtitle={shiftLabel(row)}
                                     note={note?.(row)}
                                 />
                             ))}
@@ -295,7 +290,7 @@ export function GiveTo({
                                                 value={String(v.id)}
                                                 className="py-2.5 text-base"
                                             >
-                                                {v.plate_number} · {v.name}
+                                                {v.plate_number}
                                                 {names.length > 0 &&
                                                     ` (${t('with :names', { names: names.join(', ') })})`}
                                             </SelectItem>
@@ -380,7 +375,7 @@ function Choice({
 }: {
     icon: typeof Truck;
     title: string;
-    subtitle: string;
+    subtitle?: string | null;
     note?: string;
     selected: boolean;
     disabled?: boolean;
@@ -422,16 +417,18 @@ function Choice({
             </span>
             <span className="min-w-0 flex-1">
                 <span className="block truncate font-bold">{title}</span>
-                <span
-                    className={cn(
-                        'block truncate text-xs tabular-nums',
-                        muted
-                            ? 'font-semibold text-status-warning-text'
-                            : 'text-muted-foreground',
-                    )}
-                >
-                    {subtitle}
-                </span>
+                {subtitle && (
+                    <span
+                        className={cn(
+                            'block truncate text-xs tabular-nums',
+                            muted
+                                ? 'font-semibold text-status-warning-text'
+                                : 'text-muted-foreground',
+                        )}
+                    >
+                        {subtitle}
+                    </span>
+                )}
             </span>
             {note && (
                 <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground tabular-nums">

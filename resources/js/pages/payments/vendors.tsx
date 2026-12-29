@@ -32,8 +32,10 @@ import { Panel, PanelHeader } from '@/components/dashboard/panel';
 import { StatCard } from '@/components/dashboard/stat-card';
 import { daysAgoLabel, formatDate } from '@/components/payments/format';
 import { Pager, SearchBox } from '@/components/payments/list-tools';
+import { payable } from '@/components/payments/methods';
 import { PaymentsNav } from '@/components/payments/payments-nav';
 import {
+    GuaranteeClaims,
     GuaranteeDialog,
     OpenGuarantees,
 } from '@/components/purchasing/guarantee';
@@ -107,6 +109,8 @@ type Props = {
     };
     /** Taken on guarantee and not finished: not in the balances yet. */
     guarantees: Pickup[];
+    /** Finished between the chosen dates. */
+    claims: Pickup[];
     vendorOptions: Option[];
     methods: Option[];
 };
@@ -114,6 +118,8 @@ type Props = {
 const methodIcon: Record<PaymentMethod, LucideIcon> = {
     cash: Banknote,
     bank: Landmark,
+    easypaisa: Smartphone,
+    jazzcash: Smartphone,
     online: Smartphone,
     cheque: ScrollText,
 };
@@ -148,11 +154,14 @@ export default function VendorPayments({
     payments,
     summary,
     guarantees,
+    claims,
     vendorOptions,
     methods,
 }: Props) {
     const { can } = usePage().props.auth;
     const [paying, setPaying] = useState<VendorRow | null>(null);
+    // Filled in when a guarantee claim is paid; empty for "Pay" on a vendor.
+    const [payAmount, setPayAmount] = useState<number | null>(null);
     const [finishing, setFinishing] = useState<Pickup | null>(null);
     const [removing, setRemoving] = useState<VendorPayment | null>(null);
     const [query, setQuery] = useState('');
@@ -172,7 +181,7 @@ export default function VendorPayments({
             eyebrow={t('Money')}
             title={t('Payments')}
             description={t(
-                'What we owe vendors and brokers, and every payment we made to them.',
+                'What is payable to vendors and brokers, and every payment we made to them.',
             )}
         >
             <PaymentsNav />
@@ -180,7 +189,7 @@ export default function VendorPayments({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
                     featured
-                    label={t('We owe vendors')}
+                    label={t('Payable to vendors')}
                     value={formatRupees(summary.payable)}
                     icon={ArrowUpRight}
                     footnote={
@@ -217,7 +226,7 @@ export default function VendorPayments({
                     label={t('Paid in advance')}
                     value={formatRupees(summary.advance)}
                     icon={PiggyBank}
-                    footnote={t('Vendors we paid more than we owe')}
+                    footnote={t('Vendors we paid more than was payable')}
                 />
             </div>
 
@@ -231,7 +240,7 @@ export default function VendorPayments({
             {/* 1. Who we owe */}
             <Panel>
                 <PanelHeader
-                    title={t('Who we owe')}
+                    title={t('Payables')}
                     description={t('The biggest amount is at the top.')}
                     action={
                         <Button
@@ -240,7 +249,7 @@ export default function VendorPayments({
                             className="h-9 rounded-lg font-semibold"
                         >
                             {showAll
-                                ? t('Only vendors we owe')
+                                ? t('Only vendors with a payable')
                                 : t('Show all vendors (:count)', {
                                       count: vendors.length,
                                   })}
@@ -337,7 +346,7 @@ export default function VendorPayments({
                                     )}
                                 >
                                     {vendor.balance > 0
-                                        ? t('We owe :amount', {
+                                        ? t('Payable :amount', {
                                               amount: formatRupees(
                                                   vendor.balance,
                                               ),
@@ -359,7 +368,10 @@ export default function VendorPayments({
                                         />
                                     )}
                                     <Button
-                                        onClick={() => setPaying(vendor)}
+                                        onClick={() => {
+                                            setPayAmount(null);
+                                            setPaying(vendor);
+                                        }}
                                         className="h-11 flex-1 rounded-xl px-5 font-bold sm:flex-none"
                                     >
                                         <ArrowUpRight />
@@ -378,6 +390,17 @@ export default function VendorPayments({
                 to={filters.to}
                 today={today}
                 url={(range) => vendorsUrl(filters, range)}
+            />
+
+            <GuaranteeClaims
+                items={claims}
+                onCorrect={setFinishing}
+                onPay={(item) => {
+                    setPayAmount(item.payable_amount);
+                    setPaying(
+                        vendors.find((v) => v.id === item.vendor.id) ?? null,
+                    );
+                }}
             />
 
             <Panel>
@@ -547,6 +570,7 @@ export default function VendorPayments({
 
             <PayVendorDialog
                 vendor={paying}
+                amount={payAmount}
                 onClose={() => setPaying(null)}
                 today={today}
                 methods={methods}
@@ -559,7 +583,7 @@ export default function VendorPayments({
                 description={
                     removing
                         ? t(
-                              ':amount to :name will be removed. We will owe this money again.',
+                              ':amount to :name will be removed. This money will be payable again.',
                               {
                                   amount: formatRupees(removing.amount),
                                   name: removing.vendor?.name ?? '',
@@ -583,11 +607,14 @@ export default function VendorPayments({
 /** "Pay vendor": amount with quick buttons, date, method and reference. */
 function PayVendorDialog({
     vendor,
+    amount,
     onClose,
     today,
     methods,
 }: {
     vendor: VendorRow | null;
+    /** Filled in already, and can be changed. */
+    amount: number | null;
     onClose: () => void;
     today: string;
     methods: Option[];
@@ -600,7 +627,7 @@ function PayVendorDialog({
             description={
                 vendor
                     ? vendor.balance > 0
-                        ? t(':name · we owe :balance', {
+                        ? t(':name · payable :balance', {
                               name: vendor.name,
                               balance: formatRupees(vendor.balance),
                           })
@@ -619,6 +646,7 @@ function PayVendorDialog({
                 vendor && (
                     <PayVendorFields
                         vendor={vendor}
+                        start={amount}
                         today={today}
                         methods={methods}
                         errors={errors}
@@ -631,16 +659,18 @@ function PayVendorDialog({
 
 function PayVendorFields({
     vendor,
+    start,
     today,
     methods,
     errors,
 }: {
     vendor: VendorRow;
+    start: number | null;
     today: string;
     methods: Option[];
     errors: Record<string, string>;
 }) {
-    const [amount, setAmount] = useState('');
+    const [amount, setAmount] = useState(start ? String(start) : '');
     const [method, setMethod] = useState('cash');
     const owed = Math.max(0, vendor.balance);
     const typed = Number(amount);
@@ -706,7 +736,7 @@ function PayVendorFields({
                 </span>
                 {left > 0 ? (
                     <span className="text-lg font-bold text-status-critical-text tabular-nums">
-                        {t('We still owe :amount', {
+                        {t('Still payable :amount', {
                             amount: formatRupees(left),
                         })}
                     </span>
@@ -747,7 +777,7 @@ function PayVendorFields({
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                            {methods.map((m) => (
+                            {payable(methods).map((m) => (
                                 <SelectItem key={m.value} value={m.value}>
                                     {t(m.label)}
                                 </SelectItem>

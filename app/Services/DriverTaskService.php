@@ -16,6 +16,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * What a driver sees and may touch: only their own trip, and only the
@@ -150,6 +151,7 @@ class DriverTaskService
         $orders = $delivering ? $sent : $sent->take(0);
 
         $next = $this->routes->nextStop($trip);
+        $nextDriver = $trip->shiftCount() > 1 ? $trip->nextShift()?->driver->name : null;
 
         return [
             'trip' => (new TripResource($trip))->resolve(),
@@ -168,7 +170,12 @@ class DriverTaskService
             // What is on the vehicle now, and what was left after every order.
             'vehicle_stock' => $this->vehicleStock->forTrip($trip, $pickups, $orders),
             // Who has the vehicle after this driver today: what is left stays on it for them.
-            'next_driver' => $trip->shiftCount() > 1 ? $trip->nextShift()?->driver->name : null,
+            'next_driver' => $nextDriver,
+            // To go through before ending the trip: everything taken on guarantee on this vehicle
+            // today, also by the drivers before. Empty while another driver still takes over.
+            'guarantees' => $delivering && $nextDriver === null
+                ? PickupResource::collection($this->guaranteesFor($trip))->resolve()
+                : [],
             'summary' => [
                 'pickups_total' => $pickups->count(),
                 'pickups_done' => $pickups->where('status', PickupStatus::Collected)->count(),
@@ -177,6 +184,40 @@ class DriverTaskService
                 'cash_collected' => round((float) $orders->sum('paid_amount'), 2),
             ],
         ];
+    }
+
+    /** @return Collection<int, PurchasePlanItem> */
+    private function guaranteesFor(Trip $trip): Collection
+    {
+        return PurchasePlanItem::query()
+            ->with('vendor', 'trip.driver', 'trip.vehicle')
+            ->whereIn('trip_id', [$trip->id, ...$trip->sameVehicle()->pluck('id')])
+            ->where('on_guarantee', true)
+            ->where('status', PickupStatus::Collected)
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * A guarantee is finished by the driver who collected it, or by one who had
+     * the same vehicle that day: the birds are with them now.
+     *
+     * @throws AuthorizationException
+     */
+    public function authorizeGuarantee(User $user, PurchasePlanItem $pickup): void
+    {
+        $mine = $user->driver === null || $pickup->trip === null || $pickup->trip->driver_id === $user->driver->id
+            ? null
+            : $pickup->trip->sameVehicle()->where('driver_id', $user->driver->id)->first();
+
+        if ($mine === null || $user->allowed('operations')) {
+            $this->authorizePickup($user, $pickup);
+
+            return;
+        }
+
+        $this->assertRunning($mine);
+        $this->takeVehicle($mine, $user);
     }
 
     /**
@@ -224,6 +265,62 @@ class DriverTaskService
 
         if (! $user->allowed('operations')) {
             throw new AuthorizationException('This delivery is not on your list.');
+        }
+    }
+
+    /**
+     * A driver cannot hand over more than is on the vehicle. The message is put
+     * on the line it is about, so the form stays open and shows it there.
+     *
+     * The office is not held to this: it may write down a delivery first and
+     * correct the stock afterwards.
+     *
+     * @param  array<int, float>  $quantities  order item id => delivered quantity (kg / pieces). Missing = everything ordered.
+     * @param  array<int, float>  $losses  order item id => weight loss typed by hand (kg / pieces): it was on the vehicle too
+     *
+     * @throws ValidationException
+     */
+    public function assertInVehicle(Order $order, array $quantities, array $losses = []): void
+    {
+        // Already finished: OrderService::deliver says so.
+        if ($order->trip === null || ! $order->status->isOpen()) {
+            return;
+        }
+
+        $errors = [];
+        $left = [];
+
+        foreach ($order->items->values() as $i => $item) {
+            $type = $item->poultry_type;
+            $left[$type->value] ??= max(0, $this->stock->tripBalance($order->trip, $type));
+            $given = (float) ($quantities[$item->id] ?? $item->quantity);
+
+            // A few grams of rounding between maund and kg are fine.
+            if (round($given - $left[$type->value], 2) > 0.02) {
+                $errors["items.{$i}.delivered_quantity"] = $left[$type->value] < 0.01
+                    ? __('There is no :type left in the vehicle.', ['type' => __($type->label())])
+                    : __('Only :left of :type is left in the vehicle. You cannot deliver :given.', [
+                        'left' => $item->describe($left[$type->value]),
+                        'type' => __($type->label()),
+                        'given' => $item->describe($given),
+                    ]);
+            }
+
+            // Two lines of one type share what is on the vehicle.
+            $left[$type->value] = max(0, round($left[$type->value] - $given, 2));
+            $lost = $losses[$item->id] ?? 0.0;
+
+            if (round($lost - $left[$type->value], 2) > 0.02) {
+                $errors["items.{$i}.lost_weight"] = __('Only :left is left after this delivery. The loss cannot be more.', [
+                    'left' => $item->describe($left[$type->value]),
+                ]);
+            }
+
+            $left[$type->value] = max(0, round($left[$type->value] - $lost, 2));
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
         }
     }
 

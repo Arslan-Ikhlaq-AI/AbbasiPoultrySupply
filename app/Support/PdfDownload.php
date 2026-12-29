@@ -30,6 +30,7 @@ class PdfDownload
             'autoLangToFont' => true,
             'tempDir' => $temp,
         ]);
+        $pdf->showWatermarkText = true; // the date, see pdf/footer.blade.php
         $pdf->SetDirectionality(SetLocale::direction());
         $pdf->SetTitle($title);
         $pdf->WriteHTML(view($view, $data)->render());

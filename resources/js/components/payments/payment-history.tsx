@@ -34,6 +34,8 @@ import type { Payment, PaymentMethod } from '@/types/app';
 const methodIcon: Record<PaymentMethod, LucideIcon> = {
     cash: Banknote,
     bank: Landmark,
+    easypaisa: Smartphone,
+    jazzcash: Smartphone,
     online: Smartphone,
     cheque: ScrollText,
 };
@@ -161,7 +163,7 @@ export function PaymentHistory({
                 description={
                     bouncing
                         ? t(
-                              ':amount from :name will stop counting as paid. The deliveries it paid will be owed again.',
+                              ':amount from :name will stop counting as paid. The deliveries it paid will be receivable again.',
                               {
                                   amount: formatRupees(bouncing.total),
                                   name:
@@ -208,7 +210,7 @@ export function PaymentHistory({
                 description={
                     removing
                         ? t(
-                              ':amount:value (:removing) will be removed. The customer will owe this money again.',
+                              ':amount:value (:removing) will be removed. This money will be receivable from the customer again.',
                               {
                                   amount: formatRupees(removing.amount),
                                   value: removingName
@@ -358,7 +360,7 @@ function ReceiptRow({
                                     </span>
                                 ) : (
                                     <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground tabular-nums">
-                                        {t('Owed :balance_before', {
+                                        {t('Receivable was :balance_before', {
                                             balance_before: formatRupees(
                                                 part.balance_before,
                                             ),

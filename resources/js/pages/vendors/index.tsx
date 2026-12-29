@@ -49,6 +49,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { formatDayShort, formatRupees } from '@/lib/format';
+import { PAY_METHODS } from '@/components/payments/methods';
 import { t } from '@/lib/i18n';
 import type { PoultryType } from '@/lib/poultry';
 import { formatTradeRate, rateSuffix } from '@/lib/poultry';
@@ -74,13 +75,6 @@ const FILTERS: { value: StatusFilter; label: string }[] = [
     { value: 'all', label: t('All') },
     { value: 'active', label: t('Active') },
     { value: 'inactive', label: t('Not active') },
-];
-
-const METHODS = [
-    { value: 'cash', label: t('Cash') },
-    { value: 'bank', label: t('Bank transfer') },
-    { value: 'online', label: t('JazzCash / Easypaisa') },
-    { value: 'cheque', label: t('Cheque') },
 ];
 
 /*
@@ -140,7 +134,7 @@ export default function Vendors({ vendors, today, totalPayable }: Props) {
             eyebrow={t('Buy')}
             title={t('Vendors')}
             description={t(
-                'The farms and brokers you buy from, and how much you owe each one.',
+                'The farms and brokers you buy from, and how much is payable to each one.',
             )}
             actions={
                 <Button
@@ -157,7 +151,7 @@ export default function Vendors({ vendors, today, totalPayable }: Props) {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <StatCard
                     featured
-                    label={t('We owe vendors')}
+                    label={t('Payable to vendors')}
                     value={formatRupees(totalPayable)}
                     icon={Wallet}
                     footnote={
@@ -315,7 +309,7 @@ export default function Vendors({ vendors, today, totalPayable }: Props) {
                 description={
                     paying
                         ? paying.balance > 0
-                            ? t(':name · we owe :balance', {
+                            ? t(':name · payable :balance', {
                                   name: paying.name,
                                   balance: formatRupees(paying.balance),
                               })
@@ -373,7 +367,7 @@ export default function Vendors({ vendors, today, totalPayable }: Props) {
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
-                                        {METHODS.map((m) => (
+                                        {PAY_METHODS.map((m) => (
                                             <SelectItem
                                                 key={m.value}
                                                 value={m.value}
@@ -659,7 +653,7 @@ function BalanceCell({ balance }: { balance: number }) {
         return (
             <>
                 <span className="text-xs font-medium text-muted-foreground">
-                    {t('We owe')}
+                    {t('Payable')}
                 </span>
                 <span className="text-base leading-tight font-bold tabular-nums">
                     {formatRupees(balance)}

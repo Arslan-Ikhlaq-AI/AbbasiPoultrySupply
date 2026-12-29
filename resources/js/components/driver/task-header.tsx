@@ -41,7 +41,7 @@ export function TaskHeader({
                         {trip.vehicle.plate_number}
                     </p>
                     <p className="truncate text-base text-white/75">
-                        {trip.vehicle.name} · {trip.driver.name}
+                        {trip.driver.name}
                     </p>
                 </div>
                 <button

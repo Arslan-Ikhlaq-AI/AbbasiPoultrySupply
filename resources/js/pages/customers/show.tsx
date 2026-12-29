@@ -245,14 +245,14 @@ export default function CustomerShow({
                     featured
                     label={
                         customer.balance > 0
-                            ? t('Owes us')
+                            ? t('Receivable')
                             : customer.balance < 0
                               ? t('Paid in advance')
                               : t('Balance')
                     }
                     value={
                         customer.balance === 0
-                            ? t('Nothing owed')
+                            ? t('Nothing receivable')
                             : formatRupees(Math.abs(customer.balance))
                     }
                     icon={Wallet}
@@ -296,7 +296,7 @@ export default function CustomerShow({
                     icon={Gauge}
                     footnote={
                         limitLeft === null
-                            ? t('Can owe any amount')
+                            ? t('No limit on the receivable')
                             : limitLeft < 0
                               ? t('Over the limit by :limit_left', {
                                     limit_left: formatRupees(-limitLeft),

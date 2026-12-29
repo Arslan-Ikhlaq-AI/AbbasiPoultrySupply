@@ -3,6 +3,7 @@ import {
     MapPin,
     Navigation,
     PackageCheck,
+    Pencil,
     Phone,
     Warehouse,
 } from 'lucide-react';
@@ -91,7 +92,7 @@ export function PickupCard({
 }: {
     pickup: Pickup;
     onCollect: () => void;
-    /** Taken on guarantee: say what died and what goes back. */
+    /** Taken on guarantee: say what was delivered and where the rest went. */
     onGuarantee: () => void;
 }) {
     const done = pickup.status === 'collected';
@@ -147,15 +148,25 @@ export function PickupCard({
                         })}
                     </p>
                     {pickup.guarantee?.finished && (
-                        <p className="text-base font-semibold text-muted-foreground tabular-nums">
-                            {guaranteeText(pickup)}
-                        </p>
+                        <>
+                            <p className="text-base font-semibold text-muted-foreground tabular-nums">
+                                {guaranteeText(pickup)}
+                            </p>
+                            <Button
+                                variant="outline"
+                                onClick={onGuarantee}
+                                className="h-12 w-full rounded-xl text-base font-bold"
+                            >
+                                <Pencil className="size-5" />
+                                {t('Correct the guarantee')}
+                            </Button>
+                        </>
                     )}
                     {pickup.guarantee?.finished === false && (
                         <>
                             <p className="text-base text-muted-foreground">
                                 {t(
-                                    'When the selling is done, write what died and what goes back to the vendor.',
+                                    'When the selling is done, write what was delivered and what happened to the rest.',
                                 )}
                             </p>
                             <FinishGuaranteeButton

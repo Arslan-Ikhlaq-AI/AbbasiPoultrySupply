@@ -88,7 +88,7 @@ class DashboardService
                     'last_vehicle_id' => $driver->getAttribute('last_vehicle_id'),
                 ])
                 ->values(),
-            'vehicles' => Vehicle::query()->active()->orderBy('name')->get(['id', 'name', 'plate_number']),
+            'vehicles' => Vehicle::query()->active()->orderBy('plate_number')->get(['id', 'name', 'plate_number']),
             // Offer "same drivers as last time" until someone is chosen for today.
             'repeat' => $last === null ? null : [
                 'date' => $last['date'],
@@ -179,7 +179,7 @@ class DashboardService
         $rates = DailyRate::query()->with('vendor:id,name')->settlingOn($date)->orderBy('rate')->get();
         $plan = PurchasePlan::query()->with('items')->where('plan_date', $date)->first();
         $pickups = $plan ? $plan->items->where('status', '!=', PickupStatus::Cancelled) : collect();
-        $orders = Order::query()->with('customer', 'items', 'trip.driver', 'trip.vehicle')->where('delivery_date', $date)->get();
+        $orders = Order::query()->with('customer', 'items', 'trip.driver', 'trip.vehicle')->where('delivery_date', $date)->byCustomerRoute()->orderBy('id')->get();
         $live = $orders->where('status', '!=', OrderStatus::Cancelled);
         $open = $live->filter(fn (Order $o) => $o->status->isOpen());
         $trips = Trip::query()
@@ -341,7 +341,7 @@ class DashboardService
             [
                 'key' => 'collect',
                 'title' => __('Collect payments'),
-                'detail' => $owing > 0 ? __(':owing customer(s) owe money', ['owing' => $owing]) : __('Nobody owes money'),
+                'detail' => $owing > 0 ? __('Receivable from :owing customer(s)', ['owing' => $owing]) : __('Nothing receivable'),
                 'done' => $owing === 0,
                 'href' => route('payments.index', absolute: false),
             ],
@@ -406,8 +406,8 @@ class DashboardService
             $alerts[] = [
                 'level' => 'warning',
                 'message' => $overLimit->count() === 1
-                    ? __(':name owes more than their credit limit.', ['name' => $first->name])
-                    : __(':count customers owe more than their credit limit.', ['count' => $overLimit->count()]),
+                    ? __('The receivable from :name is above their credit limit.', ['name' => $first->name])
+                    : __(':count customers have a receivable above their credit limit.', ['count' => $overLimit->count()]),
                 'href' => route('payments.index', absolute: false),
             ];
         }

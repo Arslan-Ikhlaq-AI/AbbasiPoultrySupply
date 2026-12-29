@@ -5,88 +5,88 @@ import {
     moneyInputClass,
     RupeePrefix,
 } from '@/components/app';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import type { Order } from '@/types/app';
 import type { RouteFormDefinition } from '@/wayfinder';
 
 /**
- * The bill of one delivery: by the rate, or an amount typed by hand.
- * Sends `manual_bill` (1 / 0) and `bill_amount`.
+ * The bill of one delivery. It follows the rate until another amount is typed
+ * over it. Sends `manual_bill` (1 / 0) and `bill_amount`.
  */
 export function ManualBill({
     calculated,
     manual,
     error,
-    startOn = false,
+    autoFocus = false,
 }: {
     /** The bill by the rate. */
     calculated: number;
     /** The amount already typed by hand, or null. */
     manual: number | null;
     error?: string;
-    /** Open with the amount box showing. */
-    startOn?: boolean;
+    autoFocus?: boolean;
 }) {
-    const [on, setOn] = useState(startOn || manual !== null);
+    // null = nothing typed: the box shows the bill by the rate.
+    const [typed, setTyped] = useState<string | null>(
+        manual === null ? null : String(manual),
+    );
+    const byHand = typed !== null;
 
     return (
         <div className="grid gap-3 rounded-xl bg-muted px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-semibold text-muted-foreground">
-                    {on ? t('Bill by the rate') : t('Bill for this delivery')}
-                </span>
-                <span
-                    className={
-                        on
-                            ? 'text-sm font-semibold text-muted-foreground tabular-nums'
-                            : 'text-xl font-bold tabular-nums'
-                    }
-                >
-                    {formatRupees(Math.round(calculated))}
-                </span>
-            </div>
-
-            <input type="hidden" name="manual_bill" value={on ? '1' : '0'} />
-            <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
-                <Checkbox
-                    className="size-5 bg-card"
-                    checked={on}
-                    onCheckedChange={(checked) => setOn(checked === true)}
-                />
-                {t('Type the bill by hand')}
-            </label>
-
-            {on && (
-                <Field
-                    label={t('Bill for this delivery')}
-                    htmlFor="bill-amount"
-                    error={error}
-                    hint={t(
-                        'The customer pays this amount, whatever the rate and weight say.',
-                    )}
-                >
-                    <div className="relative">
-                        <RupeePrefix />
-                        <Input
-                            id="bill-amount"
-                            name="bill_amount"
-                            type="number"
-                            inputMode="decimal"
-                            min="0"
-                            step="0.01"
-                            required
-                            autoFocus
-                            defaultValue={
-                                manual ??
-                                (calculated > 0 ? Math.round(calculated) : '')
-                            }
-                            className={moneyInputClass}
-                        />
-                    </div>
-                </Field>
+            <input
+                type="hidden"
+                name="manual_bill"
+                value={byHand ? '1' : '0'}
+            />
+            <Field
+                label={t('Bill for this delivery')}
+                htmlFor="bill-amount"
+                error={error}
+                hint={
+                    byHand
+                        ? t(
+                              'The customer pays this amount, whatever the rate and weight say.',
+                          )
+                        : t(
+                              'Worked out from the rate. Type another amount to change it.',
+                          )
+                }
+            >
+                <div className="relative">
+                    <RupeePrefix />
+                    <Input
+                        id="bill-amount"
+                        name={byHand ? 'bill_amount' : undefined}
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        required
+                        autoFocus={autoFocus}
+                        value={typed ?? String(Math.round(calculated))}
+                        onChange={(e) => setTyped(e.target.value)}
+                        className={cn(moneyInputClass, 'bg-card')}
+                    />
+                </div>
+            </Field>
+            {byHand && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-muted-foreground">
+                    <span className="tabular-nums">
+                        {t('Bill by the rate')}:{' '}
+                        {formatRupees(Math.round(calculated))}
+                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setTyped(null)}
+                        className="rounded-md text-primary underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {t('Use the bill by the rate')}
+                    </button>
+                </div>
             )}
         </div>
     );
@@ -126,7 +126,7 @@ export function BillDialog({
                             calculated={order.rate_amount}
                             manual={order.manual_amount}
                             error={errors.bill_amount}
-                            startOn
+                            autoFocus
                         />
                         {order.dead_amount > 0 && (
                             <p className="text-sm text-muted-foreground">

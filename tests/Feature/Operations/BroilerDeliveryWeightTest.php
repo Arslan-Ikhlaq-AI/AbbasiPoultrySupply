@@ -158,6 +158,98 @@ class BroilerDeliveryWeightTest extends TestCase
         $this->assertSame(40.0, $stock->tripBalance($trip, PoultryType::Broiler));
     }
 
+    /** 1 maund ordered (36 kg for this customer), 30 kg left: the driver types the loss, the rate and the bill. */
+    public function test_the_loss_the_rate_and_the_bill_can_be_typed_at_the_delivery(): void
+    {
+        [$trip, $order] = $this->collectedAndOrdered(40, 40);
+        $item = $order->items->first();
+        $item->update(['kg_per_maund' => 36]);
+        $url = "/api/v1/driver/orders/{$order->id}/deliver";
+        $line = ['id' => $item->id, 'delivered_weight' => 30, 'nothing_left' => true];
+
+        // 6 kg is left after the 30: 7 cannot be lost.
+        $this->postJson($url, ['items' => [[...$line, 'lost_weight' => 7]]])
+            ->assertUnprocessable()->assertJsonValidationErrors('items.0.lost_weight');
+        $this->assertTrue($order->fresh()->status->isOpen());
+
+        $this->postJson($url, [
+            'items' => [[...$line, 'lost_weight' => 4, 'rate' => 550]],
+            'manual_bill' => true,
+            'bill_amount' => 18000,
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.items.0.rate', 550)
+            ->assertJsonPath('data.rate_amount', 18331.5)
+            ->assertJsonPath('data.total_amount', 18000);
+
+        // 4 kg on the scale (4.44 stored) is lost, the other 2 kg are still on the vehicle.
+        $this->assertSame('4.44', StockMovement::query()->where('type', StockMovementType::Loss)->sole()->quantity);
+        $this->assertSame(2.23, app(StockService::class)->tripBalance($trip, PoultryType::Broiler));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'order.rates_changed']);
+    }
+
+    /** All 6 kg typed as loss: nothing stays behind through rounding. */
+    public function test_a_typed_loss_of_all_that_is_left_empties_the_vehicle(): void
+    {
+        [$trip, $order] = $this->collectedAndOrdered(40, 40);
+        $item = $order->items->first();
+        $item->update(['kg_per_maund' => 36]);
+
+        $this->postJson("/api/v1/driver/orders/{$order->id}/deliver", [
+            'items' => [['id' => $item->id, 'delivered_weight' => 30, 'nothing_left' => true, 'lost_weight' => 6]],
+        ])->assertOk()->assertJsonPath('data.total_amount', 18664.8);
+
+        $this->assertSame(0.0, app(StockService::class)->tripBalance($trip, PoultryType::Broiler));
+    }
+
+    /**
+     * 3 maund (114 kg) in the vehicle and the last customer ordered 1. They take all there is,
+     * 100 kg on the scale: the other 14 kg is weight loss when the driver says so.
+     */
+    public function test_the_last_customer_takes_more_than_the_order_and_the_rest_is_weight_loss(): void
+    {
+        [$trip, $order] = $this->collectedAndOrdered(120, 40);
+
+        $this->actingAs(User::factory()->create())->get('/orders?date='.self::TODAY)
+            ->assertInertia(fn ($page) => $page
+                ->where('onVehicle.0.quantity', 120)
+                ->where('onVehicle.0.to_deliver', 40));
+        Sanctum::actingAs($trip->driver->user);
+
+        $this->postJson("/api/v1/driver/orders/{$order->id}/deliver", [
+            'items' => [['id' => $order->items->first()->id, 'delivered_weight' => 100, 'nothing_left' => true, 'lost_weight' => 14]],
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.status', OrderStatus::Delivered->value)
+            ->assertJsonPath('data.items.0.delivered_weight', 100);
+
+        $this->assertSame(0.0, app(StockService::class)->tripBalance($trip, PoultryType::Broiler));
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.0.lost_weight', 14)
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', 0);
+    }
+
+    /** The same, but the 14 kg is still there: nothing is lost and it comes back to the warehouse. */
+    public function test_what_the_last_customer_left_goes_to_the_warehouse(): void
+    {
+        [$trip, $order] = $this->collectedAndOrdered(120, 40);
+
+        $this->postJson("/api/v1/driver/orders/{$order->id}/deliver", [
+            'items' => [['id' => $order->items->first()->id, 'delivered_weight' => 100]],
+        ])->assertOk();
+
+        $stock = app(StockService::class);
+        $this->assertSame(14.74, $stock->tripBalance($trip, PoultryType::Broiler));
+
+        $this->postJson("/api/v1/driver/trips/{$trip->id}/end", [
+            'items' => [['poultry_type' => 'broiler', 'weight' => 14]],
+        ])->assertOk();
+
+        $this->assertSame(0.0, $stock->tripBalance($trip, PoultryType::Broiler));
+        $this->assertSame(14.74, $stock->warehouseBalance(PoultryType::Broiler));
+        $this->assertSame(0, StockMovement::query()->where('type', StockMovementType::Loss)->count());
+    }
+
     /** Less was given but the rest is still in the vehicle: it is weighed when the vehicle is unloaded. */
     public function test_what_is_left_is_weighed_when_the_vehicle_is_unloaded(): void
     {
@@ -199,6 +291,69 @@ class BroilerDeliveryWeightTest extends TestCase
             ->assertJsonPath('data.items.0.delivered_quantity', 42.11)
             ->assertJsonPath('data.items.0.delivered_weight', 40)
             ->assertJsonPath('data.total_amount', 23581.6);
+    }
+
+    /** The last customer asks for more than is left: the app refuses it and nothing is saved. */
+    public function test_a_driver_cannot_deliver_more_than_is_in_the_vehicle(): void
+    {
+        [$trip, $order] = $this->collectedAndOrdered(40, 40);
+        $id = $order->items->first()->id;
+        $url = "/api/v1/driver/orders/{$order->id}/deliver";
+        $message = 'Only 1 maund (38 kg) of Broiler is left in the vehicle. You cannot deliver 2 maund (76 kg).';
+
+        // In maund and in kg on the scale, in the app and on the driver's web page.
+        $this->postJson($url, ['items' => [['id' => $id, 'delivered_quantity' => 2, 'unit' => 'maund']]])
+            ->assertUnprocessable()->assertJsonPath('message', $message);
+        $this->postJson($url, ['items' => [['id' => $id, 'delivered_weight' => 76]]])
+            ->assertUnprocessable()->assertJsonPath('message', $message);
+        $this->actingAs($trip->driver->user)
+            ->post(route('driver.deliver', $order), ['items' => [['id' => $id, 'delivered_quantity' => 2, 'unit' => 'maund']]])
+            ->assertSessionHasErrors(['items.0.delivered_quantity' => $message]);
+
+        $this->assertTrue($order->fresh()->status->isOpen());
+        $this->assertSame(40.0, app(StockService::class)->tripBalance($trip, PoultryType::Broiler));
+
+        // All that is left can be given.
+        Sanctum::actingAs($trip->driver->user);
+        $this->postJson($url, ['items' => [['id' => $id, 'delivered_weight' => 38]]])->assertOk();
+        $this->assertSame(0.0, app(StockService::class)->tripBalance($trip, PoultryType::Broiler));
+    }
+
+    /** Leaving the items out means "all that was ordered", which the vehicle must have too. */
+    public function test_the_full_order_is_refused_when_the_vehicle_has_less(): void
+    {
+        [, $order] = $this->collectedAndOrdered(40, 80);
+
+        $this->postJson("/api/v1/driver/orders/{$order->id}/deliver")->assertUnprocessable();
+
+        // The office can still write it down.
+        app(OrderService::class)->deliver($order->fresh());
+        $this->assertSame(OrderStatus::Delivered, $order->fresh()->status);
+    }
+
+    public function test_what_an_earlier_customer_got_extra_is_not_weight_loss_at_the_last_one(): void
+    {
+        // 12 maund on the vehicle for 4 + 8. The first customer gets 4.5, so 7.5 are left.
+        [$trip, $first] = $this->collectedAndOrdered(480, 160);
+        $orders = app(OrderService::class);
+        $last = $orders->create(Customer::factory()->create(), self::TODAY, [['poultry_type' => PoultryType::Broiler, 'quantity' => 320, 'rate' => 560]]);
+        $orders->assign([$last], $trip);
+
+        $give = fn (Order $order, float $maund) => $this->postJson("/api/v1/driver/orders/{$order->id}/deliver", [
+            'items' => [['id' => $order->items()->first()->id, 'delivered_quantity' => $maund, 'unit' => 'maund']],
+        ])->assertOk();
+
+        $give($first, 4.5);
+        $this->getJson('/api/v1/driver/tasks')
+            ->assertJsonPath('data.vehicle_stock.types.0.on_vehicle', 300)
+            ->assertJsonPath('data.vehicle_stock.types.0.to_deliver', 320);
+        $give($last, 7.5);
+
+        // Each pays for what they got, the vehicle is empty and nothing was lost.
+        $this->assertEquals(180 * 560, $first->fresh()->total_amount);
+        $this->assertEquals(300 * 560, $last->fresh()->total_amount);
+        $this->assertSame(0.0, app(StockService::class)->tripBalance($trip, PoultryType::Broiler));
+        $this->assertSame(0, StockMovement::query()->where('type', StockMovementType::Loss)->count());
     }
 
     /**

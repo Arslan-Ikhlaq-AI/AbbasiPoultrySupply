@@ -66,7 +66,7 @@ trait GivesWork
     {
         return [
             'drivers' => Driver::query()->active()->orderBy('name')->get(['id', 'name']),
-            'vehicles' => Vehicle::query()->active()->orderBy('name')->get(['id', 'name', 'plate_number']),
+            'vehicles' => Vehicle::query()->active()->orderBy('plate_number')->get(['id', 'name', 'plate_number']),
         ];
     }
 }

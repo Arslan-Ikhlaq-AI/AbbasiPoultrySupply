@@ -8,6 +8,7 @@ use App\Models\DaySettlement;
 use App\Models\Trip;
 use App\Services\CashService;
 use App\Services\CollectionService;
+use App\Services\MoneyService;
 use App\Services\SettlementService;
 use App\Services\StockService;
 use App\Services\TripService;
@@ -35,7 +36,7 @@ class SettlementController extends Controller
      * "Close the day": the four things to finish a day, in order, each with its
      * state and one button to the place where it is done.
      */
-    public function close(Request $request, CollectionService $collections, StockService $stock, TripService $tripService, CashService $cash): Response
+    public function close(Request $request, CollectionService $collections, StockService $stock, TripService $tripService, CashService $cash, MoneyService $money): Response
     {
         $date = $this->dateFrom($request);
         $trips = Trip::query()->where('trip_date', $date)->get(['id', 'ended_at']);
@@ -54,6 +55,7 @@ class SettlementController extends Controller
             'collection' => $this->collection($collections, $date),
             'driverSettled' => (bool) DaySettlement::for(SettlementKind::Driver, $date)?->isSettled(),
             'balance' => $cash->day($date),
+            'accounts' => $money->accounts($date, $date),
             'accountSettled' => (bool) DaySettlement::for(SettlementKind::Account, $date)?->isSettled(),
         ]);
     }
@@ -79,7 +81,7 @@ class SettlementController extends Controller
         );
 
         $this->toast($amounts['owed'] > 0
-            ? __('Collection marked done. :amount still owed stays under "Who owes".', ['amount' => 'Rs '.number_format($amounts['owed'])])
+            ? __('Collection marked done. :amount still receivable stays under "Receivables".', ['amount' => 'Rs '.number_format($amounts['owed'])])
             : __('Collection marked done.'));
 
         return back();

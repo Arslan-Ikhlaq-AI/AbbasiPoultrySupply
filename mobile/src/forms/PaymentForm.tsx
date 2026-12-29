@@ -20,11 +20,11 @@ import {
 
 /*
 | The Munshi records money a customer paid. With an order (the "Pay this
-| order" button) it pays that order first; without one it pays the day's
-| delivery still owed, else the oldest. Anything more than that order owes
-| goes to the old balance and the customer's oldest deliveries, the same as
-| the web app's Daily collection page. A part paid order stays on the list
-| with what is left until it is paid in full.
+| order" button) it pays that order first. The rest, or all of it when they
+| pay towards the total, is shared out by the server: earlier orders (oldest
+| first), then the old dues, then today's order, the same as the web app's
+| Daily collection page. A part paid order stays on the list with what is
+| left until it is paid in full.
 */
 export function PaymentForm({
     row,
@@ -41,16 +41,12 @@ export function PaymentForm({
     const { busy, error, fail, save } = useSave();
     const total = Math.max(0, row.balance);
     const owed = chosen ? chosen.outstanding : total;
-    const [money, setMoney] = useState(owed > 0 ? String(Math.round(owed)) : '');
+    const [money, setMoney] = useState(
+        owed > 0 ? String(Math.round(owed)) : '',
+    );
     const [method, setMethod] = useState<PaymentMethod>('cash');
     const [reference, setReference] = useState('');
     const [note, setNote] = useState('');
-
-    // The day's delivery still owed, else the oldest older one.
-    const order =
-        chosen ??
-        row.orders?.find((o) => o.outstanding > 0) ??
-        row.earlier.find((o) => o.outstanding > 0);
 
     const submit = () => {
         const amount = parseNumber(money);
@@ -67,7 +63,7 @@ export function PaymentForm({
             () =>
                 api.pay({
                     customer_id: row.customer.id,
-                    order_id: order?.id,
+                    order_id: chosen?.id,
                     amount,
                     method,
                     reference: reference.trim() || undefined,
@@ -88,14 +84,20 @@ export function PaymentForm({
         >
             <View style={[styles.between, styles.owed]}>
                 <Text style={styles.owedLabel}>
-                    {chosen ? 'This order owes' : 'Owes in total'}
+                    {chosen ? 'Receivable for this order' : 'Total receivable'}
                 </Text>
                 <Text style={styles.owedValue}>{rupees(owed)}</Text>
             </View>
             {chosen && total > owed && (
                 <Text style={styles.hint}>
-                    Owes {rupees(total)} in total. Pay less to leave the rest on
+                    Total receivable {rupees(total)}. Pay less to leave the rest on
                     this order; anything more goes to their older orders.
+                </Text>
+            )}
+            {!chosen && total > 0 && (
+                <Text style={styles.hint}>
+                    Pays the oldest orders first, then the old dues, then
+                    today's order.
                 </Text>
             )}
 
@@ -113,7 +115,13 @@ export function PaymentForm({
             <Label>How</Label>
             <Choices
                 options={(
-                    ['cash', 'online', 'bank', 'cheque'] as PaymentMethod[]
+                    [
+                        'cash',
+                        'easypaisa',
+                        'jazzcash',
+                        'bank',
+                        'cheque',
+                    ] as PaymentMethod[]
                 ).map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
                 value={method}
                 onChange={setMethod}

@@ -257,7 +257,7 @@ function TripRow({
                     {trip.driver.name}
                 </p>
                 <p className="truncate text-sm text-muted-foreground">
-                    <bdi>{trip.vehicle.plate_number}</bdi> · {trip.vehicle.name}
+                    <bdi>{trip.vehicle.plate_number}</bdi>
                     {shift && ` · ${shift}`}
                 </p>
             </div>

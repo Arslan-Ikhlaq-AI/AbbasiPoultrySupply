@@ -50,9 +50,8 @@ class PaymentController extends Controller
             ->get()
             ->groupBy('customer_id');
 
-        $customers = Customer::query()->withBalance()->orderBy('name')->get()
-            ->filter(fn (Customer $c) => $c->balance() > 0)
-            ->sortByDesc(fn (Customer $c) => $c->balance());
+        $customers = Customer::query()->withBalance()->byRoute()->get()
+            ->filter(fn (Customer $c) => $c->balance() > 0);
 
         return response()->json([
             'total_outstanding' => round($customers->sum(fn (Customer $c) => $c->balance()), 2),
@@ -73,7 +72,7 @@ class PaymentController extends Controller
 
     /**
      * Record money received. With order_id it pays that delivery first;
-     * anything left over pays the customer's oldest deliveries.
+     * the rest pays earlier deliveries (oldest first), the old dues, then the day's.
      */
     public function store(PaymentRequest $request, PaymentService $payments): JsonResponse
     {

@@ -201,10 +201,10 @@ class PurchasePlanController extends Controller
         return back();
     }
 
-    /** Taken on guarantee: how much died and went back, so we know what to pay the vendor. */
+    /** Taken on guarantee: where it all went, and what we pay the vendor for it. */
     public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $item, GuaranteeService $guarantee): RedirectResponse
     {
-        $guarantee->finish($item, $request->died(), $request->givenBack(), $request->user());
+        $guarantee->finish($item, $request->died(), $request->givenBack(), $request->user(), $request->warehouse(), $request->delivered(), $request->amount());
 
         $this->toast(__('Guarantee finished. To pay :name: Rs :amount.', [
             'name' => $item->vendor->name,

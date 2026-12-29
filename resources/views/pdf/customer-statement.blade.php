@@ -6,34 +6,25 @@
     $end = $rtl ? 'left' : 'right';
     $wide = count($columns) > 8;
     $before = array_search('amount', array_keys($columns), true);
+    // Figures stand under each other; words start at the side the language starts.
+    $figures = ['weight', 'rate', 'discount', 'dead', 'item_amount', 'amount', 'payment', 'balance'];
+    $align = fn (string $key) => in_array($key, $figures, true) ? $end : $start;
     $free = ['driver', 'note', 'taken_by', 'method'];
 @endphp
 <style>
-    body { color: #14245c; font-size: {{ $wide ? '9.5pt' : '10.5pt' }}; }
-    table { border-collapse: collapse; }
-    .title { text-align: center; font-size: 20pt; font-weight: bold; }
-    .rule { width: 72mm; margin: 1.5mm auto 5mm; border-top: 0.5mm solid #14245c; }
-    .customer { font-size: 14pt; font-weight: bold; }
-    .small { font-size: 9pt; }
-    .grid { width: 100%; margin-top: 4mm; }
-    .grid td, .grid th { border: 0.25mm solid #14245c; text-align: center; vertical-align: middle; padding: {{ $wide ? '2mm 1mm' : '2.8mm 2mm' }}; }
-    .grid th { font-weight: bold; background-color: #eef1f8; }
-    .b td { font-weight: bold; }
+    @include('pdf.theme-css')
+    .grid { margin-top: 4mm; }
+    @if ($wide)
+        body { font-size: 9.5pt; }
+        .grid td, .grid th { padding: 1.8mm 1mm; }
+    @endif
 </style>
-<htmlpagefooter name="foot">
-    <table width="100%" style="font-size: 8pt; color: #6b7698;"><tr>
-        <td align="{{ $start }}">Abbasi Poultry Supply</td>
-        <td align="{{ $end }}">{PAGENO} / {nbpg}</td>
-    </tr></table>
-</htmlpagefooter>
-<sethtmlpagefooter name="foot" value="on" />
-
-<div class="title">{{ __('Customer report') }}</div>
-<div class="rule"></div>
+@include('pdf.footer', ['name' => 'foot', 'about' => $customer->name, 'date' => $period])
+@include('pdf.heading', ['title' => __('Customer report')])
 
 <table width="100%"><tr>
     <td align="{{ $start }}" style="vertical-align: top;">
-        <div class="customer">{{ __('Customer') }}: {{ $customer->name }}</div>
+        <div class="name">{{ __('Customer') }}: {{ $customer->name }}</div>
         <div class="small"><span dir="ltr">{{ $customer->phoneDisplay() }}</span>@if ($customer->area) · {{ $customer->area }}@endif</div>
     </td>
     <td align="{{ $end }}" class="small" style="vertical-align: top;">
@@ -45,14 +36,14 @@
 
 <table class="grid" autosize="1">
     <thead><tr>
-        @foreach ($columns as $key => $label)<th @if ($wide && in_array($key, $free, true)) style="width: {{ $key === 'method' ? 30 : 22 }}mm;" @endif>{{ __($label) }}</th>@endforeach
+        @foreach ($columns as $key => $label)<th align="{{ $align($key) }}" @if ($wide && in_array($key, $free, true)) style="width: {{ $key === 'method' ? 30 : 22 }}mm;" @endif>{{ __($label) }}</th>@endforeach
     </tr></thead>
     <tbody>
         @if ($statement['opening'] != 0)
             <tr>
-                <td colspan="{{ $before }}">{{ __('Previous balance') }}</td>
+                <td colspan="{{ $before }}" align="{{ $start }}">{{ __('Previous balance') }}</td>
                 @foreach (array_slice(array_keys($columns), $before) as $key)
-                    <td>{{ $key === 'balance' ? $money($statement['opening']) : '' }}</td>
+                    <td align="{{ $end }}">{{ $key === 'balance' ? $money($statement['opening']) : '' }}</td>
                 @endforeach
             </tr>
         @endif
@@ -60,21 +51,21 @@
             <tr>
                 @foreach (array_keys($columns) as $key)
                     @if ($key === 'date')
-                        <td style="white-space: nowrap;">{{ \Illuminate\Support\Carbon::parse($row['date'])->format('d-m-Y') }}</td>
+                        <td align="{{ $start }}" style="white-space: nowrap;">{{ \Illuminate\Support\Carbon::parse($row['date'])->format('d-m-Y') }}</td>
                     @elseif (in_array($key, ['amount', 'payment', 'balance'], true))
-                        <td>{{ $money($row[$key]) }}</td>
+                        <td align="{{ $end }}">{{ $money($row[$key]) }}</td>
                     @else
-                        <td @if (! in_array($key, $free, true)) style="white-space: nowrap;" @endif>@foreach ($row['lines'][$key] as $line){{ $line }}@if (! $loop->last)<br>@endif @endforeach</td>
+                        <td align="{{ $align($key) }}" @if (! in_array($key, $free, true)) style="white-space: nowrap;" @endif>@foreach ($row['lines'][$key] as $line){{ $line }}@if (! $loop->last)<br>@endif @endforeach</td>
                     @endif
                 @endforeach
             </tr>
         @empty
-            <tr><td colspan="{{ count($columns) }}">{{ __('Nothing in these days with these filters.') }}</td></tr>
+            <tr><td colspan="{{ count($columns) }}" align="center">{{ __('Nothing in these days with these filters.') }}</td></tr>
         @endforelse
-        <tr class="b">
-            <td colspan="{{ $before }}">{{ __('Total') }}</td>
+        <tr class="total">
+            <td colspan="{{ $before }}" align="{{ $start }}">{{ __('Total') }}</td>
             @foreach (array_slice(array_keys($columns), $before) as $key)
-                <td>{{ ['amount' => $money($statement['amount']), 'payment' => $money($statement['payment']), 'balance' => $money($statement['closing'])][$key] ?? '' }}</td>
+                <td align="{{ $end }}">{{ ['amount' => $money($statement['amount']), 'payment' => $money($statement['payment']), 'balance' => $money($statement['closing'])][$key] ?? '' }}</td>
             @endforeach
         </tr>
     </tbody>

@@ -85,10 +85,10 @@ class PurchasePlanController extends Controller
         return $this->pickup($this->plans->collect($item, $request->quantity(), $request->user(), $request->validated('note'), $request->onGuarantee()));
     }
 
-    /** POST /purchase-plan-items/{item}/guarantee  {poultry_type, died, died_unit, given_back, given_back_unit} */
+    /** POST /purchase-plan-items/{item}/guarantee  {poultry_type, delivered, warehouse, died, given_back (each with _unit), amount} */
     public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $item, GuaranteeService $guarantee): PickupResource
     {
-        return $this->pickup($guarantee->finish($item, $request->died(), $request->givenBack(), $request->user()));
+        return $this->pickup($guarantee->finish($item, $request->died(), $request->givenBack(), $request->user(), $request->warehouse(), $request->delivered(), $request->amount()));
     }
 
     public function undoCollect(PurchasePlanItem $item): PickupResource

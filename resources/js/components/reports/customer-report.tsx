@@ -227,7 +227,7 @@ function OrdersPanel({ report }: { report: CustomerReport }) {
                                         <Line label={t('Paid')}>
                                             {formatRupees(row.paid)}
                                         </Line>
-                                        <Line label={t('Still owed')}>
+                                        <Line label={t('Still receivable')}>
                                             <Owed value={row.owed} />
                                         </Line>
                                     </dl>
@@ -245,7 +245,7 @@ function OrdersPanel({ report }: { report: CustomerReport }) {
                         <table className={table}>
                             <caption className="sr-only">
                                 {t(
-                                    'Every order in these days, with what it came to, what was paid and what is still owed',
+                                    'Every order in these days, with what it came to, what was paid and what is still receivable',
                                 )}
                             </caption>
                             <thead className="text-start text-xs text-muted-foreground">
@@ -269,7 +269,7 @@ function OrdersPanel({ report }: { report: CustomerReport }) {
                                         {t('Paid')}
                                     </th>
                                     <th scope="col" className={cn(th, money)}>
-                                        {t('Still owed')}
+                                        {t('Still receivable')}
                                     </th>
                                     <th
                                         scope="col"
@@ -377,7 +377,7 @@ function OrdersPanel({ report }: { report: CustomerReport }) {
                         <Line label={t('Total paid')}>
                             {formatRupees(totals.paid)}
                         </Line>
-                        <Line label={t('Total still owed')}>
+                        <Line label={t('Total receivable')}>
                             <Owed value={totals.owed} />
                         </Line>
                     </dl>
@@ -587,7 +587,7 @@ function AccountPanel({
             />
             <dl className="grid gap-2 p-5 text-sm sm:p-6">
                 <Line
-                    label={t('Owed before :date', { date: formatDate(from) })}
+                    label={t('Receivable before :date', { date: formatDate(from) })}
                 >
                     {formatRupees(account.brought_forward)}
                 </Line>
@@ -600,14 +600,14 @@ function AccountPanel({
                 <div className="my-1 border-t" />
                 <div className="flex items-baseline justify-between gap-3 text-base">
                     <dt className="font-bold">
-                        {t('Owed at end of :date', { date: formatDate(to) })}
+                        {t('Receivable at end of :date', { date: formatDate(to) })}
                     </dt>
                     <dd className="text-end font-bold tabular-nums">
                         <Owed value={account.closing} />
                     </dd>
                 </div>
                 {account.now !== account.closing && (
-                    <Line label={t('Owed today')}>
+                    <Line label={t('Receivable today')}>
                         <Owed value={account.now} />
                     </Line>
                 )}
@@ -727,7 +727,7 @@ export function CustomerReportView({
                     tone={totals.paid > 0 ? 'good' : undefined}
                 />
                 <Stat
-                    label={t('Still owes us')}
+                    label={t('Still receivable')}
                     value={formatRupees(totals.owed)}
                     sub={t('on these orders')}
                     tone={totals.owed > 0 ? 'critical' : undefined}

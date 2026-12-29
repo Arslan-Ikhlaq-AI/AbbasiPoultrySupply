@@ -1,6 +1,7 @@
+import { TypeBadge } from '@/components/app';
+import { Section } from '@/components/settlements/settlement-ui';
 import { formatNumber } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { POULTRY } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 
@@ -19,6 +20,8 @@ export type VendorHistory = {
         rate: number | null;
         weight: string | null;
         stocking: boolean;
+        /** Taken on guarantee: "Picked 100 pcs, 90 pcs delivered, ...". */
+        guarantee: string | null;
         amount: number | null;
         payment: number | null;
         methods: string[];
@@ -43,38 +46,34 @@ export type VendorReportData = {
     };
 };
 
-const line = 'border-[#14245c] dark:border-blue-200/50';
-const cell = cn('border px-2 py-2 text-center sm:px-3', line);
-const head = cn(cell, 'bg-[#eef1f8] font-bold dark:bg-white/5');
-const small = 'block text-xs font-normal opacity-70';
+const cell = 'px-4 py-2.5 text-start align-top sm:px-5 print:px-2 print:py-1.5';
+const end = cn(cell, 'text-end whitespace-nowrap');
+const small = 'block text-xs font-normal text-muted-foreground';
 
 const dash = (value: number | null) => (value ? formatNumber(value) : '-');
 
 /** One vendor's table. The PDF is the same: views/pdf/vendor-report-vendor.blade.php. */
 export function VendorHistoryTable({ vendor }: { vendor: VendorHistory }) {
     return (
-        <section>
-            <h3 className="mb-3 text-xl font-bold">
-                {vendor.kind === 'broker' ? t('Broker') : t('Vendor')}:{' '}
-                {vendor.name}
-                <bdi dir="ltr" className="ms-3 text-sm font-normal opacity-70">
-                    {vendor.phone_display}
-                </bdi>
-            </h3>
-            <div className="overflow-x-auto">
-                <table className="w-full min-w-[44rem] border-collapse">
-                    <thead>
+        <Section
+            title={`${vendor.kind === 'broker' ? t('Broker') : t('Vendor')}: ${vendor.name}`}
+            description={<bdi dir="ltr">{vendor.phone_display}</bdi>}
+            className="tabular-nums print:break-inside-auto"
+        >
+            <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[44rem] text-sm print:min-w-0 print:text-xs">
+                    <thead className="border-b bg-muted/50 text-xs text-muted-foreground">
                         <tr>
-                            <th className={head}>{t('Date')}</th>
-                            <th className={head}>{t('Type')}</th>
-                            <th className={head}>{t('Purchase rate')}</th>
-                            <th className={head}>{t('Weight')}</th>
-                            <th className={head}>{t('Amount')}</th>
-                            <th className={head}>{t('Payment')}</th>
-                            <th className={head}>{t('Balance')}</th>
+                            <th className={cell}>{t('Date')}</th>
+                            <th className={cell}>{t('Type')}</th>
+                            <th className={end}>{t('Purchase rate')}</th>
+                            <th className={end}>{t('Weight')}</th>
+                            <th className={end}>{t('Amount')}</th>
+                            <th className={end}>{t('Payment')}</th>
+                            <th className={end}>{t('Balance')}</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y">
                         {vendor.opening !== 0 && (
                             <tr>
                                 <td className={cell} colSpan={6}>
@@ -84,22 +83,31 @@ export function VendorHistoryTable({ vendor }: { vendor: VendorHistory }) {
                             </tr>
                         )}
                         {vendor.rows.map((row, i) => (
-                            <tr key={i}>
+                            <tr key={i} className="print:break-inside-avoid">
                                 <td className={cn(cell, 'whitespace-nowrap')}>
                                     {row.date.split('-').reverse().join('-')}
                                 </td>
                                 <td className={cell}>
-                                    {row.type ? POULTRY[row.type].label : '-'}
+                                    {row.type ? (
+                                        <TypeBadge type={row.type} />
+                                    ) : (
+                                        '-'
+                                    )}
                                     {row.stocking && (
                                         <span className={small}>
                                             {t('Bulk purchase')}
                                         </span>
                                     )}
+                                    {row.guarantee && (
+                                        <span className={small}>
+                                            {t('On guarantee')}: {row.guarantee}
+                                        </span>
+                                    )}
                                 </td>
-                                <td className={cell}>{dash(row.rate)}</td>
-                                <td className={cell}>{row.weight ?? '-'}</td>
-                                <td className={cell}>{dash(row.amount)}</td>
-                                <td className={cell}>
+                                <td className={end}>{dash(row.rate)}</td>
+                                <td className={end}>{row.weight ?? '-'}</td>
+                                <td className={end}>{dash(row.amount)}</td>
+                                <td className={end}>
                                     {dash(row.payment)}
                                     {row.methods.length > 0 && (
                                         <span className={small}>
@@ -114,16 +122,22 @@ export function VendorHistoryTable({ vendor }: { vendor: VendorHistory }) {
                         ))}
                         {vendor.rows.length === 0 && (
                             <tr>
-                                <td className={cell} colSpan={7}>
+                                <td
+                                    className={cn(
+                                        cell,
+                                        'py-6 text-center text-muted-foreground',
+                                    )}
+                                    colSpan={7}
+                                >
                                     {t('No pickup or payment in these days.')}
                                 </td>
                             </tr>
                         )}
-                        <tr className="font-bold">
+                        <tr className="border-t-2 bg-muted/40 font-bold print:break-inside-avoid">
                             <td className={cell} colSpan={3}>
                                 {t('Total')}
                             </td>
-                            <td className={cell}>
+                            <td className={end}>
                                 {vendor.weights.length === 0
                                     ? '-'
                                     : vendor.weights.map((w) => (
@@ -132,28 +146,28 @@ export function VendorHistoryTable({ vendor }: { vendor: VendorHistory }) {
                                           </span>
                                       ))}
                             </td>
-                            <td className={cell}>{dash(vendor.amount)}</td>
-                            <td className={cell}>{dash(vendor.paid)}</td>
+                            <td className={end}>{dash(vendor.amount)}</td>
+                            <td className={end}>{dash(vendor.paid)}</td>
                             <Balance value={vendor.closing} />
                         </tr>
                     </tbody>
                 </table>
             </div>
             {vendor.open_guarantees > 0 && (
-                <p className="mt-2 text-sm opacity-70">
+                <p className="border-t px-5 py-3 text-sm text-muted-foreground sm:px-6">
                     {t(
                         'Pickups on guarantee not finished yet, so not counted here: :count',
                         { count: vendor.open_guarantees },
                     )}
                 </p>
             )}
-        </section>
+        </Section>
     );
 }
 
 function Balance({ value }: { value: number }) {
     return (
-        <td className={cell}>
+        <td className={end}>
             {dash(Math.abs(value))}
             {value < 0 && <span className={small}>{t('advance')}</span>}
         </td>

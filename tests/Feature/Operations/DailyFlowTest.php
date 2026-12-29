@@ -126,16 +126,17 @@ class DailyFlowTest extends TestCase
         // Customer owes 50,000 on deliveries and pays 30,000.
         $payments = app(PaymentService::class)->collect($customer, 30000, by: $cashier);
 
-        // 5,000 opening balance, then 25,000 on the oldest delivery.
-        $this->assertCount(2, $payments);
+        // All of it on the oldest delivery: the old dues wait until earlier deliveries are paid.
+        $this->assertCount(1, $payments);
         $this->assertSame(1, $payments->pluck('receipt')->unique()->count());
-        $this->assertSame(5000.0, $old->fresh()->outstanding());
+        $this->assertSame(0.0, $old->fresh()->outstanding());
+        $this->assertSame(5000.0, $customer->fresh()->openingOutstanding());
         $this->assertSame(20000.0, $new->fresh()->outstanding());
         $this->assertSame(25000.0, $customer->fresh()->balance());
 
         $onOrder = $payments->firstWhere('order_id', $old->id);
         $this->assertSame('30000.00', $onOrder->balance_before);
-        $this->assertSame('5000.00', $onOrder->balance_after);
+        $this->assertSame('0.00', $onOrder->balance_after);
 
         // A second collection against the same delivery, with extra kept as advance.
         app(PaymentService::class)->collect($customer, 26000, by: $cashier, order: $new->fresh());
@@ -144,7 +145,39 @@ class DailyFlowTest extends TestCase
         $this->assertSame(0.0, $old->fresh()->outstanding());
         $this->assertSame('paid', $old->fresh()->paymentStatus());
         $this->assertSame(-1000.0, $customer->fresh()->balance());
-        $this->assertSame(2, Payment::where('order_id', $old->id)->count());
+        $this->assertSame(1, Payment::where('order_id', $old->id)->count());
+        $this->assertSame(0.0, $customer->fresh()->openingOutstanding());
+    }
+
+    public function test_a_total_collection_pays_earlier_deliveries_then_old_dues_then_today(): void
+    {
+        // Rs 10,000 of old dues and Rs 10,000 on each of five days, today included.
+        // Expected left on [4 days ago, 3, 2, yesterday, old dues, today] after each payment.
+        $cases = [
+            25000 => [0.0, 0.0, 5000.0, 10000.0, 10000.0, 10000.0],
+            40000 => [0.0, 0.0, 0.0, 0.0, 10000.0, 10000.0],
+            45000 => [0.0, 0.0, 0.0, 0.0, 5000.0, 10000.0],
+            54000 => [0.0, 0.0, 0.0, 0.0, 0.0, 6000.0],
+            61000 => [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        ];
+
+        foreach ($cases as $paid => $left) {
+            $customer = Customer::factory()->create(['opening_balance' => 10000]);
+            // Today's is entered first, so the order does not come from the ids.
+            $orders = collect([0, 4, 3, 2, 1])->mapWithKeys(fn (int $days) => [$days => app(OrderService::class)->deliver(
+                $this->order($customer, PoultryType::Breeder, 100, 100, today()->subDays($days)->toDateString()),
+            )]);
+
+            $rows = app(PaymentService::class)->collect($customer, $paid);
+
+            $this->assertSame($left, [
+                ...array_map(fn (int $days) => $orders[$days]->fresh()->outstanding(), [4, 3, 2, 1]),
+                $customer->fresh()->openingOutstanding(),
+                $orders[0]->fresh()->outstanding(),
+            ], "After Rs {$paid}");
+            $this->assertSame((float) $paid, (float) $rows->sum('amount'));
+            $this->assertSame(60000.0 - $paid, $customer->fresh()->balance());
+        }
     }
 
     public function test_removing_a_payment_puts_the_amount_back_on_the_delivery(): void

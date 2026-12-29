@@ -53,12 +53,12 @@ class DriverTaskController extends Controller
         return response()->json(['data' => (new PickupResource($pickup->load('vendor', 'trip.driver', 'trip.vehicle')))->resolve($request)]);
     }
 
-    /** POST /driver/pickups/{pickup}/guarantee: what died and what went back to the vendor. */
+    /** POST /driver/pickups/{pickup}/guarantee: what was delivered, kept in the warehouse, died and went back. */
     public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $pickup, GuaranteeService $guarantee): JsonResponse
     {
-        $this->tasks->authorizePickup($this->user($request), $pickup);
+        $this->tasks->authorizeGuarantee($this->user($request), $pickup);
 
-        $pickup = $guarantee->finish($pickup, $request->died(), $request->givenBack(), $request->user());
+        $pickup = $guarantee->finish($pickup, $request->died(), $request->givenBack(), $request->user(), $request->warehouse(), $request->delivered());
 
         return response()->json(['data' => (new PickupResource($pickup->load('vendor', 'trip.driver', 'trip.vehicle')))->resolve($request)]);
     }
@@ -76,15 +76,21 @@ class DriverTaskController extends Controller
     {
         $this->tasks->authorizeOrder($this->user($request), $order);
 
+        $quantities = $request->quantities($order);
+        $this->tasks->assertInVehicle($order, $quantities, $request->losses($order));
+
         return $this->order($request, $orders->deliver(
             $order,
-            $request->quantities($order),
+            $quantities,
             $request->amountCollected(),
             $request->paymentMethod(),
             $request->user(),
             $request->validated('note'),
             $request->partial(),
             $request->emptied($order),
+            $request->bill(),
+            $request->rates(),
+            $request->losses($order),
         ));
     }
 

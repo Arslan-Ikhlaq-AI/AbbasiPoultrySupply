@@ -104,7 +104,6 @@ export function TripReportCard({
                     <h2 className="text-base font-bold">{tripTitle(trip)}</h2>
                     <p className="mt-1 text-xs font-medium text-muted-foreground">
                         {showDate && `${formatDayLong(trip.date)} · `}
-                        {trip.vehicle.name && `${trip.vehicle.name} · `}
                         {trip.drivers.map((d) => d.name).join(" → ")}
                     </p>
                 </div>

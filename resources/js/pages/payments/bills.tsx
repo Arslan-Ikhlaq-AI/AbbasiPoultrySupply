@@ -122,7 +122,7 @@ export default function Bills({
             eyebrow={t('Money')}
             title={t('Payments')}
             description={t(
-                'Every delivery with its bill: what was paid and what is still owed.',
+                'Every delivery with its bill: what was paid and what is still receivable.',
             )}
         >
             <PaymentsNav />
@@ -140,7 +140,7 @@ export default function Bills({
                     tone="good"
                 />
                 <Figure
-                    label={t('Still owed')}
+                    label={t('Still receivable')}
                     value={formatRupees(current.outstanding)}
                     tone={current.outstanding > 0 ? 'critical' : undefined}
                 />
@@ -289,7 +289,7 @@ export default function Bills({
                                             {t('Paid')}
                                         </th>
                                         <th className="px-3 py-3 text-end">
-                                            {t('Still owed')}
+                                            {t('Still receivable')}
                                         </th>
                                         <th className="px-3 py-3 text-start">
                                             {t('Status')}
@@ -454,7 +454,7 @@ export default function Bills({
                                         </div>
                                         <div>
                                             <dt className="text-xs text-muted-foreground">
-                                                {t('Still owed')}
+                                                {t('Still receivable')}
                                             </dt>
                                             <dd
                                                 className={cn(

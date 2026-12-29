@@ -47,11 +47,11 @@ class DriverController extends Controller
         return to_route('driver.index');
     }
 
-    /** Taken on guarantee: how much died and how much the driver gave back to the vendor. */
+    /** Taken on guarantee: what was delivered, kept in the warehouse, died and went back to the vendor. */
     public function finishGuarantee(GuaranteeRequest $request, PurchasePlanItem $item, DriverTaskService $tasks, GuaranteeService $guarantee): RedirectResponse
     {
-        $tasks->authorizePickup($this->user($request), $item);
-        $guarantee->finish($item, $request->died(), $request->givenBack(), $request->user());
+        $tasks->authorizeGuarantee($this->user($request), $item);
+        $guarantee->finish($item, $request->died(), $request->givenBack(), $request->user(), $request->warehouse(), $request->delivered());
 
         $this->toast(__('Guarantee of :name finished.', ['name' => $item->vendor->name]));
 
@@ -72,15 +72,21 @@ class DriverController extends Controller
     {
         $tasks->authorizeOrder($this->user($request), $order);
 
+        $quantities = $request->quantities($order);
+        $tasks->assertInVehicle($order, $quantities, $request->losses($order));
+
         $orders->deliver(
             $order,
-            $request->quantities($order),
+            $quantities,
             $request->amountCollected(),
             $request->paymentMethod(),
             $request->user(),
             $request->validated('note'),
             $request->partial(),
             $request->emptied($order),
+            $request->bill(),
+            $request->rates(),
+            $request->losses($order),
         );
 
         $this->toast(__('Delivery saved.'));

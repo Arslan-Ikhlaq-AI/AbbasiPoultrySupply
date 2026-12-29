@@ -46,7 +46,7 @@ class ReportController extends Controller
                 'columns' => array_keys($columns),
             ],
             'today' => today()->toDateString(),
-            'customers' => Customer::query()->orderBy('name')->get()->map(fn (Customer $c) => [
+            'customers' => Customer::query()->byRoute()->get()->map(fn (Customer $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
                 'phone_display' => $c->phoneDisplay(),
@@ -76,12 +76,14 @@ class ReportController extends Controller
 
         $filters = $this->filters($request);
         $columns = $this->columns($request);
+        $day = fn (string $date) => Carbon::parse($date)->format('d-m-Y');
 
         return PdfDownload::make('pdf.customer-statement', [
             'customer' => $customer,
             'statement' => $statements->statement($customer, $filters),
             'columns' => $columns,
             'chosen' => $this->chosen($filters),
+            'period' => $filters->from === $filters->to ? $day($filters->from) : $day($filters->from).' '.__('to').' '.$day($filters->to),
             'narrowed' => $filters->narrows(),
         ], __('Customer report'), $this->fileName($customer, $filters, 'pdf'), landscape: count($columns) > 8);
     }
@@ -234,14 +236,14 @@ class ReportController extends Controller
             ['Delivered orders', $totals['delivered_orders']],
             ['Bought (delivered amount)', $totals['amount']],
             ['Paid on these orders', $totals['paid']],
-            ['Still owed on these orders', $totals['owed']],
+            ['Still receivable on these orders', $totals['owed']],
             [],
             ['Account (all types)'],
-            ['Owed before '.$from, $account['brought_forward']],
+            ['Receivable before '.$from, $account['brought_forward']],
             ['Delivered in these days', $account['billed']],
             ['Received in these days', $account['received']],
-            ['Owed at end of '.$to, $account['closing']],
-            ['Owed today', $account['now']],
+            ['Receivable at end of '.$to, $account['closing']],
+            ['Receivable today', $account['now']],
             [],
             ['Type', 'Delivered quantity', 'Unit', 'Amount', 'Average rate', 'Orders'],
         ];
@@ -254,7 +256,7 @@ class ReportController extends Controller
         $rows[] = [];
         $rows[] = [
             'Date', 'Order', 'Status', 'Type', 'Ordered quantity', 'Delivered quantity', 'Unit', 'Rate', 'Discount',
-            'Net rate', 'Line amount', 'Order amount', 'Paid', 'Owed',
+            'Net rate', 'Line amount', 'Order amount', 'Paid', 'Receivable',
         ];
 
         foreach ($report['rows'] as $row) {

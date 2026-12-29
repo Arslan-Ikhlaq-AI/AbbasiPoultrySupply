@@ -3,6 +3,7 @@
 namespace Tests\Feature\Operations;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PoultryType;
 use App\Enums\UserRole;
 use App\Models\Customer;
@@ -10,8 +11,14 @@ use App\Models\Driver;
 use App\Models\Order;
 use App\Models\Trip;
 use App\Models\User;
+use App\Services\CashService;
 use App\Services\CustomerRouteService;
+use App\Services\DaySheetService;
 use App\Services\OrderService;
+use App\Services\OverallReportService;
+use App\Services\PaymentService;
+use App\Services\ReportService;
+use App\Services\SettlementService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Sanctum\Sanctum;
@@ -205,6 +212,7 @@ class DeliveryRouteTest extends TestCase
     {
         $this->route('A', 'B', 'C');
         $this->give([$c = $this->order('C'), $b = $this->order('B'), $a = $this->order('A')]);
+        $this->fillVehicle($this->trip, PoultryType::Broiler, 150);
         Sanctum::actingAs($this->driverUser);
 
         $this->getJson('/api/v1/driver/tasks')
@@ -230,6 +238,7 @@ class DeliveryRouteTest extends TestCase
     {
         $this->route('A', 'B');
         $this->give([$a = $this->order('A'), $b = $this->order('B')]);
+        $this->fillVehicle($this->trip, PoultryType::Broiler, 100);
         $office = auth()->user();
 
         $this->actingAs($this->driverUser)->post(route('driver.deliver', $b));
@@ -244,6 +253,7 @@ class DeliveryRouteTest extends TestCase
     {
         $this->route('A', 'B');
         $this->give([$b = $this->order('B')]);
+        $this->fillVehicle($this->trip, PoultryType::Broiler, 50);
 
         // First on the route, but from the website: not on the phone until it is checked.
         $a = $this->order('A');
@@ -299,5 +309,42 @@ class DeliveryRouteTest extends TestCase
 
         Sanctum::actingAs($this->driverUser);
         $this->putJson("/api/v1/trips/{$this->trip->id}/route", ['order_ids' => [$a->id, $b->id]])->assertForbidden();
+    }
+
+    public function test_lists_and_reports_show_customers_in_route_order(): void
+    {
+        $this->route('Zed', 'Mid', 'Abe');
+        Customer::factory()->create(['name' => 'Aaa off route']);
+        $today = today()->toDateString();
+        $payments = app(PaymentService::class);
+
+        // Made in another order than the route, and each paid a different amount.
+        foreach (['Aaa off route' => 900, 'Abe' => 300, 'Zed' => 100, 'Mid' => 200] as $name => $amount) {
+            $order = $this->order($name);
+            $order->update(['status' => OrderStatus::Delivered, 'total_amount' => $amount * 10]);
+            $payments->collect($order->customer, $amount, $today, PaymentMethod::Cash);
+        }
+
+        $expected = ['Zed', 'Mid', 'Abe', 'Aaa off route'];
+        $names = fn (string $path) => fn ($rows) => collect($rows)->pluck($path)->all() === $expected;
+
+        foreach ([
+            [route('customers.index'), 'customers', 'name'],
+            [route('orders.index', ['date' => $today]), 'orders', 'customer.name'],
+            [route('orders.quick', ['date' => $today]), 'customers', 'name'],
+            [route('payments.index', ['date' => $today]), 'outstanding', 'customer.name'],
+            [route('payments.index', ['date' => $today]), 'collections', 'customer.name'],
+            [route('payments.bills'), 'bills.data', 'customer.name'],
+            [route('payments.history'), 'payments.data', 'customer.name'],
+            [route('collections.index', ['date' => $today]), 'delivered', 'customer.name'],
+        ] as [$url, $prop, $path]) {
+            $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->where($prop, $names($path)));
+        }
+
+        $this->assertSame($expected, array_column(app(CashService::class)->report($today)['customers'], 'name'));
+        $this->assertSame($expected, array_column(app(DaySheetService::class)->sheets($today, $today)[0]['customers'], 'name'));
+        $this->assertSame($expected, array_column(app(SettlementService::class)->accountReport($today)['customers']['rows'], 'name'));
+        $this->assertSame($expected, array_column(app(ReportService::class)->deliverySettlement($today, $today)['rows'], 'customer'));
+        $this->assertSame($expected, array_column(app(OverallReportService::class)->report($today, $today)['customers']['rows'], 'name'));
     }
 }

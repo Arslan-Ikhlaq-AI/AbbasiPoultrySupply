@@ -1,15 +1,26 @@
-import { HandCoins, ShieldCheck, TriangleAlert } from 'lucide-react';
+import {
+    ArrowUpRight,
+    HandCoins,
+    Pencil,
+    ShieldCheck,
+    TriangleAlert,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
     Field,
     FormDialog,
+    moneyInputClass,
     Pill,
     QuantityInput,
+    RupeePrefix,
     TypeBadge,
 } from '@/components/app';
+import { Panel, PanelHeader } from '@/components/dashboard/panel';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { formatDayShort, formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQty, formatQtyLong } from '@/lib/poultry';
+import { formatQty, formatQtyLong, rateText } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 import type { Pickup } from '@/types/app';
 import type { RouteFormDefinition } from '@/wayfinder';
@@ -17,7 +28,8 @@ import type { RouteFormDefinition } from '@/wayfinder';
 /*
 | "On guarantee": the vendor's birds are weak or ill, so they say "sell it, and
 | pay me only for what you delivered". We owe nothing at first; when the
-| selling is done someone says how much died and how much went back.
+| selling is done someone says how much was delivered, kept in our warehouse,
+| died and went back. Everything is worked out first and can be changed.
 */
 
 /** One big yes/no button for a pickup form; submits `on_guarantee`. */
@@ -92,24 +104,26 @@ export function GuaranteePill({ className }: { className?: string }) {
     );
 }
 
-/** "300 kg delivered · 40 kg died · 60 kg given back", once it is finished. */
+/** "90 pcs delivered · 5 pcs in the warehouse · 5 pcs dead / lost", once it is finished. */
 export function guaranteeText(item: Pickup): string {
     const type = item.poultry_type;
+    const claim = item.guarantee;
+    const qty = (value: number) => ({ quantity: formatQty(type, value) });
 
     return [
-        t(':quantity delivered', {
-            quantity: formatQty(type, item.payable_quantity),
-        }),
-        t(':quantity died', {
-            quantity: formatQty(type, item.guarantee?.died ?? 0),
-        }),
-        t(':quantity given back', {
-            quantity: formatQty(type, item.guarantee?.given_back ?? 0),
-        }),
-    ].join(' · ');
+        t(':quantity delivered', qty(claim?.delivered ?? 0)),
+        claim?.warehouse &&
+            t(':quantity in the warehouse', qty(claim.warehouse)),
+        claim?.died && t(':quantity dead / lost', qty(claim.died)),
+        claim?.finished &&
+            claim.given_back > 0 &&
+            t(':quantity given back', qty(claim.given_back)),
+    ]
+        .filter(Boolean)
+        .join(' · ');
 }
 
-/** Finish the guarantee: two numbers, and what to pay the vendor follows. */
+/** Finish the guarantee: where everything went, and what to pay the vendor for it. */
 export function GuaranteeDialog({
     item,
     action,
@@ -132,7 +146,7 @@ export function GuaranteeDialog({
                     : t('Finish the guarantee')
             }
             description={t(
-                'Write what died and what goes back to the vendor. We pay for the rest.',
+                'The numbers are filled in for you. Change any of them.',
             )}
             action={item ? action(item.id) : null}
             submitLabel={t('Save')}
@@ -151,6 +165,10 @@ export function GuaranteeDialog({
     );
 }
 
+type Place = 'warehouse' | 'died' | 'given_back';
+
+const round = (value: number) => Math.round(value * 100) / 100;
+
 function GuaranteeFields({
     item,
     errors,
@@ -164,11 +182,37 @@ function GuaranteeFields({
     const collected = item.collected_quantity ?? 0;
     // As it was when the form opened: a refresh must not change what was typed.
     const [start] = useState(item.guarantee);
+    const [delivered, setDelivered] = useState(start?.delivered ?? collected);
     const [died, setDied] = useState(start?.died ?? 0);
-    const [back, setBack] = useState(start?.given_back ?? 0);
-    const sold = Math.round((collected - died - back) * 100) / 100;
-    const tooMuch = sold < -0.02;
-    const soldText = formatQty(type, Math.max(0, sold));
+    const [back, setBack] = useState(start?.finished ? start.given_back : 0);
+    // What is left goes to the warehouse by itself, until somebody types there.
+    const [typed, setTyped] = useState(start?.warehouse ?? 0);
+    const [frozen, setFrozen] = useState(0);
+    // The boxes keep their own text; a new key makes them show a new number.
+    const [version, setVersion] = useState(0);
+
+    const left = round(Math.max(0, collected - delivered));
+    const rest = round(Math.max(0, left - died - back));
+    const [follows, setFollows] = useState(
+        !start?.finished ||
+            Math.abs(
+                collected -
+                    start.delivered -
+                    start.died -
+                    start.given_back -
+                    start.warehouse,
+            ) <= 0.02,
+    );
+    const warehouse = follows ? rest : typed;
+    const missing = round(collected - delivered - warehouse - died - back);
+    const tooMuch = missing < -0.02;
+
+    const putAll = (place: Place) => {
+        setFollows(true);
+        setDied(place === 'died' ? left : 0);
+        setBack(place === 'given_back' ? left : 0);
+        setVersion((v) => v + 1);
+    };
 
     return (
         <>
@@ -177,8 +221,8 @@ function GuaranteeFields({
                 <p className="text-lg font-bold">{item.vendor.name}</p>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-base font-semibold tabular-nums">
                     <TypeBadge type={type} />
-                    {t('Collected :collected_quantity', {
-                        collected_quantity: formatQtyLong(type, collected),
+                    {t('Picked :quantity', {
+                        quantity: formatQtyLong(type, collected),
                     })}
                 </p>
             </div>
@@ -197,11 +241,57 @@ function GuaranteeFields({
             )}
 
             <Field
-                label={t('How much died?')}
-                htmlFor="guarantee-died"
-                error={errors.died ?? errors.died_unit}
+                label={t('Delivered to customers')}
+                htmlFor="guarantee-delivered"
+                error={errors.delivered ?? errors.delivered_unit}
             >
                 <QuantityInput
+                    id="guarantee-delivered"
+                    type={type}
+                    name="delivered"
+                    unitName="delivered_unit"
+                    defaultValue={delivered}
+                    onChange={(value) => setDelivered(value ?? 0)}
+                />
+            </Field>
+
+            {left >= 0.01 && (
+                <div className="grid gap-2">
+                    <p className="text-base font-bold tabular-nums">
+                        {t('Left: :quantity. Where did it go?', {
+                            quantity: formatQty(type, left),
+                        })}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                        {(
+                            [
+                                ['warehouse', 'All to warehouse'],
+                                ['died', 'All dead / lost'],
+                                ['given_back', 'All back to vendor'],
+                            ] as [Place, string][]
+                        ).map(([place, label]) => (
+                            <Button
+                                key={place}
+                                type="button"
+                                variant="outline"
+                                onClick={() => putAll(place)}
+                                className="h-auto min-h-11 rounded-xl px-2 py-1.5 text-sm font-semibold whitespace-normal"
+                            >
+                                {t(label)}
+                            </Button>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            <Field
+                label={t('Dead / lost')}
+                htmlFor="guarantee-died"
+                error={errors.died ?? errors.died_unit}
+                hint={t('We do not pay the vendor for this.')}
+            >
+                <QuantityInput
+                    key={version}
                     id="guarantee-died"
                     type={type}
                     name="died"
@@ -212,14 +302,13 @@ function GuaranteeFields({
                 />
             </Field>
             <Field
-                label={t('How much goes back to the vendor?')}
+                label={t('Given back to vendor')}
                 htmlFor="guarantee-back"
                 error={errors.given_back ?? errors.given_back_unit}
-                hint={t(
-                    'Could not be delivered. It is taken off the vehicle or the warehouse.',
-                )}
+                hint={t('We do not pay the vendor for this.')}
             >
                 <QuantityInput
+                    key={version}
                     id="guarantee-back"
                     type={type}
                     name="given_back"
@@ -229,42 +318,249 @@ function GuaranteeFields({
                     onChange={(value) => setBack(value ?? 0)}
                 />
             </Field>
+            <Field
+                label={t('Kept in our warehouse')}
+                htmlFor="guarantee-warehouse"
+                error={errors.warehouse ?? errors.warehouse_unit}
+                hint={t('It is ours now, so we pay for it.')}
+            >
+                <QuantityInput
+                    // Shows the new rest as it changes; stays put once somebody types here.
+                    key={`${version}-${follows ? rest : frozen}`}
+                    id="guarantee-warehouse"
+                    type={type}
+                    name="warehouse"
+                    unitName="warehouse_unit"
+                    defaultValue={warehouse}
+                    required={false}
+                    onChange={(value) => {
+                        if (follows) {
+                            setFrozen(rest);
+                            setFollows(false);
+                        }
 
-            {tooMuch ? (
+                        setTyped(value ?? 0);
+                    }}
+                />
+            </Field>
+
+            {Math.abs(missing) > 0.02 && (
                 <p
                     role="alert"
-                    className="rounded-2xl bg-status-critical/10 px-5 py-4 text-base font-bold text-status-critical-text"
+                    className={cn(
+                        'rounded-2xl px-5 py-4 text-base font-bold',
+                        tooMuch
+                            ? 'bg-status-critical/10 text-status-critical-text'
+                            : 'bg-status-warning/15 text-status-warning-text',
+                    )}
                 >
-                    {t('This is more than was collected.')}
+                    {tooMuch
+                        ? t('This is :quantity more than was picked.', {
+                              quantity: formatQty(type, -missing),
+                          })
+                        : t(':quantity is not written anywhere yet.', {
+                              quantity: formatQty(type, missing),
+                          })}
                 </p>
-            ) : (
-                <div className="flex items-center justify-between gap-4 rounded-2xl bg-status-good/[0.08] px-5 py-4">
-                    <div>
-                        <p className="text-sm font-semibold">
-                            {showMoney
-                                ? t('To pay the vendor')
-                                : t('Delivered')}
-                        </p>
-                        {showMoney && (
-                            <p className="text-sm text-muted-foreground tabular-nums">
-                                {t(':quantity delivered', {
-                                    quantity: soldText,
-                                })}
-                            </p>
-                        )}
-                    </div>
-                    <span className="text-2xl font-bold text-status-good-text tabular-nums">
-                        {showMoney
-                            ? formatRupees(
-                                  Math.round(
-                                      Math.max(0, sold) * (item.rate ?? 0),
-                                  ),
-                              )
-                            : soldText}
-                    </span>
-                </div>
+            )}
+
+            {showMoney && (
+                <ClaimAmount
+                    item={item}
+                    payable={round(delivered + warehouse)}
+                    error={errors.amount}
+                />
             )}
         </>
+    );
+}
+
+/** What the vendor gets: worked out, until the office types another amount. */
+function ClaimAmount({
+    item,
+    payable,
+    error,
+}: {
+    item: Pickup;
+    payable: number;
+    error?: string;
+}) {
+    const type = item.poultry_type;
+    const calculated = Math.round(payable * (item.rate ?? 0) * 100) / 100;
+    // null = as calculated.
+    const [agreed, setAgreed] = useState<string | null>(
+        item.guarantee?.agreed_amount?.toString() ?? null,
+    );
+    const changed =
+        agreed !== null && agreed !== '' && Number(agreed) !== calculated;
+
+    return (
+        <Field
+            label={t('Amount to pay the vendor')}
+            htmlFor="guarantee-amount"
+            error={error}
+        >
+            {/* Empty = the calculated amount. */}
+            <input type="hidden" name="amount" value={changed ? agreed : ''} />
+            <div className="relative">
+                <RupeePrefix />
+                <Input
+                    id="guarantee-amount"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    step="0.01"
+                    value={agreed ?? String(calculated)}
+                    onChange={(e) => setAgreed(e.target.value)}
+                    className={cn(moneyInputClass, 'h-14 text-2xl md:text-2xl')}
+                />
+            </div>
+            <p className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground tabular-nums">
+                <span>
+                    {t('Calculated: :quantity × :rate = :amount', {
+                        quantity: formatQty(type, payable),
+                        rate: rateText(type, item.rate ?? 0),
+                        amount: formatRupees(calculated),
+                    })}
+                </span>
+                {changed && (
+                    <button
+                        type="button"
+                        onClick={() => setAgreed(null)}
+                        className="font-semibold text-primary underline underline-offset-2"
+                    >
+                        {t('Use the calculated amount')}
+                    </button>
+                )}
+            </p>
+        </Field>
+    );
+}
+
+/**
+ * Finished guarantees with the whole sum: picked, where it went, and the amount.
+ * Each can be corrected, and paid.
+ */
+export function GuaranteeClaims({
+    items,
+    onCorrect,
+    onPay,
+}: {
+    items: Pickup[];
+    onCorrect: (item: Pickup) => void;
+    onPay: (item: Pickup) => void;
+}) {
+    if (items.length === 0) {
+        return null;
+    }
+
+    return (
+        <Panel>
+            <PanelHeader
+                title={t('Guarantee claims')}
+                description={t(
+                    'What was picked, where it went, and what the vendor gets for it.',
+                )}
+            />
+            <ul className="mt-4 divide-y border-t">
+                {items.map((item) => {
+                    const type = item.poultry_type;
+                    const claim = item.guarantee;
+                    const calculated = item.payable_quantity * (item.rate ?? 0);
+
+                    return (
+                        <li
+                            key={item.id}
+                            className="grid gap-3 px-4 py-4 sm:px-6"
+                        >
+                            <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-base font-bold">
+                                    {item.vendor.name}
+                                </p>
+                                <TypeBadge type={type} />
+                                <span className="text-sm text-muted-foreground">
+                                    {[
+                                        item.plan_date &&
+                                            formatDayShort(item.plan_date),
+                                        item.trip?.driver.name,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' · ')}
+                                </span>
+                            </div>
+                            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                                {[
+                                    [t('Picked'), item.collected_quantity ?? 0],
+                                    [t('Delivered'), claim?.delivered ?? 0],
+                                    [
+                                        t('In the warehouse'),
+                                        claim?.warehouse ?? 0,
+                                    ],
+                                    [t('Dead / lost'), claim?.died ?? 0],
+                                    [t('Given back'), claim?.given_back ?? 0],
+                                ].map(([label, value]) => (
+                                    <div
+                                        key={label}
+                                        className="rounded-xl bg-muted/60 px-3 py-2"
+                                    >
+                                        <dt className="text-xs text-muted-foreground">
+                                            {label}
+                                        </dt>
+                                        <dd className="font-bold tabular-nums">
+                                            {formatQty(type, Number(value))}
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <div className="min-w-0 flex-1 basis-48">
+                                    <p className="text-lg font-bold tabular-nums">
+                                        {t('Total amount: :amount', {
+                                            amount: formatRupees(
+                                                item.payable_amount,
+                                            ),
+                                        })}
+                                    </p>
+                                    <p className="text-sm text-muted-foreground tabular-nums">
+                                        {t(
+                                            'Calculated: :quantity × :rate = :amount',
+                                            {
+                                                quantity: formatQty(
+                                                    type,
+                                                    item.payable_quantity,
+                                                ),
+                                                rate: rateText(
+                                                    type,
+                                                    item.rate ?? 0,
+                                                ),
+                                                amount: formatRupees(
+                                                    calculated,
+                                                ),
+                                            },
+                                        )}
+                                    </p>
+                                </div>
+                                <Button
+                                    variant="outline"
+                                    onClick={() => onCorrect(item)}
+                                    className="h-11 rounded-xl px-5 font-bold"
+                                >
+                                    <Pencil />
+                                    {t('Edit')}
+                                </Button>
+                                <Button
+                                    onClick={() => onPay(item)}
+                                    className="h-11 rounded-xl px-5 font-bold"
+                                >
+                                    <ArrowUpRight />
+                                    {t('Pay')}
+                                </Button>
+                            </div>
+                        </li>
+                    );
+                })}
+            </ul>
+        </Panel>
     );
 }
 
@@ -291,7 +587,7 @@ export function OpenGuarantees({
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
                 {t(
-                    'This is not in what we owe yet. Finish it to know what to pay the vendor.',
+                    'This is not in the payables yet. Finish it to know what to pay the vendor.',
                 )}
             </p>
             <ul className="mt-3 grid gap-2">

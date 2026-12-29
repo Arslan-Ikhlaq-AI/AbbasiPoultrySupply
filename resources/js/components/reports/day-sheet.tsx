@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
+import { Section } from '@/components/settlements/settlement-ui';
 import { formatNumber } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { POULTRY, POULTRY_TYPES } from '@/lib/poultry';
+import { POULTRY, POULTRY_TYPES, UNIT_HEADING } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
 import { cn } from '@/lib/utils';
 
@@ -32,223 +33,270 @@ export type DaySheetData = {
     };
 };
 
-const line = 'border-[#14245c] dark:border-blue-200/50';
-const cell = cn('border px-2 py-2 text-center sm:px-3', line);
-const head = cn(cell, 'bg-[#eef1f8] font-bold dark:bg-white/5');
+const cell = 'px-4 py-2.5 sm:px-5 print:px-3 print:py-1';
+const middle = cn(cell, 'text-center');
+const end = cn(cell, 'text-end whitespace-nowrap');
+const headRow = 'border-b bg-muted/50 text-xs text-muted-foreground';
 
-/** One day on one sheet of paper. The PDF is the same: views/pdf/day-sheets.blade.php. */
+/** One day in full. The PDF shows the same: views/pdf/day-sheets.blade.php. */
 export function DaySheet({ sheet }: { sheet: DaySheetData }) {
     const { bought, customers, loss, expenses, totals } = sheet;
     const net = totals.net_profit;
 
     return (
-        <article className="mx-auto w-full max-w-4xl rounded-2xl border bg-card p-4 text-[#14245c] tabular-nums shadow-card sm:p-10 dark:text-blue-100">
-            <h2
-                className={cn(
-                    'mx-auto w-fit border-b-2 px-3 pb-2 text-center text-2xl font-bold sm:text-3xl',
-                    line,
-                )}
-            >
-                {t('Day by day summary')}
-            </h2>
+        <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6 tabular-nums print:block print:space-y-4">
+            <div className="grid items-start gap-6 lg:grid-cols-[1fr_1.6fr] print:grid-cols-[1fr_1.6fr] print:gap-4">
+                <Section title={t('Day by day summary')}>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3 px-5 py-4 text-sm sm:px-6">
+                        <Info label={t('Date')}>
+                            {sheet.date.split('-').reverse().join('-')}
+                        </Info>
+                        <Info label={t('Sale rate')}>
+                            {sheet.sale_rates.length === 0
+                                ? '-'
+                                : sheet.sale_rates.map((r) => (
+                                      <span key={r.type} className="block">
+                                          {sheet.sale_rates.length > 1 &&
+                                              `${POULTRY[r.type].label} `}
+                                          {formatNumber(r.rate)}
+                                      </span>
+                                  ))}
+                        </Info>
+                        <Info label={t('Vehicle')}>
+                            {sheet.vehicles.join(', ') || '-'}
+                        </Info>
+                    </dl>
+                </Section>
 
-            <div className="mt-7 grid items-start gap-6 md:grid-cols-[1fr_1.25fr]">
-                <dl className="grid grid-cols-[auto_1fr] gap-x-5 gap-y-3">
-                    <Info label={t('Date')}>
-                        {sheet.date.split('-').reverse().join('-')}
-                    </Info>
-                    <Info label={t('Sale rate')}>
-                        {sheet.sale_rates.length === 0
-                            ? '-'
-                            : sheet.sale_rates.map((r) => (
-                                  <span key={r.type} className="block">
-                                      {sheet.sale_rates.length > 1 &&
-                                          `${POULTRY[r.type].label} `}
-                                      {formatNumber(r.rate)}
-                                  </span>
-                              ))}
-                    </Info>
-                    <Info label={t('Vehicle')}>
-                        {sheet.vehicles.join(', ') || '-'}
-                    </Info>
-                </dl>
+                <Section title={t('Purchases')}>
+                    <div className="overflow-x-auto print:overflow-visible">
+                        <table className="w-full text-sm">
+                            <thead className={headRow}>
+                                <tr>
+                                    <th className={cell} />
+                                    <TypeHeads />
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                                <tr>
+                                    <RowHead>{t('Supplier')}</RowHead>
+                                    {POULTRY_TYPES.map((p) => (
+                                        <td key={p.value} className={middle}>
+                                            {bought[p.value]?.suppliers.map(
+                                                (name) => (
+                                                    <span
+                                                        key={name}
+                                                        className="block"
+                                                    >
+                                                        {name}
+                                                    </span>
+                                                ),
+                                            )}
+                                        </td>
+                                    ))}
+                                </tr>
+                                <tr>
+                                    <RowHead>{t('Weight')}</RowHead>
+                                    {POULTRY_TYPES.map((p) => (
+                                        <td key={p.value} className={middle}>
+                                            {bought[p.value]?.weight}
+                                        </td>
+                                    ))}
+                                </tr>
+                                <tr>
+                                    <RowHead>{t('Amount')}</RowHead>
+                                    {POULTRY_TYPES.map((p) => {
+                                        const row = bought[p.value];
 
-                <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-sm">
-                        <thead>
+                                        return (
+                                            <td
+                                                key={p.value}
+                                                className={middle}
+                                            >
+                                                {row &&
+                                                    formatNumber(row.amount)}
+                                            </td>
+                                        );
+                                    })}
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </Section>
+            </div>
+
+            <Section title={t('Customers')} className="print:break-inside-auto">
+                <div className="overflow-x-auto print:overflow-visible">
+                    <table className="w-full text-sm">
+                        <thead className={headRow}>
                             <tr>
-                                <th className={head} />
-                                {POULTRY_TYPES.map((p) => (
-                                    <th key={p.value} className={head}>
-                                        {p.label}
-                                    </th>
-                                ))}
+                                <th className={cn(cell, 'w-[38%] text-start')}>
+                                    {t('Customer')}
+                                </th>
+                                <TypeHeads />
+                                <th className={end}>{t('Amount')}</th>
                             </tr>
                         </thead>
-                        <tbody>
-                            <tr>
-                                <th className={cell}>{t('Supplier')}</th>
-                                {POULTRY_TYPES.map((p) => (
-                                    <td key={p.value} className={cell}>
-                                        {bought[p.value]?.suppliers.map(
-                                            (name) => (
-                                                <span
-                                                    key={name}
-                                                    className="block"
-                                                >
-                                                    {name}
-                                                </span>
-                                            ),
+                        <tbody className="divide-y">
+                            {customers.map((c) => (
+                                <tr
+                                    key={c.id}
+                                    className="print:break-inside-avoid"
+                                >
+                                    <td className={cn(cell, 'font-medium')}>
+                                        {c.name}
+                                    </td>
+                                    {POULTRY_TYPES.map((p) => (
+                                        <td key={p.value} className={middle}>
+                                            {c.quantities[p.value]}
+                                        </td>
+                                    ))}
+                                    <td className={cn(end, 'font-semibold')}>
+                                        {formatNumber(c.amount)}
+                                    </td>
+                                </tr>
+                            ))}
+                            {customers.length === 0 && (
+                                <tr>
+                                    <td
+                                        className={cn(
+                                            middle,
+                                            'py-6 text-muted-foreground',
+                                        )}
+                                        colSpan={5}
+                                    >
+                                        {t(
+                                            'Nothing was delivered on this day.',
                                         )}
                                     </td>
-                                ))}
-                            </tr>
+                                </tr>
+                            )}
+                        </tbody>
+                        {/* A row group on paper, so it is not repeated on every page */}
+                        <tfoot className="border-t-2 bg-muted/40 font-bold print:table-row-group">
                             <tr>
-                                <th className={cell}>{t('Weight')}</th>
+                                <td className={cell}>{t('Loss')}</td>
                                 {POULTRY_TYPES.map((p) => (
-                                    <td key={p.value} className={cell}>
-                                        {bought[p.value]?.weight}
+                                    <td key={p.value} className={middle}>
+                                        {loss.quantities[p.value]}
                                     </td>
                                 ))}
+                                <td className={end}>
+                                    {loss.amount > 0 &&
+                                        formatNumber(loss.amount)}
+                                </td>
                             </tr>
-                            <tr>
-                                <th className={cell}>{t('Amount')}</th>
-                                {POULTRY_TYPES.map((p) => {
-                                    const row = bought[p.value];
-
-                                    return (
-                                        <td key={p.value} className={cell}>
-                                            {row && formatNumber(row.amount)}
-                                        </td>
-                                    );
-                                })}
-                            </tr>
-                        </tbody>
+                        </tfoot>
                     </table>
                 </div>
-            </div>
+            </Section>
 
-            <div className="mt-7 overflow-x-auto">
-                <table className="w-full border-collapse">
-                    <thead>
-                        <tr>
-                            <th className={cn(head, 'w-[38%]')}>
-                                {t('Customer')}
-                            </th>
-                            {POULTRY_TYPES.map((p) => (
-                                <th key={p.value} className={head}>
-                                    {p.label}
-                                </th>
-                            ))}
-                            <th className={head}>{t('Amount')}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {customers.map((c) => (
-                            <tr key={c.id}>
-                                <td className={cell}>{c.name}</td>
-                                {POULTRY_TYPES.map((p) => (
-                                    <td key={p.value} className={cell}>
-                                        {c.quantities[p.value]}
-                                    </td>
-                                ))}
-                                <td className={cell}>
-                                    {formatNumber(c.amount)}
-                                </td>
-                            </tr>
+            <div className="grid items-start gap-6 md:grid-cols-2 print:break-inside-avoid print:grid-cols-2 print:gap-4">
+                <Section title={t('Expenses')}>
+                    <dl className="px-5 py-3 text-sm sm:px-6">
+                        {expenses.map((e) => (
+                            <Sum key={e.id} label={e.name} value={e.amount} />
                         ))}
-                        {customers.length === 0 && (
-                            <tr>
-                                <td className={cell} colSpan={5}>
-                                    {t('Nothing was delivered on this day.')}
-                                </td>
-                            </tr>
-                        )}
-                        <tr className="font-bold">
-                            <td className={cell}>{t('Loss')}</td>
-                            {POULTRY_TYPES.map((p) => (
-                                <td key={p.value} className={cell}>
-                                    {loss.quantities[p.value]}
-                                </td>
-                            ))}
-                            <td className={cell}>
-                                {loss.amount > 0 && formatNumber(loss.amount)}
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                        <Sum label={t('Total')} value={totals.expense} strong />
+                    </dl>
+                </Section>
 
-            <section className="mt-9 sm:max-w-sm">
-                <h3
-                    className={cn(
-                        'w-fit border-b-2 pe-3 pb-1 text-xl font-bold',
-                        line,
-                    )}
-                >
-                    {t('Expenses')}:
-                </h3>
-                <dl className="mt-3">
-                    {expenses.map((e) => (
-                        <div
-                            key={e.id}
-                            className="flex justify-between gap-4 px-3 py-2"
-                        >
-                            <dt>{e.name}</dt>
-                            <dd>{formatNumber(e.amount)}</dd>
-                        </div>
-                    ))}
-                    <div
+                <Section title={t('Profit / Loss')}>
+                    <dl className="px-5 py-3 text-sm sm:px-6">
+                        <Sum label={t('Total sale')} value={totals.sale} />
+                        <Sum
+                            label={t('Total purchase')}
+                            value={totals.purchase}
+                        />
+                        <Sum
+                            label={t('Gross profit')}
+                            value={totals.gross_profit}
+                        />
+                        <Sum label={t('Expense')} value={totals.expense} />
+                    </dl>
+                    <p
                         className={cn(
-                            'flex justify-between gap-4 border-y px-3 py-2.5 text-lg font-bold',
-                            line,
+                            'flex justify-between gap-4 border-t-2 px-5 py-4 text-lg font-bold sm:px-6 print:py-2',
+                            net > 0 &&
+                                'bg-status-good/[0.07] text-status-good-text',
+                            net < 0 &&
+                                'bg-status-critical/[0.07] text-status-critical-text',
                         )}
                     >
-                        <dt>{t('Total')}</dt>
-                        <dd>{formatNumber(totals.expense)}</dd>
-                    </div>
-                </dl>
-            </section>
+                        <span>
+                            {net > 0
+                                ? t('Profit')
+                                : net < 0
+                                  ? t('Loss')
+                                  : t('Profit / Loss')}
+                        </span>
+                        <span>{formatNumber(Math.abs(net))}</span>
+                    </p>
+                </Section>
+            </div>
+        </div>
+    );
+}
 
-            <section className="mt-9 grid items-end gap-6 sm:grid-cols-2">
-                <dl className="grid grid-cols-[1fr_auto_1fr] gap-y-3">
-                    <Sum label={t('Total sale')} value={totals.sale} />
-                    <Sum label={t('Total purchase')} value={totals.purchase} />
-                    <Sum
-                        label={t('Gross profit')}
-                        value={totals.gross_profit}
-                    />
-                    <Sum label={t('Expense')} value={totals.expense} />
-                </dl>
-                <p
-                    className={cn(
-                        'rounded-xl border-2 px-4 py-4 text-center text-lg font-bold',
-                        line,
-                    )}
-                >
-                    {t('Profit / Loss')} : {formatNumber(Math.abs(net))}{' '}
-                    {net > 0 ? t('Profit') : net < 0 ? t('Loss') : ''}
-                </p>
-            </section>
-        </article>
+/** Broiler in maund, breeder in kg, layer in pieces: the unit is said here, not on every line. */
+function TypeHeads() {
+    return POULTRY_TYPES.map((p) => (
+        <th key={p.value} className={middle}>
+            <span className="inline-flex items-center gap-1.5 text-foreground">
+                <span
+                    className={cn('size-2 rounded-full', p.dot)}
+                    aria-hidden="true"
+                />
+                {p.label}
+            </span>
+            <span className="block font-medium">
+                {UNIT_HEADING[p.tradeUnit]}
+            </span>
+        </th>
+    ));
+}
+
+function RowHead({ children }: { children: ReactNode }) {
+    return (
+        <th
+            scope="row"
+            className={cn(
+                cell,
+                'text-start text-xs font-semibold text-muted-foreground',
+            )}
+        >
+            {children}
+        </th>
     );
 }
 
 function Info({ label, children }: { label: string; children: ReactNode }) {
     return (
         <>
-            <dt className="font-bold">{label}:</dt>
-            <dd>{children}</dd>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="font-semibold">{children}</dd>
         </>
     );
 }
 
-function Sum({ label, value }: { label: string; value: number }) {
+function Sum({
+    label,
+    value,
+    strong = false,
+}: {
+    label: string;
+    value: number;
+    strong?: boolean;
+}) {
     return (
-        <>
-            <dt className="font-bold">{label}</dt>
-            <span aria-hidden="true">:</span>
-            <dd className="text-end">{formatNumber(value)}</dd>
-        </>
+        <div
+            className={cn(
+                'flex justify-between gap-4 py-2 print:py-1',
+                strong && 'border-t pt-3 text-base font-bold',
+            )}
+        >
+            <dt className={cn(!strong && 'text-muted-foreground')}>{label}</dt>
+            <dd>{formatNumber(value)}</dd>
+        </div>
     );
 }

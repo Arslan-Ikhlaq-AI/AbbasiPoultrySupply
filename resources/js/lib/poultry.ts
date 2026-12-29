@@ -93,6 +93,13 @@ export const UNIT_LABEL: Record<Unit, string> = {
     piece: t('pcs'),
 };
 
+/** Under a type's name at the top of a column. */
+export const UNIT_HEADING: Record<Unit, string> = {
+    kg: t('Kg'),
+    maund: t('Maund'),
+    piece: t('Pieces'),
+};
+
 // 3 decimals: one kg is 0.025 maund.
 const number = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
 
@@ -183,6 +190,20 @@ export function formatWeighedQty(
     return factor(type) === 1 || !quantity
         ? text
         : `${text} (${formatBaseQty(type, weight)})`;
+}
+
+/**
+ * Broiler as maund / kg, "10 / 400", for under a "Maund / Kg" heading
+ * (MaundKgHeading). `weight` is the kg to show. Other types keep their unit: "50 kg".
+ */
+export function formatSlashQty(
+    type: PoultryType,
+    quantity: number,
+    weight: number = quantity,
+): string {
+    return factor(type) === 1
+        ? formatQty(type, quantity)
+        : `${number.format(toTrade(type, quantity))} / ${number.format(weight)}`;
 }
 
 /** Said where both weights show: "1 maund is 40 kg from the vendor and 38 kg to the customer." */

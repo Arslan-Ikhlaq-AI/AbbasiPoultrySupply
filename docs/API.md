@@ -114,10 +114,13 @@ of an order from the item's `kg_per_maund` (or read `delivery_weight`), never fr
 - A customer who writes kg on WhatsApp means weight in the hand: `ORDER BROILER 190 KG` is 5 maund
   (for a customer who gets 38 kg a maund; their own kg per maund is used).
 
-**A bill typed by hand.** `POST /orders/{id}/deliver` (office only) takes `"manual_bill": true, "bill_amount": 50000`: the
+**A bill typed by hand.** `POST /orders/{id}/deliver` and `POST /driver/orders/{id}/deliver` take `"manual_bill": true, "bill_amount": 50000`: the
 customer owes that amount, whatever the rate and weight say. `"manual_bill": false` puts the order back to the rate;
 leave it out to keep what was set. Orders show it in `manual_amount` (`null` = by the rate) and what the rates give in
-`rate_amount`. A driver cannot change it.
+`rate_amount`. A driver can type it only while delivering; afterwards only the office can change it.
+
+**The rate at the door.** An item in the same call may carry `rate` (per kg / piece, before the discount). Leave it out to
+keep the order's rate. A change is written in the activity log.
 
 **Delivering by the scale.** In `POST /driver/orders/{id}/deliver` (and `POST /orders/{id}/deliver`) an item may carry
 `delivered_weight` instead of `delivered_quantity`: the kg on the customer's scale. The bill follows what was handed
@@ -130,7 +133,12 @@ over, less or more than the order.
 
 `nothing_left: true` says the vehicle had no more of that type. What the trip still shows of it (8 kg here) is saved
 as a loss with a reason that starts with `Weight loss`, at once, and the vehicle is empty. Leave it out when the rest
-is still on the vehicle: that is weighed when the trip ends. In `POST /driver/trips/{id}/end` an item may carry
+is still on the vehicle. To save another loss, add `"lost_weight": 6` (kg on the scale): exactly that is lost and the rest
+stays on the vehicle. It works the same when the customer got as much as they ordered or more: 3 maund (114 kg) on the
+vehicle, the last customer ordered 1 and took all 100 kg on the scale, so `"delivered_weight": 100, "nothing_left": true`
+saves 14 kg as weight loss. A driver cannot lose more than is left after the delivery (`422`).
+When an earlier customer got extra (8 maund ordered, 7.5 left because 0.5 went to another stop) and all 7.5 are given,
+nothing is left, so nothing is lost: do not ask for `nothing_left` then. What stays is weighed when the trip ends. In `POST /driver/trips/{id}/end` an item may carry
 `weight` (kg on the scale as it came off) instead of `quantity`; what is missing is saved as weight loss as well.
 
 In `vehicle_stock.types[]`, `standard_loss` is the kg between what was collected or loaded (40 a maund of broiler) and
@@ -356,7 +364,7 @@ Order `status` values: `needs_confirmation`, `pending`, `collected` (collected f
 | Endpoint                            | Body                                                                          | Result                                                                                                                                                                   |
 | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /driver/pickups/{id}/collect` | `{"poultry_type": "broiler", "quantity": 298, "unit": "kg", "note": null}`    | Pickup becomes `collected`; the purchase is recorded; the stock is on the vehicle. When all the driver's pickups are collected, their waiting orders become `collected`. |
-| `POST /driver/pickups/{id}/guarantee` | `{"poultry_type": "broiler", "died": 1, "died_unit": "maund", "given_back": 2, "given_back_unit": "maund"}` | Finishes a pickup taken [on guarantee](#on-guarantee). |
+| `POST /driver/pickups/{id}/guarantee` | `{"poultry_type": "layer", "delivered": 90, "warehouse": 5, "died": 5, "given_back": 0}` (each with an optional `_unit`) | Finishes a pickup taken [on guarantee](#on-guarantee). |
 | `POST /driver/orders/{id}/start`    | none                                                                          | Order becomes `in_transit`                                                                                                                                               |
 | `POST /driver/orders/{id}/deliver`  | see below                                                                     | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
 | `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                               | Order becomes `failed`                                                                                                                                                   |
@@ -394,7 +402,10 @@ One call ends the trip, and an ended trip never has stock on it:
 ```
 
 - Leave `items` out to deliver exactly what was ordered.
-- `amount_collected` is the money taken on the spot (0 if the customer pays later). `method`: `cash`, `bank`, `online`, `cheque`.
+- A driver cannot deliver more than is on the vehicle (`on_vehicle` in `vehicle_stock.types[]`). More answers `422`, and
+  nothing is saved: `Only 1 maund (38 kg) of Broiler is left in the vehicle. You cannot deliver 2 maund (76 kg).` The office
+  (`POST /orders/{id}/deliver`) has no such limit.
+- `amount_collected` is the money taken on the spot (0 if the customer pays later). `method`: `cash`, `easypaisa`, `jazzcash`, `bank`, `cheque` (`online`, the old "JazzCash / Easypaisa", is still accepted from old apps).
 - `partial`: leave `null` and the server decides. Weighed birds within 5% of the ordered weight count as a full delivery; pieces must match exactly. Send `true`/`false` to decide yourself.
 - The bill is delivered quantity x rate. The response is the order with `total_amount`, `paid_amount`, `outstanding` and `payment_status` (`unpaid`, `partial`, `paid`).
 
@@ -464,7 +475,7 @@ A plan is addressed by its date. It is created the first time you touch it.
 | `POST /purchase-plans/{date}/send`       | Not needed any more (see below). Still answers: sends what is ready, and refuses if a pickup has no driver or rate |
 | `POST /purchase-plans/{date}/reopen`     | Back to draft. Pickups already with the drivers stay with them                                                     |
 | `POST /purchase-plan-items/{id}/collect` | `poultry_type`, `quantity`, `unit`: same as the driver's "collect", for the office                                 |
-| `POST /purchase-plan-items/{id}/guarantee` | `poultry_type`, `died`, `died_unit`, `given_back`, `given_back_unit`: finish a pickup taken on guarantee (see below) |
+| `POST /purchase-plan-items/{id}/guarantee` | `poultry_type`, `delivered`, `warehouse`, `died`, `given_back` (each with an optional `_unit`), `amount`: finish a pickup taken on guarantee (see below) |
 | `POST /purchase-plan-items/{id}/undo`    | Undo a collection entered by mistake                                                                               |
 
 Splitting a purchase is just several items of the same type: 300 kg from one vendor and 200 kg from another.
@@ -475,14 +486,21 @@ Splitting a purchase is just several items of the same type: 300 kg from one ven
 
 ### On guarantee
 
-A vendor can give weak or ill birds "on guarantee": sell them, and pay only for what was delivered. Send
+A vendor can give weak or ill birds "on guarantee": sell them, and pay only for what was delivered or kept. Send
 `"on_guarantee": true` when adding or changing a pickup, or when collecting it (left out = as it was planned).
 
 - Once collected, the birds are on the vehicle as usual, but the vendor is owed nothing: `payable_quantity` is 0
-  and `guarantee` is `{"finished": false, "died": 0, "given_back": 100, "open_orders": 0}`. The two quantities are a
-  suggestion from what the trip shows (kg or pieces).
-- `POST .../guarantee` finishes it. The vendor is then owed for collected - died - given back, at the pickup's rate.
-  Send it again to correct the figures. It can be done before or after the trip ends.
+  and `guarantee` is `{"finished": false, "delivered": 90, "warehouse": 0, "died": 0, "given_back": 10, "left": 10,
+  "open_orders": 0, "agreed_amount": null}`. The quantities are a suggestion from what the trip shows (kg or pieces).
+  `left` is what somebody has to place; `given_back` repeats it for older app versions.
+- `POST .../guarantee` finishes it. The vendor is then owed for `delivered` + `warehouse`, at the pickup's rate
+  (`payable_quantity`, `payable_amount`). `delivered` left out = all that is left. Together the quantities cannot be
+  more than was collected. Send it again to correct the figures. It can be done before or after the trip ends.
+- `amount` (office only) is what was agreed with the vendor instead: `null` = calculated, left out = as it was.
+- `warehouse` moves the birds into the warehouse (`returned`). Unloaded there already: nothing moves. Written off when
+  the trip ended: an `adjustment` puts them back.
+- `GET /driver/tasks` lists them per trip in `guarantees`, for the last driver of the vehicle, also those the drivers
+  before collected. Each of these drivers may finish them.
 - Birds given back show as the stock movement `vendor_return`; dead ones as `loss`. Birds that are off the stock
   already (written off when the trip ended, or dead at the customer) are not taken off a second time.
 
@@ -636,14 +654,14 @@ created date up to its delivery date.
 
 | Endpoint                                             | Notes                                                                                           |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `GET /payments/outstanding`                          | Customers who owe money, biggest first, each with unpaid `deliveries` and `opening_outstanding` |
+| `GET /payments/outstanding`                          | Customers who owe money, in delivery route order, each with unpaid `deliveries` and `opening_outstanding` |
 | `POST /payments`                                     | `customer_id`, `amount`, `order_id` (optional), `paid_on` (default today), `method`, `note`     |
 | `GET /payments?date=&from=&to=&customer_id=&source=` | `source`: `delivery` (taken by the driver) or `collection` (collected later by the accountant)  |
 | `DELETE /payments/{id}`                              | Owner only. The amount goes back on the delivery.                                               |
 
 One collection can pay off several deliveries. The money is used in this order: the delivery named by
-`order_id` (if any), the customer's opening balance, the oldest unpaid deliveries, and anything left is kept as
-an advance. Each part is its own payment row; all rows of one collection share a `receipt`.
+`order_id` (if any), unpaid deliveries from before `paid_on` (oldest first), the customer's opening balance, the
+deliveries of `paid_on` itself, and anything left is kept as an advance. Each part is its own payment row; all rows of one collection share a `receipt`.
 
 ```json
 // POST /payments  {"customer_id": 1, "amount": 30000}      (the customer owed 50,000)
@@ -683,14 +701,15 @@ Day 1 the drivers deliver and take what customers pay at the door. Day 2 the acc
   `orders` (that day's deliveries with `items`, `driver`, `total`, `paid_driver`, `paid_office`, `waiting`,
   `outstanding`), `day.status` (`paid_to_driver`, `closed`, `partial`, `unpaid`), `earlier` (their other
   deliveries not fully paid, oldest first), `opening_outstanding` and `balance` (everything owed now).
-- `others`: every other customer who still owes, biggest balance first, with `earlier`, `opening_outstanding`
+- `others`: every other customer who still owes, in delivery route order, with `earlier`, `opening_outstanding`
   and `last_delivery`.
 - `drivers.rows`: money each driver took at the door on `date`, and `handed_over` once the driver
   settlement for that day is settled (`null` before).
 - `totals`: `sales`, `paid_driver`, `day_outstanding`, `earlier_outstanding`, `others_outstanding`,
   `all_outstanding`, `collected_today`, …
 
-To collect, `POST /payments` with the `order_id`. Paid in full, the delivery is closed
+To collect towards the total, `POST /payments` without an `order_id`; to pay one delivery first, send its
+`order_id`. Paid in full, the delivery is closed
 (`outstanding` 0); part paid, it stays in the list with what is left until it is paid.
 
 ## 11. Warehouse stock and bulk purchases

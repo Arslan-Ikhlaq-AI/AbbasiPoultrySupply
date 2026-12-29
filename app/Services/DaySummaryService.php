@@ -32,6 +32,7 @@ class DaySummaryService
     public function __construct(
         private readonly SettlementService $settlements,
         private readonly CashService $cash,
+        private readonly MoneyService $money,
     ) {}
 
     /**
@@ -53,6 +54,7 @@ class DaySummaryService
             'day' => $summary,
             // Previous cash + the cash of the day = total cash.
             'balance' => $this->cash->day($date),
+            'accounts' => $this->money->accounts($date, $date),
             'types' => $this->types($date),
             // The driver settlement: what each driver picked up and delivered.
             'delivered' => [
@@ -92,6 +94,7 @@ class DaySummaryService
         $payments = Payment::query()
             ->with('customer:id,name,area', 'order:id,delivery_date', 'order.trip.driver:id,name', 'collector:id,name')
             ->where('paid_on', $date)
+            ->byCustomerRoute()
             ->orderBy('id')
             ->get();
 

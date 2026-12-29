@@ -372,14 +372,14 @@ function DeadBirdsFields({
                           )
                         : order.paid > 0
                           ? t(
-                                'Already paid :paid. The customer still owes :owes for this delivery.',
+                                'Already paid :paid. Still receivable for this delivery: :owes.',
                                 {
                                     paid: formatRupees(order.paid),
                                     owes: formatRupees(Math.round(owes)),
                                 },
                             )
                           : t(
-                                'Not paid yet. The customer will owe :owes for this delivery.',
+                                'Not paid yet. Receivable for this delivery: :owes.',
                                 { owes: formatRupees(Math.round(owes)) },
                             )}
                 </p>

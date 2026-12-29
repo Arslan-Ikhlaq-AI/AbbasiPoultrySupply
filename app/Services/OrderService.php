@@ -632,6 +632,8 @@ class OrderService
      * @param  list<int>  $emptied  order item ids of which the driver gave all that was in the vehicle:
      *                              what the trip still shows of that type is not there, so it is weight loss
      * @param  float|false|null  $bill  the bill typed by hand; null = by the rates; false = leave it as it was set on the order
+     * @param  array<int, float>  $rates  order item id => rate per kg / piece agreed at the door (missing = the order's rate)
+     * @param  array<int, float>  $losses  order item id => weight loss typed by hand, for lines in $emptied (missing = all the trip still shows)
      */
     public function deliver(
         Order $order,
@@ -643,6 +645,8 @@ class OrderService
         ?bool $partial = null,
         array $emptied = [],
         float|false|null $bill = false,
+        array $rates = [],
+        array $losses = [],
     ): Order {
         if ($order->status === OrderStatus::NeedsConfirmation) {
             throw new BusinessRuleException(__('Check and confirm this order before delivering it.'));
@@ -657,8 +661,9 @@ class OrderService
         }
 
         $manualBefore = $order->manual_amount;
+        $changed = [];
 
-        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied, $bill) {
+        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied, $bill, $rates, $losses, &$changed) {
             $order->load('items', 'customer');
             $short = false;
 
@@ -667,6 +672,16 @@ class OrderService
                 $rate = $item->rate !== null
                     ? (float) $item->rate
                     : (SellingRate::rateFor($item->poultry_type, $order->delivery_date) ?? 0.0);
+                $agreed = isset($rates[$item->id]) ? round($rates[$item->id], 4) : $rate;
+
+                if ($agreed !== $rate) {
+                    if ($agreed < (float) $item->discount) {
+                        throw new BusinessRuleException(__('The discount cannot be more than the rate.'));
+                    }
+
+                    $changed[] = ['type' => $item->poultry_type->value, 'before' => $rate, 'after' => $agreed];
+                    $rate = $agreed;
+                }
 
                 $item->update(['delivered_quantity' => $delivered, 'rate' => $rate]);
                 $short = $short || $this->isShort($item, $delivered);
@@ -693,7 +708,7 @@ class OrderService
                 $this->stock->syncDelivery($order, $item, $by);
             }
 
-            $this->loseWhatTheVehicleDidNotHave($order, $emptied, $by);
+            $this->loseWhatTheVehicleDidNotHave($order, $emptied, $losses, $by);
 
             if ($amountCollected > 0) {
                 $this->payments->collect(
@@ -712,6 +727,10 @@ class OrderService
         $order->refresh()->load('customer', 'items', 'trip.driver', 'trip.vehicle');
 
         $this->logBill($order, $manualBefore, $by);
+
+        if ($changed !== []) {
+            Activity::log('order.rates_changed', "Changed the rates on order {$order->number()} at the delivery", $order, ['rates' => $changed], $by);
+        }
 
         Activity::log(
             'order.delivered',
@@ -735,9 +754,13 @@ class OrderService
      * once, and the vehicle is empty. (Stock that really is left is weighed
      * when the vehicle is unloaded: see TripService::end.)
      *
+     * A loss typed by hand is saved as it was typed; what it leaves over stays
+     * on the vehicle.
+     *
      * @param  list<int>  $emptied  order item ids
+     * @param  array<int, float>  $losses  order item id => loss typed by hand, in kg / pieces as stored
      */
-    private function loseWhatTheVehicleDidNotHave(Order $order, array $emptied, ?User $by): void
+    private function loseWhatTheVehicleDidNotHave(Order $order, array $emptied, array $losses, ?User $by): void
     {
         $trip = $order->trip;
 
@@ -748,6 +771,12 @@ class OrderService
         // One loss per type, kept with the first line of that type.
         foreach ($order->items->whereIn('id', $emptied)->unique('poultry_type') as $item) {
             $left = $this->stock->tripBalance($trip, $item->poultry_type);
+            $typed = $losses[$item->id] ?? null;
+
+            // Typed in kg on the scale: a few grams of rounding must not stay on the vehicle.
+            if ($typed !== null && abs($typed - $left) > 0.02) {
+                $left = round($typed, 2);
+            }
 
             if ($left >= 0.01) {
                 $this->stock->loss(

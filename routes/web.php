@@ -17,7 +17,9 @@ use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FleetController;
 use App\Http\Controllers\FormLinks\CustomerOrderFormController;
 use App\Http\Controllers\FormLinks\VendorRateFormController;
+use App\Http\Controllers\FullDayReportController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\MoneyController;
 use App\Http\Controllers\OrderController;
 use App\Http\Controllers\PaymentController;
 use App\Http\Controllers\PurchasePlanController;
@@ -216,6 +218,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('payments/receipts/{receipt}/clear', [PaymentController::class, 'clear'])->where('receipt', '[A-Za-z0-9-]+')->name('payments.clear');
         Route::post('payments/receipts/{receipt}/bounce', [PaymentController::class, 'bounce'])->where('receipt', '[A-Za-z0-9-]+')->name('payments.bounce');
 
+        // Cash & bank: what each account has, every payment in and out, and moving money to the bank.
+        Route::get('money', [MoneyController::class, 'index'])->name('money.index');
+        Route::post('money/moves', [MoneyController::class, 'store'])->name('money.store');
+        Route::post('money/balance', [MoneyController::class, 'balance'])->name('money.balance');
+
         // Business expenses, kept day by day (deleting one is for the owner only, below).
         Route::get('expenses', [ExpenseController::class, 'index'])->name('expenses.index');
         Route::get('expenses/create', [ExpenseController::class, 'create'])->name('expenses.create');
@@ -242,6 +249,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Money in and out on one day: customers, previous cash, expenses, vendors, what remains.
         Route::get('reports/payments', [CashController::class, 'report'])->name('reports.payments');
         Route::get('reports/payments/pdf', [CashController::class, 'pdf'])->name('reports.payments-pdf');
+        // Payments and summary: the day by day summary on top, the payments report below, in one report and one PDF.
+        Route::get('reports/full-day', [FullDayReportController::class, 'index'])->name('reports.full-day');
+        Route::get('reports/full-day/pdf', [FullDayReportController::class, 'pdf'])->name('reports.full-day-pdf');
         Route::get('reports/summary/export', [SummaryReportController::class, 'export'])->name('reports.summary-export');
 
         // End-of-day settlement: one page for the drivers, one for the accounts.
@@ -263,6 +273,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('allow:admin')->group(function () {
         Route::delete('payments/{payment}', [PaymentController::class, 'destroy'])->name('payments.destroy');
         Route::delete('vendor-payments/{payment}', [VendorPaymentController::class, 'destroy'])->name('vendor-payments.destroy');
+        Route::delete('money/moves/{transfer}', [MoneyController::class, 'destroy'])->name('money.destroy');
         Route::delete('expenses/{expense}', [ExpenseController::class, 'destroy'])->name('expenses.destroy');
 
         Route::get('users', [UserController::class, 'index'])->name('users.index');

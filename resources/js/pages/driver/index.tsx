@@ -29,7 +29,10 @@ import type { TaskSummary } from '@/components/driver/task-header';
 import { VehicleStockDetails } from '@/components/driver/vehicle-stock';
 import type { VehicleStock } from '@/components/driver/vehicle-stock';
 import {
+    FinishGuaranteeButton,
     GuaranteeDialog,
+    GuaranteePill,
+    guaranteeText,
     GuaranteeToggle,
 } from '@/components/purchasing/guarantee';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
@@ -39,7 +42,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { addDays, formatDayLong, formatDayShort } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { formatQtyLong } from '@/lib/poultry';
+import { formatQty, formatQtyLong } from '@/lib/poultry';
 import { isOpenOrder, tripStops, truckPlace } from '@/lib/trip-route';
 import { cn } from '@/lib/utils';
 import { index as assignmentsIndex } from '@/routes/assignments';
@@ -56,6 +59,8 @@ type TripTasks = {
     vehicle_stock: VehicleStock;
     /** Who has the vehicle after this driver today: what is left stays on it for them. */
     next_driver: string | null;
+    /** Taken on guarantee on this vehicle today, also by the drivers before: gone through before the trip ends. */
+    guarantees: Pickup[];
     summary: TaskSummary;
 };
 
@@ -144,6 +149,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
         deliveries_later: later,
         vehicle_stock: stock,
         next_driver: handTo,
+        guarantees,
         summary,
     } = current;
     const left = stock.types
@@ -154,6 +160,8 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
         }));
     // With a driver after this one, nothing has to be unloaded.
     const unloading = left.length > 0 && !handTo;
+    // First say where the guarantee poultry went, then the trip can end.
+    const openGuarantees = guarantees.filter((p) => !p.guarantee?.finished);
 
     // In route order: only the first one can be worked on, the rest wait their turn.
     const todo = deliveries.filter(isOpenOrder);
@@ -211,20 +219,30 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                         />
                         {t('Everything is collected and delivered.')}
                     </h2>
+                    {guarantees.length > 0 && (
+                        <GuaranteesAtEnd
+                            items={guarantees}
+                            onOpen={setFinishing}
+                        />
+                    )}
                     <p className="text-base">
-                        {unloading
+                        {openGuarantees.length > 0
                             ? t(
-                                  'There is still :stock in the vehicle. Give it back in the warehouse and end the trip.',
-                                  { stock: stockText(left) },
+                                  'First finish the guarantee, then end the trip. If you cannot, end the trip and the office does it.',
                               )
-                            : left.length > 0
+                            : unloading
                               ? t(
-                                    ':stock stays in the vehicle for :name. End the trip to hand it over.',
-                                    { stock: stockText(left), name: handTo },
+                                    'There is still :stock in the vehicle. Give it back in the warehouse and end the trip.',
+                                    { stock: stockText(left) },
                                 )
-                              : t(
-                                    'The vehicle is empty. End the trip to clear it from your screen.',
-                                )}
+                              : left.length > 0
+                                ? t(
+                                      ':stock stays in the vehicle for :name. End the trip to hand it over.',
+                                      { stock: stockText(left), name: handTo },
+                                  )
+                                : t(
+                                      'The vehicle is empty. End the trip to clear it from your screen.',
+                                  )}
                     </p>
                     <Button
                         onClick={() => setEnding(true)}
@@ -309,6 +327,8 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                                         <DeliveryCard
                                             key={order.id}
                                             order={order}
+                                            stock={stock.types}
+                                            others={deliveries}
                                             onDeliver={() =>
                                                 setDelivering(order)
                                             }
@@ -404,7 +424,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                 }
             </FormDialog>
 
-            {/* Taken on guarantee: what died, what goes back */}
+            {/* Taken on guarantee: what was delivered, and where the rest went */}
             <GuaranteeDialog
                 item={finishing}
                 action={(id) => DriverController.finishGuarantee.form(id)}
@@ -417,6 +437,8 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                 order={delivering}
                 onClose={() => setDelivering(null)}
                 action={(id) => DriverController.deliver.form(id)}
+                stock={stock.types}
+                others={deliveries}
             />
 
             {/* Could not deliver */}
@@ -433,6 +455,66 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                 {(errors) => <FailFields error={errors.reason} />}
             </FormDialog>
         </Shell>
+    );
+}
+
+/** The end of the trip: every guarantee pickup with where it went, or the button to say it. */
+function GuaranteesAtEnd({
+    items,
+    onOpen,
+}: {
+    items: Pickup[];
+    onOpen: (item: Pickup) => void;
+}) {
+    return (
+        <ul className="grid gap-2">
+            {items.map((item) => (
+                <li
+                    key={item.id}
+                    className="grid gap-2 rounded-xl border bg-card p-3"
+                >
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-lg font-bold">
+                            {item.vendor.name}
+                        </span>
+                        <TypeBadge type={item.poultry_type} />
+                        <GuaranteePill />
+                    </div>
+                    <p className="text-base font-semibold tabular-nums">
+                        {t('Picked :quantity', {
+                            quantity: formatQtyLong(
+                                item.poultry_type,
+                                item.collected_quantity ?? 0,
+                            ),
+                        })}
+                    </p>
+                    <p className="text-base text-muted-foreground tabular-nums">
+                        {guaranteeText(item)}
+                        {!item.guarantee?.finished &&
+                            ` · ${t('Left: :quantity', {
+                                quantity: formatQty(
+                                    item.poultry_type,
+                                    item.guarantee?.left ?? 0,
+                                ),
+                            })}`}
+                    </p>
+                    {item.guarantee?.finished ? (
+                        <Button
+                            variant="outline"
+                            onClick={() => onOpen(item)}
+                            className="h-12 rounded-xl text-base font-bold"
+                        >
+                            {t('Correct the guarantee')}
+                        </Button>
+                    ) : (
+                        <FinishGuaranteeButton
+                            onClick={() => onOpen(item)}
+                            className="h-14 w-full text-lg"
+                        />
+                    )}
+                </li>
+            ))}
+        </ul>
     );
 }
 

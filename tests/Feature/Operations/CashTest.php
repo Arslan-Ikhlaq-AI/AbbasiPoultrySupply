@@ -151,7 +151,7 @@ class CashTest extends TestCase
 
     public function test_the_payments_report_counts_the_day_the_money_moved(): void
     {
-        [$ali, $babar] = Customer::factory()->count(2)->create();
+        [$ali, $babar] = Customer::factory()->count(2)->sequence(['route_position' => 1], ['route_position' => 2])->create();
         $vendor = Vendor::factory()->create(['name' => 'Bilal']);
         $pay = app(PaymentService::class);
 

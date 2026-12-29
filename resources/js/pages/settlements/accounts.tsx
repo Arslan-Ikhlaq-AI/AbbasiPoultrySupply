@@ -136,7 +136,7 @@ export default function AccountSettlement({
             <Section
                 title={t('Vendors')}
                 description={t(
-                    'What we bought from each vendor, what we paid them, and what we still owe.',
+                    'What we bought from each vendor, what we paid them, and what is still payable.',
                 )}
             >
                 {vendors.rows.length === 0 ? (
@@ -151,14 +151,14 @@ export default function AccountSettlement({
                                     <th className={th}>{t('Vendor')}</th>
                                     <th className={th}>{t('Bought')}</th>
                                     <th className={cn(th, num)}>
-                                        {t('Owed before')}
+                                        {t('Payable before')}
                                     </th>
                                     <th className={cn(th, num)}>
                                         {t('Bought for')}
                                     </th>
                                     <th className={cn(th, num)}>{t('Paid')}</th>
                                     <th className={cn(th, num)}>
-                                        {t('We still owe')}
+                                        {t('Still payable')}
                                     </th>
                                 </tr>
                             </thead>
@@ -228,7 +228,7 @@ export default function AccountSettlement({
             <Section
                 title={t('Customers')}
                 description={t(
-                    'What each customer was billed this day, what they paid, and what they still owe.',
+                    'What each customer was billed this day, what they paid, and what is still receivable.',
                 )}
             >
                 {customers.rows.length === 0 ? (
@@ -244,7 +244,7 @@ export default function AccountSettlement({
                                 <tr>
                                     <th className={th}>{t('Customer')}</th>
                                     <th className={cn(th, num)}>
-                                        {t('Owed before')}
+                                        {t('Receivable before')}
                                     </th>
                                     <th className={cn(th, num)}>
                                         {t('Billed')}
@@ -256,7 +256,7 @@ export default function AccountSettlement({
                                         {t('Paid to office')}
                                     </th>
                                     <th className={cn(th, num)}>
-                                        {t('Still owes')}
+                                        {t('Still receivable')}
                                     </th>
                                 </tr>
                             </thead>
@@ -539,6 +539,24 @@ function CashFlow({
                     strong
                 />
 
+                {(cash.expenses_other ?? 0) > 0 && (
+                    <FlowLine
+                        label={t('Expenses and salaries not paid in cash')}
+                        value={cash.expenses_other ?? 0}
+                    />
+                )}
+                {(cash.moved_out ?? 0) > 0 && (
+                    <FlowLine
+                        label={t('Cash moved to bank')}
+                        value={cash.moved_out ?? 0}
+                    />
+                )}
+                {(cash.moved_in ?? 0) > 0 && (
+                    <FlowLine
+                        label={t('Moved into cash')}
+                        value={cash.moved_in ?? 0}
+                    />
+                )}
                 <FlowLine
                     label={t('Cash in hand from the day')}
                     value={cash.net_cash}
@@ -574,7 +592,7 @@ function Standing({ report }: { report: AccountReport }) {
         <Section
             title={t('The day in short')}
             description={t(
-                'Sales and costs, and who owes what at the end of the day.',
+                'Sales and costs, and what is receivable and payable at the end of the day.',
             )}
         >
             <dl className="divide-y text-sm">
@@ -596,11 +614,11 @@ function Standing({ report }: { report: AccountReport }) {
                     strong
                 />
                 <FlowLine
-                    label={t('We still owe vendors (all, end of day)')}
+                    label={t('Payable to vendors (all, end of day)')}
                     value={vendors.owed_all}
                 />
                 <FlowLine
-                    label={t('Customers still owe us (all, end of day)')}
+                    label={t('Receivable from customers (all, end of day)')}
                     value={customers.owed_all}
                 />
                 <FlowLine

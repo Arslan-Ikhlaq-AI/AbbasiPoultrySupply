@@ -10,6 +10,12 @@ import {
 import DriverController from '@/actions/App/Http/Controllers/DriverController';
 import { OrderStatusPill, PostButton, TypeBadge } from '@/components/app';
 import { ContactButtons } from '@/components/driver/contact-buttons';
+import type { TypeStock } from '@/components/driver/vehicle-stock';
+import {
+    deliveredGap,
+    vehicleGap,
+    VehicleGapNote,
+} from '@/components/orders/vehicle-gap';
 import { Button } from '@/components/ui/button';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -20,10 +26,15 @@ import type { Order } from '@/types/app';
 /** One customer to deliver to, with the three things a driver can say about it. */
 export function DeliveryCard({
     order,
+    stock,
+    others,
     onDeliver,
     onFail,
 }: {
     order: Order;
+    /** What is on the vehicle now, and the stops on this trip. */
+    stock: TypeStock[];
+    others: Order[];
     onDeliver: () => void;
     onFail: () => void;
 }) {
@@ -32,6 +43,18 @@ export function DeliveryCard({
         .filter(Boolean)
         .join(', ');
     const onTheWay = order.status === 'in_transit';
+    // Not before everything is collected: until then the vehicle is not full yet.
+    const gaps = stock
+        .filter((s) => s.to_collect <= 0)
+        .map((s) =>
+            vehicleGap(
+                order,
+                s.poultry_type,
+                { quantity: s.on_vehicle, toDeliver: s.to_deliver },
+                others,
+            ),
+        )
+        .filter((gap) => gap !== null);
 
     return (
         <article className="page-enter grid grid-cols-1 gap-3 rounded-2xl border-2 border-brand-orange bg-card p-4 shadow-card-hover">
@@ -77,6 +100,10 @@ export function DeliveryCard({
                     </li>
                 ))}
             </ul>
+
+            {gaps.map((gap) => (
+                <VehicleGapNote key={gap.type} gap={gap} />
+            ))}
 
             {order.estimated_amount > 0 && (
                 <p className="flex items-center justify-between gap-3 rounded-xl bg-muted px-4 py-3">
@@ -228,12 +255,32 @@ export function DeliveryDone({ order }: { order: Order }) {
             {delivered ? (
                 <p className="text-sm text-muted-foreground">
                     {order.items
-                        .map((item) =>
-                            formatQty(
+                        .map((item) => {
+                            const gap = deliveredGap(order, item);
+                            const quantity = formatQty(
                                 item.poultry_type,
                                 item.delivered_quantity ?? item.quantity,
-                            ),
-                        )
+                            );
+
+                            if (gap === 0) {
+                                return quantity;
+                            }
+
+                            const difference = formatQty(
+                                item.poultry_type,
+                                Math.abs(gap),
+                            );
+
+                            return gap > 0
+                                ? t(':quantity (:difference extra)', {
+                                      quantity,
+                                      difference,
+                                  })
+                                : t(':quantity (:difference less)', {
+                                      quantity,
+                                      difference,
+                                  });
+                        })
                         .join(' · ')}
                     {' · '}
                     {order.paid_amount > 0

@@ -163,11 +163,15 @@ export const api = {
             on_guarantee?: boolean;
         },
     ) => request('POST', `/driver/pickups/${id}/collect`, data),
-    /** Taken on guarantee: what died, and what went back to the vendor. */
+    /** Taken on guarantee: what was delivered, kept in the warehouse, died, and went back to the vendor. */
     finishGuarantee: (
         id: number,
         data: {
             poultry_type: PoultryType;
+            delivered: number;
+            delivered_unit: Unit;
+            warehouse: number;
+            warehouse_unit: Unit;
             died: number;
             died_unit: Unit;
             given_back: number;
@@ -189,9 +193,16 @@ export const api = {
                 unit?: Unit;
                 delivered_weight?: number;
                 nothing_left?: boolean;
+                /** With `nothing_left`: the weight loss in kg on the scale, typed by the driver. */
+                lost_weight?: number;
+                /** Per kg / piece, before the discount. Left out = the order's rate. */
+                rate?: number;
             }[];
+            /** true = `bill_amount` is the bill; false = by the rate. */
+            manual_bill?: boolean;
+            bill_amount?: number;
             amount_collected: number;
-            method: 'cash' | 'online';
+            method: 'cash' | 'easypaisa' | 'jazzcash';
         },
     ) => request('POST', `/driver/orders/${id}/deliver`, data),
     fail: (id: number, reason: string) =>

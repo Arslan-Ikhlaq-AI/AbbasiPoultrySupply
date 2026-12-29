@@ -30,7 +30,7 @@ class CustomerController extends Controller
             ->when($term !== '', fn ($q) => $q->where(fn ($q) => $q
                 ->where('name', 'like', "%{$term}%")
                 ->when($digits !== '' && $digits !== null, fn ($q) => $q->orWhere('phone', 'like', "%{$digits}%"))))
-            ->orderBy('name')
+            ->byRoute()
             ->get();
 
         return CustomerResource::collection(

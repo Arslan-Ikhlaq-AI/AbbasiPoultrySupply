@@ -227,7 +227,7 @@ class WebPagesTest extends TestCase
         $this->assertStringContainsString('text/csv', (string) $response->headers->get('Content-Type'));
         $csv = $response->streamedContent();
         $this->assertStringContainsString($customer->name, $csv);
-        $this->assertStringContainsString('"Still owed on these orders",92000', $csv);
+        $this->assertStringContainsString('"Still receivable on these orders",92000', $csv);
         $this->assertStringContainsString('Money received (all types)', $csv);
 
         $this->get(route('reports.export'))->assertNotFound();

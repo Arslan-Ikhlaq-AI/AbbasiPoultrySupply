@@ -1,3 +1,4 @@
+import type { Accounts } from '@/components/money/types';
 import type { PoultryType } from '@/lib/poultry';
 import type { OrderStatus } from '@/types/app';
 import type { RangeBalance } from './cash-summary';
@@ -163,6 +164,8 @@ export type OverallReport = {
         net_profit: number;
     };
     balance: RangeBalance;
+    /** Where the money is: cash, Easypaisa, JazzCash, bank. */
+    accounts: Accounts;
     now: {
         outstanding: number;
         customers_owing: number;

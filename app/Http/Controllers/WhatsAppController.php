@@ -86,7 +86,7 @@ class WhatsAppController extends Controller
             ],
             'messages' => $messages,
             'review' => $review,
-            'customers' => Customer::query()->active()->orderBy('name')->get()->map(fn (Customer $c) => [
+            'customers' => Customer::query()->active()->byRoute()->get()->map(fn (Customer $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
                 'phone' => $c->phone,

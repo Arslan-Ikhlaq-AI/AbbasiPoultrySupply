@@ -23,6 +23,8 @@ import {
     PostButton,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { MoneyAccounts } from '@/components/money/money-accounts';
+import type { Accounts } from '@/components/money/types';
 import { CashSummary } from '@/components/reports/cash-summary';
 import type { DayCash } from '@/components/reports/cash-summary';
 import { Button } from '@/components/ui/button';
@@ -54,6 +56,7 @@ type Props = DateNavProps & {
     driverSettled: boolean;
     accountSettled: boolean;
     balance: DayCash;
+    accounts: Accounts;
 };
 
 type Collection = {
@@ -96,6 +99,7 @@ export default function CloseDay({
     driverSettled,
     accountSettled,
     balance,
+    accounts,
     ...nav
 }: Props) {
     const { auth } = usePage().props;
@@ -163,11 +167,11 @@ export default function CloseDay({
                     ? t('Everything delivered this day is paid.')
                     : collection.marked_done
                       ? t(
-                            'Marked done. :amount is still owed and shows under "Who owes".',
+                            'Marked done. :amount is still receivable and shows under "Receivables".',
                             { amount: formatRupees(owed) },
                         )
                       : t(
-                            'Some customers paid only part. When you have checked it, mark this step done: what is unpaid stays under "Who owes".',
+                            'Some customers paid only part. When you have checked it, mark this step done: what is unpaid stays under "Receivables".',
                         ),
             done: collected,
             action: t('Collect'),
@@ -293,6 +297,15 @@ export default function CloseDay({
                 </ol>
             </Panel>
 
+            {/* The cash taken to the bank at the end of the day is written here. */}
+            <MoneyAccounts
+                accounts={accounts}
+                total={balance.total}
+                date={nav.date}
+                today={nav.today}
+                canMove
+            />
+
             <CashSummary balance={balance} today={nav.today} />
 
             <FormDialog
@@ -300,7 +313,7 @@ export default function CloseDay({
                 onOpenChange={setMarkingDone}
                 title={t('Mark collection as done?')}
                 description={t(
-                    'Nothing is written off: what is unpaid stays owed by those customers and shows under "Who owes".',
+                    'Nothing is written off: what is unpaid stays receivable from those customers and shows under "Receivables".',
                 )}
                 action={SettlementController.collectionDone.form()}
                 submitLabel={t('Mark as done')}
@@ -341,7 +354,7 @@ function CollectionAmounts({ collection }: { collection: Collection }) {
             tone: 'text-status-good-text',
         },
         {
-            label: t('Still owed'),
+            label: t('Still receivable'),
             value: collection.owed,
             tone: collection.owed > 0 ? 'text-status-warning-text' : '',
         },

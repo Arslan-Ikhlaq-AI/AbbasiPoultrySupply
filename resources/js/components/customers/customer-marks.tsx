@@ -41,7 +41,7 @@ export function SourceMark({
 
 /**
  * What the customer owes, in words: "Owes Rs 50,000", "Advance Rs 2,000"
- * (they paid more than they owe) or "Nothing owed".
+ * (they paid more than they owe) or "Nothing receivable".
  */
 export function BalanceLabel({
     balance,
@@ -58,7 +58,7 @@ export function BalanceLabel({
                     className,
                 )}
             >
-                {t('Owes :balance', { balance: formatRupees(balance) })}
+                {t('Receivable :balance', { balance: formatRupees(balance) })}
             </span>
         );
     }
@@ -78,7 +78,7 @@ export function BalanceLabel({
 
     return (
         <span className={cn('font-semibold text-muted-foreground', className)}>
-            {t('Nothing owed')}
+            {t('Nothing receivable')}
         </span>
     );
 }

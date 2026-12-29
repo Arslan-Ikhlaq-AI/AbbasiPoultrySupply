@@ -247,7 +247,7 @@ export default function Collections({
             eyebrow={t('Accounts')}
             title={t('Daily collection')}
             description={t(
-                'The deliveries of the day, customer by customer: what was paid to the driver, what is still due, and what they owe from before. Below them, everyone else who still owes.',
+                'The deliveries of the day, customer by customer: what was paid to the driver, what is still due, and what is receivable from before. Below them, every other customer with a receivable.',
             )}
             actions={
                 <Button
@@ -323,7 +323,7 @@ export default function Collections({
                         tone: totals.day_outstanding > 0 ? 'critical' : 'good',
                     },
                     {
-                        label: t('Everyone owes now'),
+                        label: t('Total receivable now'),
                         value: formatRupees(totals.all_outstanding),
                         hint: t('Collected today :amount', {
                             amount: formatRupees(totals.collected_today),
@@ -357,7 +357,7 @@ export default function Collections({
                     date: formatDayLong(nav.date),
                 })}
                 description={t(
-                    'Customers who still owe anything come first. Each shows what they got, what they paid the driver, and older deliveries still open.',
+                    'Customers with a receivable come first. Each shows what they got, what they paid the driver, and older deliveries still open.',
                 )}
                 count={shownDelivered.length}
             >
@@ -386,11 +386,11 @@ export default function Collections({
             </ListSection>
 
             <ListSection
-                title={t('Others who still owe')}
+                title={t('Other receivables')}
                 description={
                     totals.others > 0
                         ? t(
-                              'No delivery on this day, but money is still owed from before: :amount from :count customers.',
+                              'No delivery on this day, but money is still receivable from before: :amount from :count customers.',
                               {
                                   amount: formatRupees(
                                       totals.others_outstanding,
@@ -398,7 +398,7 @@ export default function Collections({
                                   count: totals.others,
                               },
                           )
-                        : t('No one else owes money.')
+                        : t('No other receivables.')
                 }
                 count={shownOthers.length}
             >
@@ -408,7 +408,7 @@ export default function Collections({
                         title={
                             query
                                 ? t('No customer matches your search')
-                                : t('No one else owes money')
+                                : t('No other receivables')
                         }
                         className="m-4 sm:m-6"
                     />
@@ -626,7 +626,7 @@ function CustomerCard({
 
                 <div className="text-end">
                     <p className="text-xs font-semibold text-muted-foreground">
-                        {t('Owes in total')}
+                        {t('Total receivable')}
                     </p>
                     <BalanceLabel balance={balance} className="text-2xl" />
                 </div>
@@ -667,7 +667,7 @@ function CustomerCard({
                 <OrderList
                     title={
                         day
-                            ? t('Still owed from before · :amount', {
+                            ? t('Receivable from before · :amount', {
                                   amount: formatRupees(
                                       block.earlier_outstanding +
                                           opening_outstanding,

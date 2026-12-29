@@ -6,6 +6,7 @@ import {
     ChartPie,
     ClipboardList,
     HandCoins,
+    Landmark,
     LayoutGrid,
     MessageSquareText,
     NotebookText,
@@ -42,6 +43,7 @@ import { index as deliveryRouteIndex } from '@/routes/delivery-route';
 import { index as driverIndex } from '@/routes/driver';
 import { index as expensesIndex } from '@/routes/expenses';
 import { index as driversIndex } from '@/routes/drivers';
+import { index as moneyIndex } from '@/routes/money';
 import { index as ordersIndex } from '@/routes/orders';
 import {
     bills as paymentBills,
@@ -52,6 +54,7 @@ import { index as purchasePlanIndex } from '@/routes/purchase-plan';
 import { index as ratesIndex } from '@/routes/rates';
 import {
     day as reportsDay,
+    fullDay as reportsFullDay,
     index as reportsIndex,
     payments as reportsPayments,
     summary as reportsSummary,
@@ -163,6 +166,13 @@ export function AppSidebar() {
                       icon: ReceiptText,
                       isActive: url.startsWith('/expenses'),
                   },
+                  // Cash, Easypaisa, JazzCash and bank: every payment, and moving money to the bank.
+                  {
+                      title: t('Cash & bank'),
+                      href: moneyIndex(),
+                      icon: Landmark,
+                      isActive: url.startsWith('/money'),
+                  },
               ]
             : []),
         ...(can.operations
@@ -230,7 +240,7 @@ export function AppSidebar() {
         title: t('Payments'),
         icon: Wallet,
         items: [
-            { title: t('Who owes'), href: paymentsIndex() },
+            { title: t('Receivables'), href: paymentsIndex() },
             { title: t('Bills'), href: paymentBills() },
             // Also lit while looking at one receipt (/payments/receipts/R…).
             {
@@ -254,6 +264,12 @@ export function AppSidebar() {
                 href: reportsDay(),
                 // Also lit on the full details of a day (/reports/daily).
                 isActive: url.startsWith('/reports/day'),
+            },
+            // The two daily reports in one: the summary on top, the payments below.
+            {
+                title: t('Payments and summary'),
+                href: reportsFullDay(),
+                isActive: url.startsWith('/reports/full-day'),
             },
             // Lit whatever customer, dates or type are chosen.
             {

@@ -402,11 +402,11 @@ export default function CustomerForm({
                             <Step number={5} icon={Wallet} title={t('Money')}>
                                 <div className="grid gap-5 md:grid-cols-2">
                                     <Field
-                                        label={t('Already owes us')}
+                                        label={t('Already receivable')}
                                         htmlFor="customer-opening"
                                         error={errors.opening_balance}
                                         hint={t(
-                                            'Old money they owed before you started using this system.',
+                                            'Old money receivable from them before you started using this system.',
                                         )}
                                         optional
                                     >
@@ -433,7 +433,7 @@ export default function CustomerForm({
                                         htmlFor="customer-limit"
                                         error={errors.credit_limit}
                                         hint={t(
-                                            'The most they may owe. Leave empty for no limit.',
+                                            'The highest receivable allowed. Leave empty for no limit.',
                                         )}
                                         optional
                                     >

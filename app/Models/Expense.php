@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ExpenseStatus;
+use App\Enums\PaymentMethod;
 use Database\Factories\ExpenseFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,24 +21,26 @@ use Illuminate\Support\Carbon;
  * @property int|null $driver_id Set when the money went to a driver (salary, wage, advance)
  * @property string $amount
  * @property string $paid_amount
+ * @property PaymentMethod $method What it was paid from
  * @property ExpenseStatus $status
  * @property int|null $created_by
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['expense_date', 'name', 'reason', 'driver_id', 'amount', 'paid_amount', 'created_by'])]
+#[Fillable(['expense_date', 'name', 'reason', 'driver_id', 'amount', 'paid_amount', 'method', 'created_by'])]
 class Expense extends Model
 {
     /** @use HasFactory<ExpenseFactory> */
     use HasFactory;
 
-    protected $attributes = ['paid_amount' => 0];
+    protected $attributes = ['paid_amount' => 0, 'method' => 'cash'];
 
     protected function casts(): array
     {
         return [
             'amount' => 'decimal:2',
             'paid_amount' => 'decimal:2',
+            'method' => PaymentMethod::class,
             'status' => ExpenseStatus::class,
         ];
     }
@@ -87,6 +90,8 @@ class Expense extends Model
             'amount' => (float) $this->amount,
             'paid_amount' => (float) $this->paid_amount,
             'remaining' => $this->remaining(),
+            'method' => $this->method->value,
+            'method_label' => $this->method->label(),
             'status' => $this->status->value,
             'driver_id' => $this->driver_id,
             'driver' => $this->relationLoaded('driver') && $this->driver

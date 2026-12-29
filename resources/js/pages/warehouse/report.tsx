@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Page, TypeBadge } from '@/components/app';
 import { PRINT_CSS } from '@/components/reports/print-css';
+import { PrintDate } from '@/components/reports/print-date';
 import { RangeFilter } from '@/components/reports/range-filter';
 import { rangeLabel } from '@/components/reports/types';
 import {
@@ -112,6 +113,7 @@ export default function StockReport({
             }
         >
             <style>{PRINT_CSS}</style>
+            <PrintDate from={from} to={to} />
 
             <RangeFilter
                 from={from}

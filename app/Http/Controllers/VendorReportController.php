@@ -70,6 +70,7 @@ class VendorReportController extends Controller
             'autoLangToFont' => true,
             'tempDir' => $temp,
         ]);
+        $pdf->showWatermarkText = true; // the date, see pdf/footer.blade.php
         $pdf->SetDirectionality(SetLocale::direction());
         $pdf->SetTitle(__('Vendor report'));
 
@@ -159,7 +160,7 @@ class VendorReportController extends Controller
             },
             $filters['method']?->label(),
             match ($filters['balance']) {
-                'owed' => 'We owe them', 'clear' => 'Nothing owed', 'advance' => 'Paid in advance', default => null
+                'owed' => 'Payable', 'clear' => 'Nothing payable', 'advance' => 'Paid in advance', default => null
             },
         ])));
     }
@@ -187,7 +188,7 @@ class VendorReportController extends Controller
             ['Dates', "{$filters['from']} to {$filters['to']}"],
             ['Filters', $this->filterText($filters) ?: 'None'],
             [],
-            ['Vendor', 'Date', 'Type', 'Purchase rate', 'Weight', 'Unit', 'Amount', 'Payment', 'Paid by', 'Balance'],
+            ['Vendor', 'Date', 'Type', 'Purchase rate', 'Weight', 'Unit', 'Amount', 'Payment', 'Paid by', 'Balance', 'Guarantee'],
         ];
 
         foreach ($report['vendors'] as $v) {
@@ -196,7 +197,7 @@ class VendorReportController extends Controller
             foreach ($v['rows'] as $r) {
                 $rows[] = [
                     $v['name'], $r['date'], $r['type'] ? PoultryType::from($r['type'])->label() : '', $r['rate'], $r['quantity'], $r['unit'],
-                    $r['amount'], $r['payment'], implode(', ', $r['methods']), $r['balance'],
+                    $r['amount'], $r['payment'], implode(', ', $r['methods']), $r['balance'], $r['guarantee'],
                 ];
             }
 

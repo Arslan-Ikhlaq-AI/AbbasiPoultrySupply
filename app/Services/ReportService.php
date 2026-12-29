@@ -188,6 +188,7 @@ class ReportService
             ->whereBetween('delivery_date', [$from, $to])
             ->whereIn('status', [...OrderStatus::delivered(), OrderStatus::Failed])
             ->orderBy('delivery_date')
+            ->byCustomerRoute()
             ->orderBy('id')
             ->get();
 
@@ -244,6 +245,7 @@ class ReportService
             ->where('source', PaymentSource::Collection)
             ->whereBetween('paid_on', [$from, $to])
             ->orderBy('paid_on')
+            ->byCustomerRoute()
             ->orderBy('id')
             ->get()
             ->map(fn (Payment $payment): array => [

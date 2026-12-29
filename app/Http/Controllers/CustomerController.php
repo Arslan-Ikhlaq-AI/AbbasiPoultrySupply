@@ -26,7 +26,7 @@ class CustomerController extends Controller
             ->withCount('orders')
             ->orderByDesc('needs_review')
             ->orderByDesc('is_active')
-            ->orderBy('name')
+            ->byRoute()
             ->get();
 
         return Inertia::render('customers/index', [

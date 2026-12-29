@@ -1,4 +1,11 @@
-import type { OrderStatus, Pickup, PoultryType, Unit } from './types';
+import type {
+    Order,
+    OrderStatus,
+    Pickup,
+    PoultryType,
+    TypeStock,
+    Unit,
+} from './types';
 
 /** A maund when it is bought, and in every number the server sends. */
 export const KG_PER_MAUND = 40;
@@ -110,6 +117,18 @@ export function weighedBase(
         : toBase(amount, unit);
 }
 
+/** Said over figures from slashQuantity(). */
+export const MAUND_KG = 'Maund / Kg';
+
+/** Broiler as maund / kg, "10 / 400", under a MAUND_KG heading. Other types keep their unit. */
+export function slashQuantity(type: PoultryType, value: number, kg: number): string {
+    const unit = unitFor(type);
+
+    return unit === 'maund'
+        ? `${number.format(fromBase(value, unit))} / ${number.format(kg)}`
+        : withWeight(type, value, kg);
+}
+
 export function withWeight(type: PoultryType, amount: number, kg: number): string {
     const unit = unitFor(type);
     const text = `${number.format(fromBase(amount, unit))} ${UNIT_LABEL[unit]}`;
@@ -207,11 +226,80 @@ export function addDays(date: string, days: number): string {
 }
 
 export const METHOD_LABEL: Record<
-    'cash' | 'bank' | 'online' | 'cheque',
+    'cash' | 'easypaisa' | 'jazzcash' | 'bank' | 'online' | 'cheque',
     string
 > = {
     cash: 'Cash',
+    easypaisa: 'Easypaisa',
+    jazzcash: 'JazzCash',
     online: 'JazzCash / Easypaisa',
     bank: 'Bank',
     cheque: 'Cheque',
 };
+
+/** How much more (above zero) or less than the order a finished stop got. */
+export function deliveredGap(order: Order, item: Order['items'][number]): number {
+    const got = order.status === 'failed' ? 0 : (item.delivered_quantity ?? 0);
+    const gap = got - item.quantity;
+
+    // A few grams of rounding between maund and kg are not a difference.
+    return Math.abs(gap) > 0.02 ? gap : 0;
+}
+
+/**
+ * What to tell the driver when the vehicle has more or less than this order:
+ * an earlier customer got a bit extra, so less is left for this one, or they
+ * took less. Null when it fits. More is only said at the last stop for the
+ * type: before it, the rest belongs to the next customers.
+ */
+export function vehicleGapText(
+    order: Order,
+    stock: TypeStock | undefined,
+    others: Order[],
+): string | null {
+    const lines = order.items.filter(
+        (i) => i.poultry_type === stock?.poultry_type,
+    );
+
+    if (stock === undefined || stock.on_vehicle < 0.01 || lines.length === 0) {
+        return null;
+    }
+
+    const type = stock.poultry_type;
+    const ordered = lines.reduce((sum, i) => sum + i.quantity, 0);
+    const gap = stock.on_vehicle - ordered;
+
+    if (
+        Math.abs(gap) <= 0.02 ||
+        (gap > 0 && stock.to_deliver - ordered > 0.02)
+    ) {
+        return null;
+    }
+
+    const word = gap < 0 ? 'less' : 'more';
+    const because = others
+        .filter((o) => o.id !== order.id && isFinished(o.status))
+        .map((o) => ({
+            name: o.customer.name,
+            gap: o.items
+                .filter((i) => i.poultry_type === type)
+                .reduce((sum, i) => sum + deliveredGap(o, i), 0),
+        }))
+        .filter((o) => (gap < 0 ? o.gap > 0 : o.gap < 0))
+        .map(
+            (o) =>
+                `${o.name} got ${plainQuantity(type, Math.abs(o.gap))} ${gap < 0 ? 'more' : 'less'} than ordered.`,
+        );
+
+    return [
+        `The vehicle has ${deliveryQuantity(type, Math.abs(gap), lines[0].kg_per_maund)} ${word} than this order.`,
+        ...because,
+    ].join('\n');
+}
+
+/** "0.5 maund", without the kg. */
+export function plainQuantity(type: PoultryType, value: number): string {
+    const unit = unitFor(type);
+
+    return `${number.format(fromBase(value, unit))} ${UNIT_LABEL[unit]}`;
+}

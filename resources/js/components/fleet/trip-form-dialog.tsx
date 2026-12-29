@@ -367,7 +367,7 @@ function TripForm({
                                             value={String(v.id)}
                                             className="py-2.5 text-base"
                                         >
-                                            {v.plate_number} · {v.name}
+                                            {v.plate_number}
                                             {holders(v.id).length > 0 && (
                                                 <span className="text-muted-foreground">
                                                     {` (${t('with :names', { names: holders(v.id).join(', ') })})`}

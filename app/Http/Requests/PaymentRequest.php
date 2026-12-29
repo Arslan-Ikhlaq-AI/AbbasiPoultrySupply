@@ -21,7 +21,7 @@ class PaymentRequest extends FormRequest
     {
         return [
             'customer_id' => ['required', 'integer', 'exists:customers,id'],
-            // Optional: the delivery this money is for. Without it the oldest deliveries are paid first.
+            // Optional: the delivery this money is for. Without it: earlier deliveries (oldest first), old dues, then the day's.
             'order_id' => ['nullable', 'integer', Rule::exists('orders', 'id')->where('customer_id', $this->input('customer_id'))],
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
             'paid_on' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],

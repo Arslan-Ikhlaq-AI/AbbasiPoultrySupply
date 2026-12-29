@@ -97,9 +97,9 @@ class PaymentsTest extends TestCase
     {
         $customer = Customer::factory()->create(['opening_balance' => 5000]);
         $old = $this->delivered($customer, 10, 40);   // 20,000
-        $new = $this->delivered($customer, 1, 60);    // 30,000
+        $new = $this->delivered($customer, 0, 60);    // 30,000, today
 
-        // One cheque of 35,000 pays the old delivery, the opening balance and part of the new one.
+        // One cheque of 35,000 pays the old delivery, the opening balance and part of today's.
         $rows = app(PaymentService::class)->collect($customer, 35000, method: PaymentMethod::Cheque, order: $old);
         $this->assertCount(3, $rows);
         $this->assertSame(20000.0, $customer->fresh()->balance());
@@ -150,7 +150,7 @@ class PaymentsTest extends TestCase
         $this->delivered($customer, 3, 10);    // 5,000 recent
         $this->delivered($customer, 20, 10);   // 5,000 overdue
         $this->delivered($customer, 90, 10);   // 5,000 very old
-        // A cheque that pays the opening balance and part of the oldest delivery.
+        // A cheque that pays part of the oldest delivery; the opening balance waits.
         app(PaymentService::class)->collect($customer, 4000, method: PaymentMethod::Cheque);
 
         $this->get(route('payments.index'))->assertInertia(fn (Assert $page) => $page
@@ -158,15 +158,15 @@ class PaymentsTest extends TestCase
             ->where('summary.outstanding', 14000)
             ->where('summary.pending_count', 1)
             ->where('summary.pending_amount', 4000)
-            ->where('summary.overdue_amount', 9000)
-            ->has('pending', 2)
+            ->where('summary.overdue_amount', 6000)
+            ->has('pending', 1)
             ->where('aging.0.key', '0-7')
             ->where('aging.0.amount', 5000)
             ->where('aging.1.amount', 5000)
             ->where('aging.3.key', '60+')
-            ->where('aging.3.amount', 4000)
+            ->where('aging.3.amount', 1000)
             ->where('aging.4.key', 'opening')
-            ->where('aging.4.amount', 0)
+            ->where('aging.4.amount', 3000)
         );
     }
 
@@ -309,5 +309,52 @@ class PaymentsTest extends TestCase
         $owner = User::factory()->create();
         $this->actingAs($owner)->delete(route('vendor-payments.destroy', VendorPayment::sole()))->assertRedirect();
         $this->assertSame(50000.0, $vendor->fresh()->balance());
+    }
+
+    public function test_customers_who_paid_today_are_marked_and_move_below_those_who_did_not(): void
+    {
+        $customers = collect(['First', 'Second', 'Third', 'Fourth'])->map(function (string $name, int $i) {
+            $customer = Customer::factory()->create(['name' => $name, 'opening_balance' => $i === 0 ? 5000 : 0]);
+            $customer->forceFill(['route_position' => $i + 1])->save();
+
+            return $customer;
+        });
+        [$first, $second, $third, $fourth] = $customers->all();
+
+        $this->delivered($first, 10, 40);  // 20,000
+        $this->delivered($first, 3, 20);   // 10,000
+        $this->delivered($first, 0, 60);   // 30,000, today
+        $this->delivered($second, 2, 10);  // 5,000
+        $this->delivered($third, 2, 10);
+        $this->delivered($fourth, 2, 10);
+
+        $names = fn (array $expected) => fn ($rows) => collect($rows)->pluck('customer.name')->all() === $expected;
+        $payments = app(PaymentService::class);
+
+        // Money of another day, and a cheque that bounced, are not "paid today".
+        $payments->collect($third, 100, today()->subDay()->toDateString());
+        $payments->bounce($payments->collect($fourth, 100, method: PaymentMethod::Cheque)->first()->receipt);
+
+        $this->get(route('payments.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('outstanding', $names(['First', 'Second', 'Third', 'Fourth']))
+            ->where('outstanding.0.paid_today', 0)
+        );
+
+        // One rupee is enough; it pays the oldest delivery. The second one pays everything.
+        $payments->collect($second, 5000);
+        $payments->collect($first, 1);
+
+        $this->get(route('payments.index'))->assertInertia(fn (Assert $page) => $page
+            ->where('outstanding', $names(['Third', 'Fourth', 'First', 'Second']))
+            ->where('outstanding.0.paid_today', 0)
+            ->where('outstanding.2.paid_today', 1)
+            ->where('outstanding.2.opening_outstanding', 5000)
+            ->where('outstanding.2.older', ['count' => 2, 'total_amount' => 30000, 'paid_amount' => 1, 'outstanding' => 29999])
+            ->where('outstanding.2.today', ['count' => 1, 'total_amount' => 30000, 'paid_amount' => 0, 'outstanding' => 30000])
+            ->where('outstanding.3.paid_today', 5000)
+            ->where('outstanding.3.customer.balance', 0)
+            // Paid up: still listed, but not counted as owing.
+            ->where('summary.customers_owing', 3)
+        );
     }
 }

@@ -35,7 +35,7 @@ class DaySheetTest extends TestCase
         ]);
 
         // 2 maund in two deliveries for one customer, 15 kg on the scale for the other.
-        $shop = Customer::factory()->create(['name' => 'دکان']);
+        $shop = Customer::factory()->create(['name' => 'دکان', 'route_position' => 1]);
         $this->deliver($shop, 40, 20000);
         $this->deliver($shop, 40, 20000);
         $this->deliver(Customer::factory()->create(['name' => 'Hotel']), 15.79, 7895);
@@ -60,7 +60,7 @@ class DaySheetTest extends TestCase
     {
         $this->get(route('reports.day', ['date' => self::DAY]))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('reports/day')
-            ->where('sheet.bought.broiler', ['suppliers' => ['Bilal'], 'weight' => '10 maund', 'amount' => 160000])
+            ->where('sheet.bought.broiler', ['suppliers' => ['Bilal'], 'weight' => '10', 'amount' => 160000])
             ->where('sheet.bought.layer', null)
             ->has('sheet.customers', 2)
             ->where('sheet.customers.0.quantities.broiler', '2')

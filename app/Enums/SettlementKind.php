@@ -13,7 +13,7 @@ enum SettlementKind: string
 
     /**
      * "Collect from customers" marked done although some customers paid only
-     * part: what is still unpaid stays under "Who owes".
+     * part: what is still unpaid stays under "Receivables".
      */
     case Collection = 'collection';
 

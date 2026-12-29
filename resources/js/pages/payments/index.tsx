@@ -10,6 +10,7 @@ import {
     Users,
     Wallet,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { DateNav, EmptyState, Page, Pill } from '@/components/app';
 import { ContactLinks } from '@/components/customers/contact-links';
@@ -47,11 +48,25 @@ type UnpaidDelivery = {
     outstanding: number;
 };
 
-/** One customer who owes money, with what it is owed for. */
+/** Several deliveries added up. */
+type OrderTotals = {
+    count: number;
+    total_amount: number;
+    paid_amount: number;
+    outstanding: number;
+};
+
+/** One customer who owes money or paid today, with what it is owed for. */
 type OwingCustomer = {
     customer: Customer;
     /** Old balance (from before the system) that is still not paid. */
     opening_outstanding: number;
+    /** All money received from them today, for any delivery. */
+    paid_today: number;
+    /** Deliveries from before today that are not fully paid. */
+    older: OrderTotals;
+    /** Everything delivered today, the paid ones too. */
+    today: OrderTotals;
     /** Oldest first. */
     deliveries: UnpaidDelivery[];
 };
@@ -59,9 +74,9 @@ type OwingCustomer = {
 type AgingKey = '0-7' | '8-30' | '31-60' | '60+' | 'opening';
 
 type Props = DateNavProps & {
-    /** Biggest balance first. */
+    /** Not paid today first, then paid today; both in the order of the delivery route. */
     outstanding: OwingCustomer[];
-    /** Money received on the selected day, newest first (bounced ones too). */
+    /** Money received on the selected day, by delivery route (bounced ones too). */
     collections: Payment[];
     /** Cheques and transfers not in the account yet, oldest first. */
     pending: Payment[];
@@ -122,12 +137,32 @@ export default function Payments({
         );
     });
 
+    const paidRows = visible.filter((row) => row.paid_today > 0);
+    const unpaidRows = visible.filter((row) => row.paid_today <= 0);
+
+    const owingRow = (row: OwingCustomer) => (
+        <OwingRow
+            key={row.customer.id}
+            row={row}
+            onPay={(order) =>
+                setPaying({
+                    customer: {
+                        id: row.customer.id,
+                        name: row.customer.name,
+                        balance: row.customer.balance,
+                    },
+                    order,
+                })
+            }
+        />
+    );
+
     return (
         <Page
             eyebrow={t('Money')}
             title={t('Payments')}
             description={t(
-                'Who owes money, every bill and every payment. When a customer pays, press “Receive payment”.',
+                'Receivables, every bill and every payment. When a customer pays, press “Receive payment”.',
             )}
             actions={
                 <Button
@@ -144,17 +179,17 @@ export default function Payments({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <StatCard
                     featured
-                    label={t('Owed to us')}
+                    label={t('Receivable')}
                     value={formatRupees(summary.outstanding)}
                     icon={Wallet}
                     footnote={
                         summary.customers_owing > 0
                             ? summary.customers_owing === 1
-                                ? t('1 customer owes money')
-                                : t(':count customers owe money', {
+                                ? t('From 1 customer')
+                                : t('From :count customers', {
                                       count: summary.customers_owing,
                                   })
-                            : t('Nobody owes money')
+                            : t('Nothing receivable')
                     }
                 />
                 <StatCard
@@ -238,8 +273,10 @@ export default function Payments({
             {/* 1. Who owes money */}
             <Panel>
                 <PanelHeader
-                    title={t('Who owes money')}
-                    description={t('The biggest amount is at the top.')}
+                    title={t('Receivables')}
+                    description={t(
+                        'In the order of the delivery route. Customers who paid today move to the bottom.',
+                    )}
                 />
                 {outstanding.length > 0 && (
                     <div className="relative mx-4 mt-4 sm:mx-6">
@@ -253,7 +290,7 @@ export default function Payments({
                             onChange={(e) => setQuery(e.target.value)}
                             placeholder={t('Find a customer: name or phone')}
                             className="h-12 rounded-xl ps-11 text-base md:text-base"
-                            aria-label={t('Find a customer who owes money')}
+                            aria-label={t('Find a customer with a receivable')}
                         />
                     </div>
                 )}
@@ -261,7 +298,7 @@ export default function Payments({
                 {outstanding.length === 0 ? (
                     <EmptyState
                         icon={CheckCircle2}
-                        title={t('Nobody owes money')}
+                        title={t('Nothing receivable')}
                         description={t(
                             'When a delivery is not fully paid, the customer will show here.',
                         )}
@@ -272,7 +309,7 @@ export default function Payments({
                         icon={Search}
                         title={t('No customer found')}
                         description={t(
-                            'Only customers who owe money are listed here. For anyone else, open the customer and press “Receive payment”.',
+                            'Only customers with a receivable are listed here. For anyone else, open the customer and press “Receive payment”.',
                         )}
                         action={
                             <Button
@@ -289,24 +326,33 @@ export default function Payments({
                         className="m-4 sm:m-6"
                     />
                 ) : (
-                    <ul className="mt-4 divide-y border-t">
-                        {visible.map((row) => (
-                            <OwingRow
-                                key={row.customer.id}
-                                row={row}
-                                onPay={(order) =>
-                                    setPaying({
-                                        customer: {
-                                            id: row.customer.id,
-                                            name: row.customer.name,
-                                            balance: row.customer.balance,
-                                        },
-                                        order,
-                                    })
-                                }
-                            />
-                        ))}
-                    </ul>
+                    <div className="mt-4 border-t">
+                        {unpaidRows.length > 0 && (
+                            <>
+                                {paidRows.length > 0 && (
+                                    <GroupHead
+                                        label={t('Not paid today')}
+                                        count={unpaidRows.length}
+                                    />
+                                )}
+                                <ul className="divide-y">
+                                    {unpaidRows.map(owingRow)}
+                                </ul>
+                            </>
+                        )}
+                        {paidRows.length > 0 && (
+                            <>
+                                <GroupHead
+                                    label={t('Paid today')}
+                                    count={paidRows.length}
+                                    paid
+                                />
+                                <ul className="divide-y">
+                                    {paidRows.map(owingRow)}
+                                </ul>
+                            </>
+                        )}
+                    </div>
                 )}
             </Panel>
 
@@ -424,7 +470,7 @@ function AgingPanel({
     return (
         <Panel>
             <PanelHeader
-                title={t('How old is the money owed?')}
+                title={t('How old are the receivables?')}
                 description={t(
                     'Counted from the delivery date. After :days days a delivery is overdue.',
                     { days: overdueDays },
@@ -517,15 +563,76 @@ function AgingPanel({
     );
 }
 
+/** Splits the list into who has not paid today and who has. */
+function GroupHead({
+    label,
+    count,
+    paid = false,
+}: {
+    label: string;
+    count: number;
+    paid?: boolean;
+}) {
+    return (
+        <h3
+            className={cn(
+                'border-y px-4 py-2.5 text-sm font-bold first:border-t-0 sm:px-6',
+                paid
+                    ? 'bg-status-good/12 text-status-good-text'
+                    : 'bg-muted/50 text-muted-foreground',
+            )}
+        >
+            {label} <span className="tabular-nums">({count})</span>
+        </h3>
+    );
+}
+
+/** One of the separate totals of a customer: old balance, older orders, today's order. */
+function TotalBox({
+    icon: Icon,
+    label,
+    amount,
+    note,
+}: {
+    icon: LucideIcon;
+    label: string;
+    amount: number;
+    note?: string;
+}) {
+    return (
+        <div className="rounded-xl border px-3 py-2.5">
+            <dt className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                <Icon className="size-4 shrink-0" aria-hidden="true" />
+                {label}
+            </dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums">
+                {formatRupees(amount)}
+            </dd>
+            {note && (
+                <dd className="text-xs text-muted-foreground tabular-nums">
+                    {note}
+                </dd>
+            )}
+        </div>
+    );
+}
+
 function OwingRow({
     row,
     onPay,
 }: {
     row: OwingCustomer;
-    /** Without a delivery the oldest deliveries are paid first. */
+    /** Without a delivery: earlier ones (oldest first), the old dues, then the day's. */
     onPay: (delivery?: UnpaidDelivery) => void;
 }) {
-    const { customer, deliveries, opening_outstanding } = row;
+    const { customer, deliveries, opening_outstanding, paid_today } = row;
+    const { older, today } = row;
+
+    const billAndPaid = (totals: OrderTotals) =>
+        t('Bill :total_amount · Paid :paid_amount', {
+            total_amount: formatRupees(totals.total_amount),
+            paid_amount: formatRupees(totals.paid_amount),
+        });
 
     return (
         <li className="px-4 py-5 sm:px-6">
@@ -538,6 +645,17 @@ function OwingRow({
                         >
                             {customer.name}
                         </Link>
+                        {paid_today > 0 ? (
+                            <Pill tone="good" icon={CheckCircle2}>
+                                {t('Paid :amount today', {
+                                    amount: formatRupees(paid_today),
+                                })}
+                            </Pill>
+                        ) : (
+                            <Pill tone="muted" icon={Clock}>
+                                {t('Not paid today')}
+                            </Pill>
+                        )}
                         {customer.over_limit && (
                             <Pill tone="critical" icon={AlertTriangle}>
                                 {t('Over limit')}
@@ -564,8 +682,43 @@ function OwingRow({
                 </div>
             </div>
 
-            {/* What the money is owed for */}
-            <ul className="mt-3 grid gap-2">
+            {/* Separate totals: before the system, older orders, today */}
+            <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+                <TotalBox
+                    icon={History}
+                    label={t('Old balance')}
+                    amount={opening_outstanding}
+                />
+                <TotalBox
+                    icon={Clock}
+                    label={
+                        older.count > 0
+                            ? t('Older orders (:count)', { count: older.count })
+                            : t('Older orders')
+                    }
+                    amount={older.outstanding}
+                    note={older.count > 0 ? billAndPaid(older) : undefined}
+                />
+                <TotalBox
+                    icon={PackageCheck}
+                    label={
+                        today.count > 1
+                            ? t("Today's orders (:count)", {
+                                  count: today.count,
+                              })
+                            : t("Today's order")
+                    }
+                    amount={today.outstanding}
+                    note={
+                        today.count > 0
+                            ? billAndPaid(today)
+                            : t('Nothing delivered today')
+                    }
+                />
+            </dl>
+
+            {/* Each delivery the money is owed for */}
+            <ul className="mt-2 grid gap-2 empty:hidden">
                 {opening_outstanding > 0 && (
                     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl bg-muted/50 px-3 py-2.5">
                         <p className="flex min-w-0 flex-1 basis-48 items-center gap-2 text-sm font-semibold">
@@ -627,7 +780,7 @@ function Owed({ amount }: { amount: number }) {
         <p className="font-bold tabular-nums">
             {formatRupees(amount)}{' '}
             <span className="text-xs font-medium text-muted-foreground">
-                {t('still owed')}
+                {t('receivable')}
             </span>
         </p>
     );

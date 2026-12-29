@@ -59,6 +59,9 @@ class Customer extends Model
 
     public const int KG_PER_MAUND = 40;
 
+    /** Sorts customers without a place on the route after everyone on it. */
+    public const int OFF_ROUTE = 1000000000;
+
     protected $attributes = [
         'broiler_discount' => 0,
         'broiler_discount_unit' => 'maund',
@@ -101,6 +104,18 @@ class Customer extends Model
     protected function active(Builder $query): void
     {
         $query->where('is_active', true);
+    }
+
+    /**
+     * The order customers are listed in everywhere: first stop of the usual
+     * delivery route first, then those not on the route, by name.
+     *
+     * @param  Builder<Customer>  $query
+     */
+    #[Scope]
+    protected function byRoute(Builder $query): void
+    {
+        $query->orderByRaw('COALESCE(route_position, '.self::OFF_ROUTE.')')->orderBy('name')->orderBy('id');
     }
 
     /**

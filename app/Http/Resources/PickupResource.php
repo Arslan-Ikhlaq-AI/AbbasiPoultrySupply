@@ -35,11 +35,14 @@ class PickupResource extends JsonResource
             'collected_at' => $this->collected_at?->toIso8601String(),
             // The vendor is paid only for what is delivered (weak or ill birds).
             'on_guarantee' => (bool) $this->on_guarantee,
-            // On guarantee and collected: {finished, died, given_back, open_orders}. Until it is
-            // finished the two quantities are a suggestion, worked out from the trip.
+            // On guarantee and collected: {finished, delivered, warehouse, died, given_back, left,
+            // open_orders, agreed_amount}. Until it is finished the quantities are a suggestion,
+            // worked out from the trip; "left" is what somebody has to say where it goes.
             'guarantee' => $this->guarantee(),
             // What the vendor is paid for, in kg / pieces: 0 until collected, and until a guarantee is finished.
             'payable_quantity' => $this->payableQuantity(),
+            // Rs: payable_quantity x rate, or what was agreed with the vendor for a guarantee.
+            'payable_amount' => $this->payableAmount(),
             // Who entered the collected amount (the driver's or office user's name), when loaded.
             'collected_by' => $this->relationLoaded('collector') ? $this->collector?->name : null,
             // When it went to the driver's app: as soon as it has a driver and a rate. Null until then.
@@ -63,7 +66,7 @@ class PickupResource extends JsonResource
     }
 
     /**
-     * @return array{finished: bool, died: float, given_back: float, open_orders: int}|null
+     * @return array<string, bool|float|int|null>|null
      */
     private function guarantee(): ?array
     {
@@ -72,7 +75,16 @@ class PickupResource extends JsonResource
         }
 
         return $this->guarantee_finished_at === null
-            ? ['finished' => false, ...app(GuaranteeService::class)->suggestion($this->resource)]
-            : ['finished' => true, 'died' => (float) $this->died_quantity, 'given_back' => (float) $this->given_back_quantity, 'open_orders' => 0];
+            ? ['finished' => false, ...app(GuaranteeService::class)->suggestion($this->resource), 'agreed_amount' => null]
+            : [
+                'finished' => true,
+                'delivered' => $this->deliveredQuantity(),
+                'warehouse' => (float) $this->warehouse_quantity,
+                'died' => (float) $this->died_quantity,
+                'given_back' => (float) $this->given_back_quantity,
+                'left' => 0.0,
+                'open_orders' => 0,
+                'agreed_amount' => $this->agreed_amount === null ? null : (float) $this->agreed_amount,
+            ];
     }
 }

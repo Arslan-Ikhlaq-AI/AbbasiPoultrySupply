@@ -41,7 +41,7 @@ class VendorHistoryService
             ->orderBy('name')->orderBy('id')->get();
         $ids = $vendors->modelKeys();
 
-        $purchases = Purchase::query()->whereIn('vendor_id', $ids)->whereBetween('purchase_date', [$from, $to])
+        $purchases = Purchase::query()->with('pickup')->whereIn('vendor_id', $ids)->whereBetween('purchase_date', [$from, $to])
             ->orderBy('purchase_date')->orderBy('id')->get()->groupBy('vendor_id');
         $payments = VendorPayment::query()->whereIn('vendor_id', $ids)->whereBetween('paid_on', [$from, $to])
             ->orderBy('paid_on')->orderBy('id')->get()->groupBy('vendor_id');
@@ -123,7 +123,7 @@ class VendorHistoryService
             if ($shown->isNotEmpty()) {
                 $line = array_pop($lines) ?? [
                     'date' => $date, 'type' => null, 'rate' => null, 'quantity' => null, 'unit' => null,
-                    'weight' => null, 'stocking' => false, 'amount' => null,
+                    'weight' => null, 'stocking' => false, 'guarantee' => null, 'amount' => null,
                 ];
                 $lines[] = [
                     ...$line,
@@ -174,11 +174,33 @@ class VendorHistoryService
             'unit' => $type->tradeUnit()->short(),
             'weight' => $this->weight($quantity, $type),
             'stocking' => $purchase->kind === PurchaseKind::Stocking,
+            'guarantee' => $this->guarantee($purchase),
             'amount' => (float) $purchase->amount,
             'payment' => null,
             'methods' => [],
             'balance' => $balance,
         ];
+    }
+
+    /** "Picked 100 pcs, delivered 90 pcs, ...": where a pickup on guarantee went. Null for any other. */
+    private function guarantee(Purchase $purchase): ?string
+    {
+        $pickup = $purchase->pickup;
+
+        if ($pickup === null || ! $pickup->on_guarantee || $pickup->guarantee_finished_at === null) {
+            return null;
+        }
+
+        $type = $purchase->poultry_type;
+        $text = fn (float|string|null $quantity): string => $this->weight((float) $type->toTrade($quantity ?? 0), $type);
+
+        return implode(', ', array_filter([
+            __('Picked :quantity', ['quantity' => $text($pickup->collected_quantity)]),
+            __(':quantity delivered', ['quantity' => $text($pickup->deliveredQuantity())]),
+            (float) $pickup->warehouse_quantity > 0 ? __(':quantity in the warehouse', ['quantity' => $text($pickup->warehouse_quantity)]) : null,
+            (float) $pickup->died_quantity > 0 ? __(':quantity dead / lost', ['quantity' => $text($pickup->died_quantity)]) : null,
+            (float) $pickup->given_back_quantity > 0 ? __(':quantity given back', ['quantity' => $text($pickup->given_back_quantity)]) : null,
+        ]));
     }
 
     /**

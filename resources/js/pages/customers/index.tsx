@@ -121,7 +121,7 @@ export default function Customers({ customers, totalOutstanding }: Props) {
 
     const filters: { value: Filter; label: string; count: number }[] = [
         { value: 'all', label: t('All'), count: customers.length },
-        { value: 'owes', label: t('Owes money'), count: owing },
+        { value: 'owes', label: t('Receivable'), count: owing },
         ...(withDiscount > 0
             ? [
                   {
@@ -156,7 +156,7 @@ export default function Customers({ customers, totalOutstanding }: Props) {
             eyebrow={t('Money')}
             title={t('Customers')}
             description={t(
-                'The shops and people you sell to, their usual discount, and how much each one owes.',
+                'The shops and people you sell to, their usual discount, and how much is receivable from each one.',
             )}
             actions={
                 can.operations && (
@@ -190,18 +190,18 @@ export default function Customers({ customers, totalOutstanding }: Props) {
                     />
                     <Stat
                         icon={Wallet}
-                        label={t('Owed to us')}
+                        label={t('Receivable')}
                         value={formatRupees(totalOutstanding)}
                         note={
                             owing > 0
                                 ? owing === 1
-                                    ? t(':owing customer owes money', {
+                                    ? t('From :owing customer', {
                                           owing,
                                       })
-                                    : t(':owing customers owe money', {
+                                    : t('From :owing customers', {
                                           owing,
                                       })
-                                : t('Nobody owes money')
+                                : t('Nothing receivable')
                         }
                         tone={totalOutstanding > 0 ? 'critical' : undefined}
                     />

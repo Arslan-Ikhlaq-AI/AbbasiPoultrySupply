@@ -99,7 +99,7 @@ class SummaryReportController extends Controller
             ['Customers delivered to', $o['customers']],
             ['Delivered amount', $o['amount']],
             ['Paid on these orders', $o['paid']],
-            ['Still owed on these orders', $o['owed']],
+            ['Still receivable on these orders', $o['owed']],
             [],
             ['BY TYPE'],
             ['Type', 'Unit', 'Bought qty', 'Bought amount', 'Buy rate', 'Sold qty', 'Sold amount', 'Sell rate', 'Lost qty', 'Profit'],
@@ -119,14 +119,14 @@ class SummaryReportController extends Controller
             $rows[] = [$kind['label'], $kind['purchases'], $kind['amount']];
         }
         $rows[] = ['Paid to vendors', $r['vendor_payments']['totals']['payments'].' payments', $r['vendor_payments']['totals']['amount']];
-        $rows[] = ['Vendor', 'Purchases', 'Bought', 'Paid', 'We owe now'];
+        $rows[] = ['Vendor', 'Purchases', 'Bought', 'Paid', 'Payable now'];
         foreach ($r['vendors']['rows'] as $v) {
             $rows[] = [$v['name'], $v['purchases'], $v['bought'], $v['paid'], $v['owed_now']];
         }
 
         $rows[] = [];
         $rows[] = ['CUSTOMERS', $r['customers']['new'].' new customers'];
-        $rows[] = ['Customer', 'Area', 'Delivered orders', 'Billed', 'Received', 'Owes now'];
+        $rows[] = ['Customer', 'Area', 'Delivered orders', 'Billed', 'Received', 'Receivable now'];
         foreach ($r['customers']['rows'] as $c) {
             $rows[] = [$c['name'], $c['area'], $c['orders'], $c['billed'], $c['received'], $c['owed_now']];
         }
@@ -175,9 +175,20 @@ class SummaryReportController extends Controller
         $rows[] = ['Total cash at the end of '.$r['to'], $balance['total']];
 
         $rows[] = [];
+        $rows[] = ['CASH AND BANK'];
+        $rows[] = ['Account', 'Before', 'Received', 'Paid out', 'Moved in', 'Moved out', 'Corrected', 'Balance'];
+        foreach ([...$r['accounts']['rows'], ['label' => 'TOTAL', ...$r['accounts']['totals']]] as $a) {
+            $rows[] = [$a['label'], $a['before'], $a['received'], $a['paid'], $a['moved_in'], $a['moved_out'], $a['corrected'], $a['balance']];
+        }
+        foreach ($r['accounts']['moves'] as $m) {
+            $rows[] = ["Moved from {$m['from_label']} to {$m['to_label']}", $m['amount']];
+        }
+        $rows[] = ['Waiting to clear (not in the bank yet)', $r['accounts']['waiting']];
+
+        $rows[] = [];
         $rows[] = ['WHERE WE STAND TODAY'];
-        $rows[] = ['Customers owe us', $now['outstanding']];
-        $rows[] = ['We owe vendors', $now['vendor_payable']];
+        $rows[] = ['Receivable from customers', $now['outstanding']];
+        $rows[] = ['Payable to vendors', $now['vendor_payable']];
         $rows[] = ['Stock value', $now['stock_value']];
 
         $rows[] = [];

@@ -39,6 +39,8 @@ class CashService
 
     private const array NO_MOVEMENT = ['received' => 0.0, 'paid_vendors' => 0.0, 'expenses' => 0.0, 'salaries' => 0.0];
 
+    public function __construct(private readonly MoneyService $money) {}
+
     /**
      * @return CashDay
      */
@@ -58,13 +60,13 @@ class CashService
      * the total of the day (see day()), so "adjusted" is what a person changed
      * by hand on top of the lines above it.
      *
-     * @return array{customers: list<array{id: int, name: string, area: string|null, amount: float}>, received: float, previous: float, previous_set: SetAmount|null, previous_calculated: float, total: float, expenses: list<array{name: string, amount: float}>, expenses_total: float, after_expenses: float, vendors: list<array{id: int, name: string, amount: float}>, adjusted: float, remaining: float}
+     * @return array{customers: list<array{id: int, name: string, area: string|null, amount: float}>, received: float, previous: float, previous_set: SetAmount|null, previous_calculated: float, total: float, expenses: list<array{name: string, amount: float}>, expenses_total: float, after_expenses: float, vendors: list<array{id: int, name: string, amount: float}>, adjusted: float, remaining: float, accounts: array<string, mixed>}
      */
     public function report(string $date): array
     {
         $day = $this->day($date);
 
-        $customers = Payment::query()->with('customer:id,name,area')->where('paid_on', $date)->orderBy('id')->get()
+        $customers = Payment::query()->with('customer:id,name,area')->where('paid_on', $date)->byCustomerRoute()->orderBy('id')->get()
             ->groupBy('customer_id')
             ->map(fn ($payments) => [
                 'id' => $payments[0]->customer->id,
@@ -102,6 +104,8 @@ class CashService
             'vendors' => array_values($vendors),
             'adjusted' => round($day['total'] - ($afterExpenses - $day['paid_vendors']), 2),
             'remaining' => $day['total'],
+            // The same money by where it is: cash, Easypaisa, JazzCash, bank.
+            'accounts' => $this->money->accounts($date, $date),
         ];
     }
 

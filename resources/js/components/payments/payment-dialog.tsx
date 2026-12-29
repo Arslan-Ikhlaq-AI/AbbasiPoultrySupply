@@ -8,6 +8,7 @@ import {
     RupeePrefix,
 } from '@/components/app';
 import { formatDate } from '@/components/payments/format';
+import { PAY_METHODS, payable } from '@/components/payments/methods';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -34,24 +35,16 @@ export type PaymentTarget = {
     } | null;
 };
 
-/** Used when the page does not get the list from the server. */
-const METHODS: Option[] = [
-    { value: 'cash', label: t('Cash') },
-    { value: 'bank', label: t('Bank transfer') },
-    { value: 'online', label: t('JazzCash / Easypaisa') },
-    { value: 'cheque', label: t('Cheque') },
-];
-
 /**
  * "Receive payment": money a customer hands over. Used on the Payments page
  * and on a customer's own page. Without a chosen delivery the server pays
- * the oldest deliveries first.
+ * earlier deliveries (oldest first), the old dues, then the day's delivery.
  */
 export function PaymentDialog({
     target,
     onClose,
     today,
-    methods = METHODS,
+    methods = PAY_METHODS,
 }: {
     /** null = closed. */
     target: PaymentTarget | null;
@@ -91,7 +84,7 @@ export function PaymentDialog({
                     <PaymentFields
                         target={target}
                         today={today}
-                        methods={methods}
+                        methods={payable(methods)}
                         errors={errors}
                     />
                 )
@@ -189,7 +182,7 @@ function PaymentFields({
                     <span className="text-sm font-semibold text-muted-foreground">
                         {customer.balance < 0
                             ? t('Advance now')
-                            : t('Owes now')}
+                            : t('Receivable now')}
                     </span>
                     <span className="text-lg font-bold tabular-nums">
                         {formatRupees(Math.abs(customer.balance))}
@@ -231,9 +224,11 @@ function PaymentFields({
                 <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
                 {order
                     ? t(
-                          'This delivery is paid first. Any extra money pays the oldest deliveries.',
+                          'This delivery is paid first. Extra money pays older deliveries, then the old dues, then today’s delivery.',
                       )
-                    : t('The oldest deliveries are paid first.')}
+                    : t(
+                          'Older deliveries are paid first, then the old dues, then today’s delivery.',
+                      )}
             </p>
 
             <div className="grid gap-4 sm:grid-cols-2">

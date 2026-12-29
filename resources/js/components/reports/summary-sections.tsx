@@ -121,7 +121,7 @@ export function OrdersPanel({ report }: { report: OverallReport }) {
                     <Line label={t('Paid on these orders')}>
                         {formatRupees(totals.paid)}
                     </Line>
-                    <Line label={t('Still owed on these orders')}>
+                    <Line label={t('Still receivable on these orders')}>
                         <Money value={totals.owed} tone="owed" />
                     </Line>
                 </Lines>
@@ -346,7 +346,7 @@ export function VendorsTable({ report }: { report: OverallReport }) {
                                 <th className={cn(th, num)}>{t('Bought')}</th>
                                 <th className={cn(th, num)}>{t('Paid')}</th>
                                 <th className={cn(th, num, 'pe-5')}>
-                                    {t('We owe now')}
+                                    {t('Payable now')}
                                 </th>
                             </tr>
                         </thead>
@@ -435,7 +435,7 @@ export function CustomersTable({ report }: { report: OverallReport }) {
                                 <th className={cn(th, num)}>{t('Billed')}</th>
                                 <th className={cn(th, num)}>{t('Received')}</th>
                                 <th className={cn(th, num, 'pe-5')}>
-                                    {t('Owes now')}
+                                    {t('Receivable now')}
                                 </th>
                             </tr>
                         </thead>
@@ -772,13 +772,13 @@ export function StandingPanel({ report }: { report: OverallReport }) {
                 <Line
                     label={plural(
                         now.customers_owing,
-                        'Customers owe us (:count customer)',
-                        'Customers owe us (:count customers)',
+                        'Receivable from customers (:count customer)',
+                        'Receivable from customers (:count customers)',
                     )}
                 >
                     <Money value={now.outstanding} tone="owed" />
                 </Line>
-                <Line label={t('We owe vendors')}>
+                <Line label={t('Payable to vendors')}>
                     <Money value={now.vendor_payable} tone="owed" />
                 </Line>
                 <Line label={t('Stock value (warehouse and vehicles)')}>

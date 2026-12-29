@@ -1,14 +1,11 @@
 import { StyleSheet, Text, View } from 'react-native';
 import {
-    deliveryQuantity,
     deliveryWeight,
-    fromBase,
-    quantity,
+    MAUND_KG,
+    slashQuantity,
     timeLabel,
     typeLabel,
-    UNIT_LABEL,
     unitFor,
-    withWeight,
 } from '../format';
 import { colors, typeColor } from '../theme';
 import type {
@@ -68,7 +65,7 @@ export function VehicleStockView({ stock }: { stock: Stock }) {
 }
 
 function Tile({ row }: { row: TypeStock }) {
-    const unit = unitFor(row.poultry_type);
+    const broiler = unitFor(row.poultry_type) === 'maund';
     const tone = typeColor(row.poultry_type);
     const short = row.on_vehicle < 0;
 
@@ -76,26 +73,25 @@ function Tile({ row }: { row: TypeStock }) {
         <View
             style={[
                 styles.tile,
+                broiler && styles.wideTile,
                 { backgroundColor: short ? colors.badSoft : tone.soft },
             ]}
         >
-            <TypeName type={row.poultry_type} short={short} />
+            <View style={styles.between}>
+                <TypeName type={row.poultry_type} short={short} />
+                {broiler && <Text style={styles.unitHeading}>{MAUND_KG}</Text>}
+            </View>
             <Text
                 style={[styles.tileValue, short && { color: colors.bad }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
             >
-                {number.format(fromBase(row.on_vehicle, unit))}
+                {slashQuantity(
+                    row.poultry_type,
+                    row.on_vehicle,
+                    deliveryWeight(row.poultry_type, row.on_vehicle),
+                )}
             </Text>
-            <Text style={styles.tileUnit}>{UNIT_LABEL[unit]}</Text>
-            {unit === 'maund' && row.on_vehicle !== 0 && (
-                <Text style={styles.tileUnit}>
-                    {number.format(
-                        deliveryWeight(row.poultry_type, row.on_vehicle),
-                    )}{' '}
-                    kg
-                </Text>
-            )}
         </View>
     );
 }
@@ -124,6 +120,9 @@ function TypeTotals({ row }: { row: TypeStock }) {
         <View style={styles.box}>
             <View style={styles.titleRow}>
                 <TypeBadge type={type} />
+                {unitFor(type) === 'maund' && (
+                    <Text style={[styles.unitHeading, styles.atEnd]}>{MAUND_KG}</Text>
+                )}
             </View>
             <Line label="Collected from vendors" type={type} sign="+" value={row.collected} always />
             <Line label="Loaded from warehouse" type={type} sign="+" value={row.loaded} always />
@@ -142,7 +141,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
             <View style={[styles.between, styles.total]}>
                 <Text style={styles.totalText}>Left in vehicle</Text>
                 <Text style={[styles.totalText, short && { color: colors.bad }]}>
-                    {deliveryQuantity(type, row.on_vehicle)}
+                    {slashQuantity(type, row.on_vehicle, deliveryWeight(type, row.on_vehicle))}
                 </Text>
             </View>
             <Line label="Still to collect" type={type} value={row.to_collect} />
@@ -179,6 +178,7 @@ function Line({
     sign = '',
     always = false,
     delivery = false,
+    heading = false,
 }: {
     label: string;
     type: PoultryType;
@@ -187,6 +187,8 @@ function Line({
     sign?: '+' | '−' | '';
     always?: boolean;
     delivery?: boolean;
+    /** Says "Maund / Kg" beside the label, where no heading stands above. */
+    heading?: boolean;
 }) {
     if (value === 0 && !always) {
         return null;
@@ -194,14 +196,19 @@ function Line({
 
     return (
         <View style={styles.between}>
-            <Text style={styles.lineLabel}>{label}</Text>
+            <Text style={styles.lineLabel}>
+                {label}
+                {heading && unitFor(type) === 'maund' && (
+                    <Text style={styles.unitHeading}>{`  ${MAUND_KG}`}</Text>
+                )}
+            </Text>
             <Text style={styles.lineValue}>
                 {value === 0 ? '' : sign && `${sign} `}
-                {!delivery
-                    ? quantity(type, value)
-                    : weight === undefined
-                      ? deliveryQuantity(type, value)
-                      : withWeight(type, value, weight)}
+                {slashQuantity(
+                    type,
+                    value,
+                    delivery ? (weight ?? deliveryWeight(type, value)) : value,
+                )}
             </Text>
         </View>
     );
@@ -244,6 +251,9 @@ function Step({ step }: { step: StockStep }) {
             {step.changes.map((change, i) => (
                 <View key={i} style={styles.between}>
                     <TypeBadge type={change.poultry_type} />
+                    {unitFor(change.poultry_type) === 'maund' && (
+                        <Text style={[styles.unitHeading, { flex: 1 }]}>{MAUND_KG}</Text>
+                    )}
                     <Text
                         style={[
                             styles.change,
@@ -256,21 +266,17 @@ function Step({ step }: { step: StockStep }) {
                         ]}
                     >
                         {change.quantity < 0 ? '−' : '+'}{' '}
-                        {step.kind === 'collected' || step.kind === 'loaded'
-                            ? quantity(
-                                  change.poultry_type,
-                                  Math.abs(change.quantity),
-                              )
-                            : change.weight === undefined
-                              ? deliveryQuantity(
-                                    change.poultry_type,
-                                    Math.abs(change.quantity),
-                                )
-                              : withWeight(
-                                    change.poultry_type,
-                                    Math.abs(change.quantity),
-                                    change.weight,
-                                )}
+                        {slashQuantity(
+                            change.poultry_type,
+                            Math.abs(change.quantity),
+                            step.kind === 'collected' || step.kind === 'loaded'
+                                ? Math.abs(change.quantity)
+                                : (change.weight ??
+                                      deliveryWeight(
+                                          change.poultry_type,
+                                          Math.abs(change.quantity),
+                                      )),
+                        )}
                     </Text>
                 </View>
             ))}
@@ -284,6 +290,7 @@ function Step({ step }: { step: StockStep }) {
                         value={left.quantity}
                         always
                         delivery
+                        heading
                     />
                 ))}
             </View>
@@ -308,11 +315,20 @@ const styles = StyleSheet.create({
     },
     titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
     title: { fontSize: 20, fontWeight: '800', color: colors.text },
-    tiles: { flexDirection: 'row', gap: 8 },
-    tile: { flex: 1, borderRadius: 12, padding: 10, minWidth: 0 },
+    tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    tile: {
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: '40%',
+        borderRadius: 12,
+        padding: 10,
+        minWidth: 0,
+    },
+    wideTile: { flexBasis: '100%' },
     tileName: { fontSize: 14, fontWeight: '700' },
     tileValue: { fontSize: 24, fontWeight: '800', color: colors.text },
-    tileUnit: { fontSize: 14, fontWeight: '600', color: colors.muted },
+    unitHeading: { fontSize: 14, fontWeight: '700', color: colors.muted },
+    atEnd: { marginLeft: 'auto' },
     muted: { fontSize: 15, color: colors.muted },
     heading: {
         fontSize: 20,

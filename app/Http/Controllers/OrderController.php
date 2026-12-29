@@ -14,9 +14,11 @@ use App\Http\Resources\OrderResource;
 use App\Http\Resources\TripResource;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\SellingRate;
 use App\Models\Trip;
 use App\Services\OrderService;
+use App\Services\StockService;
 use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,7 +37,7 @@ class OrderController extends Controller
     use GivesWork;
     use WorksWithDates;
 
-    public function index(Request $request, OrderService $service, TripService $trips): Response
+    public function index(Request $request, OrderService $service, TripService $trips, StockService $stock): Response
     {
         $date = $this->dateFrom($request);
 
@@ -44,6 +46,7 @@ class OrderController extends Controller
             ->withRatePending()
             ->where('delivery_date', $date)
             ->orderByRaw("CASE status WHEN 'needs_confirmation' THEN 0 ELSE 1 END")
+            ->byCustomerRoute()
             ->orderBy('id')
             ->get();
 
@@ -57,6 +60,17 @@ class OrderController extends Controller
             'trips' => TripResource::collection($trips->number(
                 Trip::query()->with('driver', 'vehicle')->where('trip_date', $date)->orderBy('id')->get(),
             ))->resolve($request),
+            // What each trip still has on its vehicle, and what it still has to deliver: the weight loss
+            // suggested when a delivery is short, or when the last customer took less than the vehicle should still have.
+            'onVehicle' => $stock->unsettledTripStock(tripIds: $orders->pluck('trip_id')->filter()->unique()->values()->all())
+                ->map(fn (array $row) => [
+                    ...$row,
+                    'to_deliver' => round((float) $orders
+                        ->filter(fn (Order $o) => $o->trip_id === $row['trip_id'] && $o->status->isOpen())
+                        ->flatMap(fn (Order $o) => $o->items)
+                        ->where('poultry_type', PoultryType::from($row['poultry_type']))
+                        ->sum(fn (OrderItem $i) => (float) $i->quantity), 2),
+                ]),
             ...$this->fleetOptions(),
             // The rate we sell at on this day, per type, and whether it was set for this day.
             'sellingRates' => SellingRate::forDay($date),
@@ -130,7 +144,7 @@ class OrderController extends Controller
 
         return Inertia::render('orders/quick', [
             ...$this->dateNav($date),
-            'customers' => Customer::query()->active()->orderBy('name')->get()->map(fn (Customer $customer) => [
+            'customers' => Customer::query()->active()->byRoute()->get()->map(fn (Customer $customer) => [
                 'id' => $customer->id,
                 'name' => $customer->name,
                 'area' => $customer->area,
@@ -297,6 +311,8 @@ class OrderController extends Controller
             $request->partial(),
             $request->emptied($order),
             $request->bill(),
+            $request->rates(),
+            $request->losses($order),
         );
 
         $this->toast(__('Order :number marked as :status.', ['number' => $order->number(), 'status' => strtolower(__($order->status->label()))]));
@@ -436,7 +452,7 @@ class OrderController extends Controller
                 ->where('created_at', '>=', today())
                 ->where('created_at', '<', today()->addDay())
                 ->where('status', '!=', OrderStatus::Cancelled))
-            ->orderBy('name')
+            ->byRoute()
             ->get();
 
         return $customers->map(fn (Customer $c) => [

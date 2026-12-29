@@ -114,6 +114,8 @@ class OrderController extends Controller
             $request->partial(),
             $request->emptied($order),
             $request->bill(),
+            $request->rates(),
+            $request->losses($order),
         ));
     }
 

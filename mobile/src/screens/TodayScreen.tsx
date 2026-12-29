@@ -18,6 +18,7 @@ import {
     pickupPlace,
     quantity,
     rupees,
+    vehicleGapText,
 } from '../format';
 import { CollectForm } from '../forms/CollectForm';
 import { DeliverForm } from '../forms/DeliverForm';
@@ -26,7 +27,7 @@ import { GuaranteeForm } from '../forms/GuaranteeForm';
 import { FailForm } from '../forms/FailForm';
 import { RouteStrip } from '../RouteStrip';
 import { colors } from '../theme';
-import type { Order, Pickup, Tasks, TripWork } from '../types';
+import type { Order, Pickup, Tasks, TripWork, TypeStock } from '../types';
 import { Button, Choices, ErrorNote, Icon, TypeBadge, useSave } from '../ui';
 import { VehicleStockView } from './VehicleStock';
 
@@ -153,6 +154,9 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                             <FinishCard
                                 work={work}
                                 onEnd={() => setForm({ kind: 'end' })}
+                                onGuarantee={(pickup) =>
+                                    setForm({ kind: 'guarantee', pickup })
+                                }
                             />
                         )}
                     </>
@@ -203,6 +207,8 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                                 <DeliveryCard
                                     key={order.id}
                                     order={order}
+                                    stock={work.vehicle_stock?.types ?? []}
+                                    others={work.deliveries}
                                     onChanged={() => void load()}
                                     onDeliver={() =>
                                         setForm({ kind: 'deliver', order })
@@ -244,7 +250,13 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                 />
             )}
             {form?.kind === 'deliver' && (
-                <DeliverForm order={form.order} onClose={close} onSaved={saved} />
+                <DeliverForm
+                    order={form.order}
+                    stock={work?.vehicle_stock?.types}
+                    others={work?.deliveries ?? []}
+                    onClose={close}
+                    onSaved={saved}
+                />
             )}
             {form?.kind === 'fail' && (
                 <FailForm order={form.order} onClose={close} onSaved={saved} />
@@ -282,10 +294,14 @@ function deliveriesNote({ deliveries_later: later }: TripWork): string {
 function FinishCard({
     work,
     onEnd,
+    onGuarantee,
 }: {
     work: TripWork;
     onEnd: () => void;
+    onGuarantee: (pickup: Pickup) => void;
 }) {
+    const guarantees = work.guarantees ?? [];
+    const open = guarantees.some((p) => !p.guarantee?.finished);
     const left = stockLeft(work);
     // With a driver after this one, nothing has to be unloaded.
     const unloading = left.length > 0 && !work.next_driver;
@@ -298,6 +314,28 @@ function FinishCard({
                     Everything is collected and delivered.
                 </Text>
             </View>
+            {guarantees.map((pickup) => (
+                <View key={pickup.id} style={styles.card}>
+                    <Text style={styles.name}>{pickup.vendor.name}</Text>
+                    <View style={styles.line}>
+                        <TypeBadge type={pickup.poultry_type} />
+                        <Text style={styles.muted}>
+                            {`On guarantee · picked ${quantity(pickup.poultry_type, pickup.collected_quantity)}`}
+                        </Text>
+                    </View>
+                    <Text style={styles.muted}>{guaranteeText(pickup)}</Text>
+                    <Button
+                        label={
+                            pickup.guarantee?.finished
+                                ? 'Change guarantee'
+                                : 'Finish guarantee'
+                        }
+                        icon="shield-check"
+                        tone={pickup.guarantee?.finished ? 'plain' : 'primary'}
+                        onPress={() => onGuarantee(pickup)}
+                    />
+                </View>
+            ))}
             {left.map((row) => (
                 <View key={row.poultry_type} style={styles.between}>
                     <TypeBadge type={row.poultry_type} />
@@ -307,7 +345,9 @@ function FinishCard({
                 </View>
             ))}
             <Text style={styles.muted}>
-                {unloading
+                {open
+                    ? 'First finish the guarantee, then end the trip. If you cannot, end the trip and the office does it.'
+                    : unloading
                     ? 'This is still in the vehicle. Give it back in the warehouse and end the trip.'
                     : left.length > 0
                       ? `This stays in the vehicle for ${work.next_driver}. End the trip to hand it over.`
@@ -415,7 +455,7 @@ function PickupCard({
 }: {
     pickup: Pickup;
     onCollect: () => void;
-    /** Taken on guarantee: say what died and what goes back. */
+    /** Taken on guarantee: say what was delivered and where the rest went. */
     onGuarantee: () => void;
 }) {
     return (
@@ -448,13 +488,18 @@ function PickupCard({
             ) : null}
             {pickup.guarantee?.finished && (
                 <Text style={styles.muted}>
-                    {`${quantity(pickup.poultry_type, pickup.payable_quantity ?? 0)} delivered · ${quantity(pickup.poultry_type, pickup.guarantee.died)} died · ${quantity(pickup.poultry_type, pickup.guarantee.given_back)} given back`}
+                    {guaranteeText(pickup)}
                 </Text>
             )}
-            {pickup.guarantee?.finished === false && (
+            {pickup.guarantee && (
                 <Button
-                    label="Finish guarantee"
+                    label={
+                        pickup.guarantee.finished
+                            ? 'Change guarantee'
+                            : 'Finish guarantee'
+                    }
                     icon="shield-check"
+                    tone={pickup.guarantee.finished ? 'plain' : 'primary'}
                     onPress={onGuarantee}
                 />
             )}
@@ -482,13 +527,43 @@ function PickupCard({
     );
 }
 
+/** "90 pcs delivered · 5 pcs in the warehouse · 5 pcs dead / lost" */
+function guaranteeText({ poultry_type: type, guarantee }: Pickup): string {
+    if (!guarantee) {
+        return '';
+    }
+
+    const parts: [number | undefined, string][] = guarantee.finished
+        ? [
+              [guarantee.warehouse, 'in the warehouse'],
+              [guarantee.died, 'dead / lost'],
+              [guarantee.given_back, 'given back'],
+          ]
+        : [
+              [guarantee.died, 'dead / lost'],
+              [guarantee.left ?? guarantee.given_back, 'left'],
+          ];
+
+    return [
+        `${quantity(type, guarantee.delivered ?? 0)} delivered`,
+        ...parts
+            .filter(([value]) => (value ?? 0) > 0)
+            .map(([value, text]) => `${quantity(type, value ?? 0)} ${text}`),
+    ].join(' · ');
+}
+
 function DeliveryCard({
     order,
+    stock,
+    others,
     onChanged,
     onDeliver,
     onFail,
 }: {
     order: Order;
+    /** What is on the vehicle now, and the stops on this trip. */
+    stock: TypeStock[];
+    others: Order[];
     onChanged: () => void;
     onDeliver: () => void;
     onFail: () => void;
@@ -563,6 +638,12 @@ function DeliveryCard({
         );
     }
 
+    // Not before everything is collected: until then the vehicle is not full yet.
+    const gaps = stock
+        .filter((s) => s.to_collect <= 0)
+        .map((s) => vehicleGapText(order, s, others))
+        .filter((text) => text !== null);
+
     return (
         <View style={[styles.card, styles.next]}>
             <Text style={styles.nextLabel}>YOUR NEXT STOP</Text>
@@ -583,6 +664,11 @@ function DeliveryCard({
                             )}
                     </Text>
                 </View>
+            ))}
+            {gaps.map((text) => (
+                <Text key={text} style={styles.gap}>
+                    {text}
+                </Text>
             ))}
             {order.estimated_amount > 0 && (
                 <View style={[styles.between, styles.money]}>
@@ -668,6 +754,15 @@ function StopName({ order, color }: { order: Order; color: string }) {
 }
 
 const styles = StyleSheet.create({
+    gap: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: colors.text,
+        borderWidth: 1,
+        borderColor: colors.orange,
+        borderRadius: 12,
+        padding: 12,
+    },
     body: {
         padding: 16,
         gap: 14,

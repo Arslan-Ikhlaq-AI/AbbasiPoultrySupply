@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Enums\ExpenseStatus;
+use App\Enums\PaymentMethod;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\ExpenseRequest;
 use App\Models\Driver;
@@ -13,6 +14,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -125,12 +127,17 @@ class ExpenseController extends Controller
     {
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'gt:0', 'max:'.$expense->remaining()],
+            'method' => ['nullable', Rule::enum(PaymentMethod::class)],
         ], [
             'amount.max' => __('Only :amount is still to be paid.', ['amount' => 'Rs '.number_format($expense->remaining())]),
         ], ['amount' => __('amount')]);
 
         DB::transaction(function () use ($expense, $data) {
-            $expense->update(['paid_amount' => round((float) $expense->paid_amount + (float) $data['amount'], 2)]);
+            $expense->update([
+                // An expense has one method: once part of it is paid, the rest counts with it.
+                'method' => (float) $expense->paid_amount > 0 ? $expense->method : ($data['method'] ?? $expense->method),
+                'paid_amount' => round((float) $expense->paid_amount + (float) $data['amount'], 2),
+            ]);
         });
 
         Activity::log('expense.paid', 'Paid Rs '.number_format((float) $data['amount'])." on expense {$expense->name}", $expense);

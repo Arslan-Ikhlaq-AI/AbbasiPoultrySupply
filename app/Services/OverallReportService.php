@@ -37,6 +37,7 @@ class OverallReportService
     public function __construct(
         private readonly ReportService $reports,
         private readonly DaySummaryService $days,
+        private readonly MoneyService $money,
     ) {}
 
     /**
@@ -95,6 +96,8 @@ class OverallReportService
             ],
             // Previous cash + the cash of each day = total cash.
             'balance' => $this->days->days($from, $to)['balance'],
+            // Where the money is: cash, Easypaisa, JazzCash, bank, and what was moved between them.
+            'accounts' => $this->money->accounts($from, $to),
             'now' => $summary['now'],
             'periods' => $this->periods($from, $to),
         ];
@@ -431,7 +434,7 @@ class OverallReportService
 
         $ids = $delivered->keys()->merge(array_keys($received))->unique()->all();
 
-        $rows = array_values(Customer::query()->withBalance()->whereKey($ids)->get()
+        $rows = array_values(Customer::query()->withBalance()->whereKey($ids)->byRoute()->get()
             ->map(fn (Customer $c) => [
                 'customer_id' => $c->id,
                 'name' => $c->name,
@@ -441,7 +444,6 @@ class OverallReportService
                 'received' => round($received[$c->id] ?? 0, 2),
                 'owed_now' => $c->balance(),
             ])
-            ->sortByDesc('billed')
             ->all());
 
         return [

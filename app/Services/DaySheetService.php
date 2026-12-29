@@ -48,12 +48,12 @@ class DaySheetService
             ->whereBetween('purchase_date', [$from, $to])->orderBy('id')->get()->groupBy($day('purchase_date'));
         $orders = Order::query()->with('customer:id,name', 'items')
             ->whereBetween('delivery_date', [$from, $to])->whereIn('status', OrderStatus::delivered())
-            ->orderBy('id')->get()->groupBy($day('delivery_date'));
+            ->byCustomerRoute()->orderBy('id')->get()->groupBy($day('delivery_date'));
         $expenses = Expense::query()->with('driver:id,name')
             ->whereBetween('expense_date', [$from, $to])->orderBy('id')->get()->groupBy($day('expense_date'));
         $losses = StockMovement::query()->where('type', StockMovementType::Loss)
             ->whereBetween('movement_date', [$from, $to])->get()->groupBy($day('movement_date'));
-        $trips = Trip::query()->with('vehicle:id,name')
+        $trips = Trip::query()->with('vehicle:id,plate_number')
             ->whereBetween('trip_date', [$from, $to])->orderBy('id')->get()->groupBy($day('trip_date'));
 
         return array_map(function (array $totals) use ($purchases, $orders, $expenses, $losses, $trips): array {
@@ -67,7 +67,7 @@ class DaySheetService
                 'date' => $date,
                 'is_empty' => $bought->isEmpty() && $sold->isEmpty() && $spent->isEmpty() && $lost->isEmpty(),
                 'sale_rates' => $this->saleRates($date, $sold),
-                'vehicles' => ($trips[$date] ?? collect())->pluck('vehicle.name')->filter()->unique()->values()->all(),
+                'vehicles' => ($trips[$date] ?? collect())->pluck('vehicle.plate_number')->filter()->unique()->values()->all(),
                 'bought' => $this->bought($bought),
                 'customers' => $this->customers($sold),
                 'loss' => $this->loss($lost, $bought),
@@ -111,7 +111,7 @@ class DaySheetService
     }
 
     /**
-     * Per type: who it was bought from, how much, and what it cost.
+     * Per type: who it was bought from, how much (in the trade unit), and what it cost.
      *
      * @param  Collection<int, Purchase>  $purchases
      * @return array<string, array{suppliers: list<string>, weight: string, amount: float}|null>
@@ -123,7 +123,7 @@ class DaySheetService
 
             return $rows->isEmpty() ? null : [
                 'suppliers' => array_values($rows->map(fn (Purchase $p) => $p->vendor->name)->unique()->all()),
-                'weight' => $this->number((float) $type->toTrade($rows->sum(fn (Purchase $p) => (float) $p->quantity))).' '.__($type->tradeUnit()->short()),
+                'weight' => $this->number((float) $type->toTrade($rows->sum(fn (Purchase $p) => (float) $p->quantity))),
                 'amount' => round($rows->sum(fn (Purchase $p) => (float) $p->amount), 2),
             ];
         });

@@ -141,7 +141,7 @@ class CustomerStatementService
             $lines['order'][] = $order->number();
 
             if ($order->trip !== null) {
-                $lines['driver'][] = implode(' · ', array_filter([$order->trip->driver?->name, $order->trip->vehicle?->name]));
+                $lines['driver'][] = implode(' · ', array_filter([$order->trip->driver?->name, $order->trip->vehicle?->plate_number]));
             }
 
             foreach ($order->items as $item) {

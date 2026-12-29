@@ -28,6 +28,7 @@ import {
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
 import { StatCard } from '@/components/dashboard/stat-card';
+import { PAY_METHODS } from '@/components/payments/methods';
 import {
     countText,
     EXPENSE_STATUS,
@@ -42,6 +43,13 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { formatDayLong, formatRupees, parseLocalDate } from '@/lib/format';
 import { dateLocale, t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -144,7 +152,7 @@ export default function Expenses({
             eyebrow={t('Money')}
             title={t('Expenses')}
             description={t(
-                'Everything the business spends, kept day by day, with what is paid and what is still owed.',
+                'Everything the business spends, kept day by day, with what is paid and what is still payable.',
             )}
             actions={addButton()}
         >
@@ -507,6 +515,9 @@ function ExpenseRow({
                 <p className="flex flex-wrap items-center gap-2 font-bold">
                     <span className="truncate">{expense.name}</span>
                     <ExpenseStatusPill status={expense.status} />
+                    {expense.paid_amount > 0 && expense.method !== 'cash' && (
+                        <Pill tone="info">{t(expense.method_label)}</Pill>
+                    )}
                     {expense.driver && (
                         <Pill tone="info" icon={UserRound}>
                             {t('Driver: :name', { name: expense.driver.name })}
@@ -627,47 +638,83 @@ function PayDialog({
         >
             {(errors) =>
                 expense && (
-                    <Field
-                        label={t('Amount paid now')}
-                        htmlFor="expense-pay-amount"
-                        error={errors.amount}
-                        hint={t(
-                            'Pay all of it and the expense becomes fully paid.',
-                        )}
-                    >
-                        <div className="flex flex-wrap gap-2">
-                            <div className="relative min-w-40 flex-1">
-                                <RupeePrefix />
-                                <Input
-                                    id="expense-pay-amount"
-                                    name="amount"
-                                    type="number"
-                                    inputMode="decimal"
-                                    required
-                                    autoFocus
-                                    min="1"
-                                    step="any"
-                                    max={expense.remaining}
-                                    value={amount}
-                                    onChange={(e) => setAmount(e.target.value)}
-                                    placeholder="0"
-                                    className={moneyInputClass}
-                                />
+                    <>
+                        <Field
+                            label={t('Amount paid now')}
+                            htmlFor="expense-pay-amount"
+                            error={errors.amount}
+                            hint={t(
+                                'Pay all of it and the expense becomes fully paid.',
+                            )}
+                        >
+                            <div className="flex flex-wrap gap-2">
+                                <div className="relative min-w-40 flex-1">
+                                    <RupeePrefix />
+                                    <Input
+                                        id="expense-pay-amount"
+                                        name="amount"
+                                        type="number"
+                                        inputMode="decimal"
+                                        required
+                                        autoFocus
+                                        min="1"
+                                        step="any"
+                                        max={expense.remaining}
+                                        value={amount}
+                                        onChange={(e) =>
+                                            setAmount(e.target.value)
+                                        }
+                                        placeholder="0"
+                                        className={moneyInputClass}
+                                    />
+                                </div>
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="h-12 rounded-xl px-4 font-semibold"
+                                    onClick={() =>
+                                        setAmount(String(expense.remaining))
+                                    }
+                                >
+                                    {t('Pay all :amount', {
+                                        amount: rupees(expense.remaining),
+                                    })}
+                                </Button>
                             </div>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="h-12 rounded-xl px-4 font-semibold"
-                                onClick={() =>
-                                    setAmount(String(expense.remaining))
-                                }
-                            >
-                                {t('Pay all :amount', {
-                                    amount: rupees(expense.remaining),
+                        </Field>
+                        {/* An expense has one method: the rest counts with what is paid already. */}
+                        {expense.paid_amount > 0 ? (
+                            <p className="text-sm text-muted-foreground">
+                                {t('Paid from: :method', {
+                                    method: t(expense.method_label),
                                 })}
-                            </Button>
-                        </div>
-                    </Field>
+                            </p>
+                        ) : (
+                            <Field label={t('Paid from')} error={errors.method}>
+                                <Select
+                                    name="method"
+                                    defaultValue={expense.method}
+                                >
+                                    <SelectTrigger
+                                        className="h-12 w-full"
+                                        aria-label={t('Paid from')}
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {PAY_METHODS.map((m) => (
+                                            <SelectItem
+                                                key={m.value}
+                                                value={m.value}
+                                            >
+                                                {m.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </Field>
+                        )}
+                    </>
                 )
             }
         </FormDialog>

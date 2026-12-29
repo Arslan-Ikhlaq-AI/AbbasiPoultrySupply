@@ -240,6 +240,11 @@ export type AccountReport = {
         in_total: number;
         out_total: number;
         net_cash: number;
+        /** Missing in days settled before accounts were kept. */
+        expenses_other?: number;
+        /** Cash put in the bank, and cash taken out of it. */
+        moved_out?: number;
+        moved_in?: number;
         net_all: number;
     };
     result: {

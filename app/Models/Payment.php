@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\ClearanceStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
+use App\Models\Concerns\SortsByCustomerRoute;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -45,6 +46,8 @@ use Illuminate\Support\Carbon;
 ])]
 class Payment extends Model
 {
+    use SortsByCustomerRoute;
+
     protected $attributes = ['status' => 'cleared'];
 
     protected static function booted(): void

@@ -36,7 +36,10 @@ use Illuminate\Support\Facades\DB;
  */
 class PurchasePlanService
 {
-    private const array NO_GUARANTEE_RESULT = ['died_quantity' => null, 'given_back_quantity' => null, 'guarantee_finished_at' => null];
+    private const array NO_GUARANTEE_RESULT = [
+        'delivered_quantity' => null, 'warehouse_quantity' => null, 'died_quantity' => null,
+        'given_back_quantity' => null, 'agreed_amount' => null, 'guarantee_finished_at' => null,
+    ];
 
     public function __construct(
         private readonly StockService $stock,

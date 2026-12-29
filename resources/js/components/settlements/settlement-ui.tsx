@@ -11,6 +11,7 @@ import { useState } from 'react';
 import SettlementController from '@/actions/App/Http/Controllers/SettlementController';
 import { FormDialog } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import { PrintDate } from '@/components/reports/print-date';
 import { Button } from '@/components/ui/button';
 import { formatDayLong, formatRupees } from '@/lib/format';
 import { dateLocale, t } from '@/lib/i18n';
@@ -155,14 +156,17 @@ export function Empty({ children }: { children: ReactNode }) {
 /** The printed sheet's heading (hidden on screen). */
 export function PrintHeading({ title, date }: { title: string; date: string }) {
     return (
-        <div className="hidden border-b pb-3 print:block">
-            <p className="text-lg font-bold">
-                {t('Abbasi Poultry Supply · :print_title', {
-                    print_title: title,
-                })}
-            </p>
-            <p className="text-sm">{formatDayLong(date)}</p>
-        </div>
+        <>
+            <PrintDate from={date} />
+            <div className="hidden border-b pb-3 print:block">
+                <p className="text-lg font-bold">
+                    {t('Abbasi Poultry Supply · :print_title', {
+                        print_title: title,
+                    })}
+                </p>
+                <p className="text-sm">{formatDayLong(date)}</p>
+            </div>
+        </>
     );
 }
 

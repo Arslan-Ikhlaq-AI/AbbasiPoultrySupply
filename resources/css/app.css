@@ -7,11 +7,22 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Urdu. A large file (7 MB): only fetched when Urdu text is shown, and Noto Sans Arabic stands in until it is here. */
+@font-face {
+    font-family: 'Jameel Noori Nastaleeq';
+    src:
+        local('Jameel Noori Nastaleeq'),
+        url('../fonts/jameel-noori-nastaleeq.woff2') format('woff2');
+    font-display: swap;
+    size-adjust: 125%;
+    unicode-range: U+0600-06FF, U+200C-200F, U+FB50-FDFF, U+FE70-FEFC;
+}
+
 @theme {
     --font-sans:
-        'Montserrat', 'Noto Sans Arabic', ui-sans-serif, system-ui, sans-serif,
-        'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol',
-        'Noto Color Emoji';
+        'Montserrat', 'Jameel Noori Nastaleeq', 'Noto Sans Arabic',
+        ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
+        'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 
     /* The lettering of the logo, as on the website. */
     --font-logo: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
@@ -192,7 +203,31 @@
     }
 
     [dir='rtl'] body {
-        line-height: 1.75;
+        line-height: 1.9;
+    }
+
+    /* The slanted Nastaleeq words are tall: the text sizes get taller lines so nothing is cut off. */
+    [dir='rtl'] {
+        --text-xs--line-height: 1.9;
+        --text-sm--line-height: 1.9;
+        --text-base--line-height: 1.9;
+        --text-lg--line-height: 1.8;
+        --text-xl--line-height: 1.8;
+        --text-2xl--line-height: 1.7;
+        --text-3xl--line-height: 1.7;
+        --leading-tight: 1.7;
+        --leading-snug: 1.7;
+        --leading-normal: 1.9;
+        --leading-relaxed: 2;
+    }
+
+    [dir='rtl']
+        :is(
+            [data-slot='label'],
+            [data-slot='dialog-title'],
+            [data-slot='card-title']
+        ) {
+        line-height: 1.7 !important;
     }
 
     /* Arrows point the other way in a right-to-left page. */

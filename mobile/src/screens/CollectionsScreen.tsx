@@ -126,7 +126,7 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
                                 value={`${day.totals.customers_closed} / ${day.totals.customers}`}
                             />
                             <Counter
-                                label="Day owes"
+                                label="Day receivable"
                                 value={rupees(day.totals.day_outstanding)}
                             />
                             <Counter
@@ -172,7 +172,7 @@ export function CollectionsScreen({ onLogout }: { onLogout: () => void }) {
 
                         {day.others.length > 0 && (
                             <Text style={styles.section}>
-                                Others who owe ({day.others.length})
+                                Other receivables ({day.others.length})
                             </Text>
                         )}
                         {day.others.map((row) => (
@@ -309,7 +309,7 @@ function CustomerCard({
                         <Line label="Waiting to clear" value={order.waiting} />
                     )}
                     {order.outstanding > 0 && (
-                        <Line label="Still owed" value={order.outstanding} bad />
+                        <Line label="Still receivable" value={order.outstanding} bad />
                     )}
                     {order.outstanding > 0 && (
                         <PayChip order={order} onPress={() => onPay(order)} />
@@ -345,7 +345,7 @@ function CustomerCard({
                         </View>
                         <Line label="Bill" value={order.total} />
                         {half && <Line label="Paid" value={order.paid} />}
-                        <Line label="Still owed" value={order.outstanding} bad />
+                        <Line label="Still receivable" value={order.outstanding} bad />
                         <PayChip order={order} onPress={() => onPay(order)} />
                     </View>
                 );
@@ -361,7 +361,7 @@ function CustomerCard({
 
             <View style={[styles.between, styles.total]}>
                 <Text style={styles.totalLabel}>
-                    {owes ? 'Owes in total' : 'Nothing owed'}
+                    {owes ? 'Total receivable' : 'Nothing receivable'}
                 </Text>
                 <Text
                     style={[

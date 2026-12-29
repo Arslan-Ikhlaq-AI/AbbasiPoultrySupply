@@ -24,6 +24,8 @@ import {
     TypeBadge,
 } from "@/components/app";
 import { Panel, PanelHeader } from "@/components/dashboard/panel";
+import { MoneyAccounts } from "@/components/money/money-accounts";
+import type { Accounts } from "@/components/money/types";
 import { CashSummary } from "@/components/reports/cash-summary";
 import type { DayCash } from "@/components/reports/cash-summary";
 import { RateHistoryDialog } from "@/components/dashboard/rate-history-dialog";
@@ -110,6 +112,7 @@ type Props = {
     setup: Setup;
     /** Previous amount + today's profit = what we have now. */
     balance: DayCash;
+    accounts: Accounts;
     /** Only sent when "Rate history" is opened. */
     rate_history?: RateHistory;
 };
@@ -170,6 +173,7 @@ export default function Dashboard({
     alerts,
     setup,
     balance,
+    accounts,
     rate_history: rateHistory,
 }: Props) {
     const { auth } = usePage().props;
@@ -337,13 +341,13 @@ export default function Dashboard({
                     )}
                 />
                 <StatCard
-                    label={t("Customers owe us")}
+                    label={t("Receivable from customers")}
                     value={formatRupees(money.outstanding)}
                     icon={Wallet}
                     footnote={
                         money.customers_owing === 1
                             ? t(
-                                  ":customers_owing customer · we owe vendors :vendor_payable",
+                                  ":customers_owing customer · payable to vendors :vendor_payable",
                                   {
                                       customers_owing: money.customers_owing,
                                       vendor_payable: formatRupees(
@@ -352,7 +356,7 @@ export default function Dashboard({
                                   },
                               )
                             : t(
-                                  ":customers_owing customers · we owe vendors :vendor_payable",
+                                  ":customers_owing customers · payable to vendors :vendor_payable",
                                   {
                                       customers_owing: money.customers_owing,
                                       vendor_payable: formatRupees(
@@ -371,7 +375,16 @@ export default function Dashboard({
             </div>
 
             {auth.can.reports && (
-                <CashSummary balance={balance} today={date} />
+                <>
+                    <CashSummary balance={balance} today={date} />
+                    <MoneyAccounts
+                        accounts={accounts}
+                        total={balance.total}
+                        date={date}
+                        today={date}
+                        canMove
+                    />
+                </>
             )}
 
             <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">

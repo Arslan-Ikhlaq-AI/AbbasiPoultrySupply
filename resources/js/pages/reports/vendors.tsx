@@ -3,6 +3,7 @@ import {
     Download,
     FileSpreadsheet,
     HandCoins,
+    Printer,
     RotateCcw,
     ShoppingCart,
     Store,
@@ -11,6 +12,8 @@ import {
 } from 'lucide-react';
 import { EmptyState, Page } from '@/components/app';
 import { StatCard } from '@/components/dashboard/stat-card';
+import { PORTRAIT_CSS, PRINT_CSS } from '@/components/reports/print-css';
+import { PrintDate } from '@/components/reports/print-date';
 import { RangeFilter } from '@/components/reports/range-filter';
 import { rangeLabel } from '@/components/reports/types';
 import { VendorHistoryTable } from '@/components/reports/vendor-history';
@@ -23,7 +26,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { formatNumber, formatRupees } from '@/lib/format';
+import { formatDayLong, formatNumber, formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { POULTRY_TYPES } from '@/lib/poultry';
 import {
@@ -142,8 +145,8 @@ export default function VendorReport({
             label: t('Balance'),
             all: t('Any balance'),
             options: [
-                { value: 'owed', label: t('We owe them') },
-                { value: 'clear', label: t('Nothing owed') },
+                { value: 'owed', label: t('Payable') },
+                { value: 'clear', label: t('Nothing payable') },
                 { value: 'advance', label: t('Paid in advance') },
             ],
         },
@@ -154,10 +157,10 @@ export default function VendorReport({
             eyebrow={t('Reports')}
             title={t('Vendor report')}
             description={t(
-                'Every pickup and payment of each vendor, and what we owed after it.',
+                'Every pickup and payment of each vendor, and what was payable after it.',
             )}
             actions={
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 print:hidden">
                     <Button asChild className="h-11 rounded-xl font-semibold">
                         <a href={vendorsPdf.url({ query })} download>
                             <Download />
@@ -174,9 +177,46 @@ export default function VendorReport({
                             {t('Download Excel (CSV)')}
                         </a>
                     </Button>
+                    <Button
+                        variant="outline"
+                        onClick={() => window.print()}
+                        className="h-11 rounded-xl bg-card font-semibold"
+                    >
+                        <Printer />
+                        {t('Print')}
+                    </Button>
                 </div>
             }
         >
+            <style>{PRINT_CSS + PORTRAIT_CSS}</style>
+            <PrintDate from={from} to={to} />
+
+            {/* Printed pages only: say what this sheet is and which filters are on */}
+            <div className="hidden border-b pb-3 print:block">
+                <p className="text-lg font-bold">
+                    {t('Abbasi Poultry Supply · :print_title', {
+                        print_title: t('Vendor report'),
+                    })}
+                </p>
+                <p className="text-sm">{rangeLabel(from, to)}</p>
+                {selects.map((s) => {
+                    const picked = s.options.find(
+                        (o) => String(o.value) === String(filters[s.key]),
+                    );
+
+                    return (
+                        picked && (
+                            <p key={s.key} className="text-sm">
+                                {s.label}: {picked.label}
+                            </p>
+                        )
+                    );
+                })}
+                <p className="text-xs text-muted-foreground">
+                    {t('Printed :today', { today: formatDayLong(today) })}
+                </p>
+            </div>
+
             <RangeFilter
                 from={from}
                 to={to}
@@ -187,7 +227,7 @@ export default function VendorReport({
                 presets={[{ label: t('All days'), from: firstDay, to: today }]}
             />
 
-            <div className="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4">
+            <div className="grid gap-3 rounded-2xl border bg-card p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4 print:hidden">
                 {selects.map((s) => (
                     <div key={s.key} className="grid min-w-0 gap-1">
                         <p className="text-xs font-semibold text-muted-foreground">
@@ -253,7 +293,7 @@ export default function VendorReport({
                 />
             ) : (
                 <>
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="grid grid-cols-1 gap-4 [print-color-adjust:exact] sm:grid-cols-2 xl:grid-cols-4 print:grid-cols-2">
                         <StatCard
                             label={t('Pickups')}
                             icon={Truck}
@@ -271,37 +311,32 @@ export default function VendorReport({
                         />
                         <StatCard
                             featured
-                            label={t('We owe vendors')}
+                            label={t('Payable to vendors')}
                             icon={Wallet}
                             value={formatRupees(totals.owed)}
                         />
                     </div>
 
-                    <article className="mx-auto w-full max-w-5xl rounded-2xl border bg-card p-4 text-[#14245c] tabular-nums shadow-card sm:p-10 dark:text-blue-100">
-                        <h2 className="mx-auto w-fit border-b-2 border-[#14245c] px-3 pb-2 text-center text-2xl font-bold sm:text-3xl dark:border-blue-200/50">
-                            {filters.vendor
-                                ? t('Vendor report')
-                                : t('All vendors')}
-                        </h2>
-                        <p className="mt-2 text-center">
+                    <div>
+                        <h2 className="text-lg font-bold">
                             {t('History of every pickup')}
-                            <span className="block text-sm opacity-70">
-                                {rangeLabel(from, to)}
-                            </span>
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                            {rangeLabel(from, to)}
                         </p>
                         {hidesLines && (
-                            <p className="mt-3 text-center text-sm opacity-70">
+                            <p className="mt-1 text-sm text-muted-foreground">
                                 {t(
                                     'Some lines are hidden by the filters. The balance still counts everything.',
                                 )}
                             </p>
                         )}
-                        <div className="mt-7 grid grid-cols-1 gap-10">
-                            {report.vendors.map((v) => (
-                                <VendorHistoryTable key={v.id} vendor={v} />
-                            ))}
-                        </div>
-                    </article>
+                    </div>
+                    <div className="grid grid-cols-1 gap-6 print:block print:space-y-6">
+                        {report.vendors.map((v) => (
+                            <VendorHistoryTable key={v.id} vendor={v} />
+                        ))}
+                    </div>
                 </>
             )}
         </Page>

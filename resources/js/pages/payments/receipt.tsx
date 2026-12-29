@@ -11,6 +11,7 @@ import { useState } from 'react';
 import PaymentController from '@/actions/App/Http/Controllers/PaymentController';
 import { Field, FormDialog, Page, PostButton } from '@/components/app';
 import { formatDate } from '@/components/payments/format';
+import { PrintDate } from '@/components/reports/print-date';
 import { ClearancePill } from '@/components/payments/status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -191,7 +192,7 @@ export default function PaymentReceipt({
         status === 'pending' ? `${t('Status')}: ${t('Waiting to clear')}` : '',
         status === 'bounced' ? `${t('Status')}: ${t('Bounced')}` : '',
         customer.balance > 0
-            ? `${t('Balance still owed')}: ${formatRupees(customer.balance)}`
+            ? `${t('Balance due')}: ${formatRupees(customer.balance)}`
             : customer.balance < 0
               ? `${t('Advance with us')}: ${formatRupees(-customer.balance)}`
               : t('Nothing left to pay. Thank you!'),
@@ -230,6 +231,7 @@ export default function PaymentReceipt({
             }
         >
             <style>{RECEIPT_PRINT_CSS}</style>
+            <PrintDate from={first.paid_on} />
 
             <div className="flex flex-wrap items-center gap-2 print:hidden">
                 <Button variant="ghost" asChild className="h-10 rounded-xl">
@@ -387,13 +389,13 @@ export default function PaymentReceipt({
                                         {t('Paid for')}
                                     </th>
                                     <th className="px-4 py-2.5 text-end">
-                                        {t('Owed before')}
+                                        {t('Balance before')}
                                     </th>
                                     <th className="px-4 py-2.5 text-end">
                                         {t('Paid')}
                                     </th>
                                     <th className="px-4 py-2.5 text-end">
-                                        {t('Owed after')}
+                                        {t('Balance after')}
                                     </th>
                                 </tr>
                             </thead>
@@ -451,7 +453,7 @@ export default function PaymentReceipt({
                             )}
                         >
                             {customer.balance > 0
-                                ? t('Owes :balance', {
+                                ? t('Balance due :balance', {
                                       balance: formatRupees(customer.balance),
                                   })
                                 : customer.balance < 0
@@ -527,7 +529,7 @@ export default function PaymentReceipt({
                 onOpenChange={setBouncing}
                 title={t('Did this payment bounce?')}
                 description={t(
-                    ':amount from :name will stop counting as paid. The deliveries it paid will be owed again.',
+                    ':amount from :name will stop counting as paid. The deliveries it paid will be receivable again.',
                     { amount: formatRupees(total), name: customer.name },
                 )}
                 action={PaymentController.bounce.form(receipt)}

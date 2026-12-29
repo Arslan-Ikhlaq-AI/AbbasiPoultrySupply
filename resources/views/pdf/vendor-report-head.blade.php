@@ -2,28 +2,19 @@
 @php
     $money = fn ($value) => rtrim(rtrim(number_format((float) $value, 2), '0'), '.');
     $date = fn ($value) => \Illuminate\Support\Carbon::parse($value)->format('d-m-Y');
-    $rtl = \App\Http\Middleware\SetLocale::direction() === 'rtl';
     $totals = $report['totals'];
 @endphp
-<htmlpagefooter name="foot">
-    <table width="100%" style="font-size: 8pt; color: #6b7698;"><tr>
-        <td align="{{ $rtl ? 'right' : 'left' }}">Abbasi Poultry Supply</td>
-        <td align="{{ $rtl ? 'left' : 'right' }}">{PAGENO} / {nbpg}</td>
-    </tr></table>
-</htmlpagefooter>
-<sethtmlpagefooter name="foot" value="on" />
+@include('pdf.footer', ['name' => 'foot', 'date' => $filters['from'] === $filters['to'] ? $date($filters['from']) : $date($filters['from']).' '.__('to').' '.$date($filters['to'])])
+@include('pdf.heading', ['title' => $filters['vendor'] ? __('Vendor report') : __('All vendors')])
 
-<div class="title">{{ $filters['vendor'] ? __('Vendor report') : __('All vendors') }}</div>
-<div class="rule"></div>
-<div class="sub">{{ __('History of every pickup') }}</div>
-<div class="sub">{{ $date($filters['from']) }} {{ __('to') }} {{ $date($filters['to']) }}</div>
-@if ($filterText !== '')<div class="sub">{{ $filterText }}</div>@endif
+<div class="b">{{ __('History of every pickup') }}</div>
+<div class="small">{{ $date($filters['from']) }} {{ __('to') }} {{ $date($filters['to']) }}@if ($filterText !== '') · {{ $filterText }}@endif</div>
 
 @if ($report['vendors'] === [])
-    <div class="sub" style="margin-top: 12mm;">{{ __('Nothing found for these filters.') }}</div>
+    <div style="margin-top: 12mm; text-align: center;">{{ __('Nothing found for these filters.') }}</div>
 @elseif (count($report['vendors']) > 1)
-    <table class="grid" style="margin-top: 6mm;">
-        <tr><th>{{ __('Vendors') }}</th><th>{{ __('Pickups') }}</th><th>{{ __('Amount') }}</th><th>{{ __('Payment') }}</th><th>{{ __('We owe vendors') }}</th>@if ($totals['advance'] > 0)<th>{{ __('Paid in advance') }}</th>@endif</tr>
-        <tr class="b"><td>{{ $totals['vendors'] }}</td><td>{{ $totals['pickups'] }}</td><td>{{ $money($totals['amount']) }}</td><td>{{ $money($totals['paid']) }}</td><td>{{ $money($totals['owed']) }}</td>@if ($totals['advance'] > 0)<td>{{ $money($totals['advance']) }}</td>@endif</tr>
+    <table class="grid" style="margin-top: 4mm;">
+        <tr><th align="center">{{ __('Vendors') }}</th><th align="center">{{ __('Pickups') }}</th><th align="center">{{ __('Amount') }}</th><th align="center">{{ __('Payment') }}</th><th align="center">{{ __('Payable to vendors') }}</th>@if ($totals['advance'] > 0)<th align="center">{{ __('Paid in advance') }}</th>@endif</tr>
+        <tr class="total"><td align="center">{{ $totals['vendors'] }}</td><td align="center">{{ $totals['pickups'] }}</td><td align="center">{{ $money($totals['amount']) }}</td><td align="center">{{ $money($totals['paid']) }}</td><td align="center">{{ $money($totals['owed']) }}</td>@if ($totals['advance'] > 0)<td align="center">{{ $money($totals['advance']) }}</td>@endif</tr>
     </table>
 @endif

@@ -1,6 +1,8 @@
 import { FileSpreadsheet, Printer } from 'lucide-react';
 import { Page } from '@/components/app';
+import { MoneyAccounts } from '@/components/money/money-accounts';
 import { PRINT_CSS } from '@/components/reports/print-css';
+import { PrintDate } from '@/components/reports/print-date';
 import { RangeFilter } from '@/components/reports/range-filter';
 import { RangeCash } from '@/components/reports/cash-summary';
 import {
@@ -70,6 +72,7 @@ export default function SummaryReport({ from, to, today, report }: Props) {
             }
         >
             <style>{PRINT_CSS}</style>
+            <PrintDate from={from} to={to} />
 
             <RangeFilter
                 from={from}
@@ -146,18 +149,24 @@ export default function SummaryReport({ from, to, today, report }: Props) {
                         hint: t('Vendors, expenses and drivers'),
                     },
                     {
-                        label: t('Customers owe us now'),
+                        label: t('Receivable from customers now'),
                         value: formatRupees(now.outstanding),
                         tone: now.outstanding > 0 ? 'critical' : undefined,
                     },
                     {
-                        label: t('We owe vendors now'),
+                        label: t('Payable to vendors now'),
                         value: formatRupees(now.vendor_payable),
                     },
                 ]}
             />
 
             <RangeCash balance={report.balance} from={from} to={to} />
+            <MoneyAccounts
+                accounts={report.accounts}
+                total={report.balance.total}
+                date={to}
+                today={today}
+            />
 
             <div className="grid gap-6 lg:grid-cols-2 print:grid-cols-2">
                 <ProfitPanel report={report} />

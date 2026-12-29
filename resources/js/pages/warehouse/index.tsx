@@ -17,6 +17,7 @@ import {
 import { useState } from 'react';
 import WarehouseController from '@/actions/App/Http/Controllers/WarehouseController';
 import { Page, PostButton, TypeBadge } from '@/components/app';
+import { MaundKgHeading } from '@/components/app/maund-kg';
 import { Panel, PanelHeader } from '@/components/dashboard/panel';
 import { Button } from '@/components/ui/button';
 import { MovementList } from '@/components/warehouse/movement-list';
@@ -30,9 +31,8 @@ import type { UnsettledStock } from '@/components/warehouse/stock-dialogs';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
-    formatBaseQty,
     formatQty,
-    formatQtyLong,
+    formatSlashQty,
     formatTradeRate,
     POULTRY,
     rateSuffix,
@@ -267,6 +267,7 @@ function StockCard({ row }: { row: StockRow }) {
                     <Icon className="size-6" aria-hidden="true" />
                 </span>
                 <h2 className="text-lg font-bold">{info.label}</h2>
+                <MaundKgHeading type={type} className="ms-auto font-bold" />
             </div>
 
             {/* In the warehouse */}
@@ -281,9 +282,9 @@ function StockCard({ row }: { row: StockRow }) {
                         negative && 'text-status-critical-text',
                     )}
                 >
-                    {formatQty(type, row.warehouse)}
+                    <bdi>{formatSlashQty(type, row.warehouse)}</bdi>
                 </p>
-                {negative ? (
+                {negative && (
                     <p className="mt-1 flex items-start gap-1.5 text-xs font-semibold text-status-critical-text">
                         <AlertTriangle
                             className="mt-0.5 size-3.5 shrink-0"
@@ -293,13 +294,6 @@ function StockCard({ row }: { row: StockRow }) {
                             'Below zero. Count the stock and press "Count & correct".',
                         )}
                     </p>
-                ) : (
-                    type === 'broiler' &&
-                    row.warehouse > 0 && (
-                        <p className="mt-1 text-xs font-medium text-muted-foreground">
-                            = {formatBaseQty(type, row.warehouse)}
-                        </p>
-                    )
                 )}
             </div>
 
@@ -310,7 +304,7 @@ function StockCard({ row }: { row: StockRow }) {
                         {t('Out with drivers')}
                     </dt>
                     <dd className="mt-1 text-lg font-bold tabular-nums">
-                        {formatQty(type, row.vehicle)}
+                        <bdi>{formatSlashQty(type, row.vehicle)}</bdi>
                     </dd>
                 </div>
                 <div className="rounded-xl bg-muted/60 p-3">
@@ -362,7 +356,9 @@ function StockCard({ row }: { row: StockRow }) {
                                             'font-medium text-muted-foreground',
                                     )}
                                 >
-                                    {formatQty(type, item.value)}
+                                    <bdi>
+                                        {formatSlashQty(type, item.value)}
+                                    </bdi>
                                 </dd>
                             </div>
                         );
@@ -401,9 +397,10 @@ function UnsettledRow({
                 </p>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                     <TypeBadge type={type} />
-                    <span className="text-base font-bold tabular-nums">
-                        {formatQtyLong(type, Math.abs(row.quantity))}
-                    </span>
+                    <MaundKgHeading type={type} />
+                    <bdi className="text-base font-bold tabular-nums">
+                        {formatSlashQty(type, Math.abs(row.quantity))}
+                    </bdi>
                     {!short && (
                         <span className="text-sm text-muted-foreground">
                             {t('still on the vehicle')}

@@ -12,6 +12,8 @@ import {
 import type { ReactNode } from 'react';
 import { DateNav, Page, Pill, TypeBadge } from '@/components/app';
 import { ExpenseStatusPill } from '@/components/expenses/expense-status';
+import { MoneyAccounts } from '@/components/money/money-accounts';
+import type { Accounts } from '@/components/money/types';
 import { PRINT_CSS } from '@/components/reports/print-css';
 import { CashSummary } from '@/components/reports/cash-summary';
 import type { DayCash, RangeBalance } from '@/components/reports/cash-summary';
@@ -116,6 +118,7 @@ type SettledState = {
 type Props = DateNavProps & {
     day: DayRow;
     balance: DayCash;
+    accounts: Accounts;
     types: TypeRow[];
     delivered: {
         drivers: Pick<
@@ -183,6 +186,7 @@ const monthName = new Intl.DateTimeFormat(dateLocale, {
 export default function DailySummary({
     day,
     balance,
+    accounts,
     types,
     delivered,
     received,
@@ -280,6 +284,12 @@ export default function DailySummary({
             />
 
             <CashSummary balance={balance} today={nav.today} />
+            <MoneyAccounts
+                accounts={accounts}
+                total={balance.total}
+                date={nav.date}
+                today={nav.today}
+            />
 
             <div className="grid gap-6 xl:grid-cols-2 print:grid-cols-1">
                 <DeliveredSection delivered={delivered} />
@@ -428,7 +438,7 @@ function DeliveredSection({ delivered }: { delivered: Props['delivered'] }) {
                                             />
                                             {d.driver.name}
                                             <span className="text-xs font-medium text-muted-foreground">
-                                                {d.vehicle.name}
+                                                {d.vehicle.plate_number}
                                                 {d.shift > 1 &&
                                                     ` · ${t('Shift :shift', { shift: d.shift })}`}
                                             </span>
@@ -847,7 +857,7 @@ function CustomersSection({ customers }: { customers: Props['customers'] }) {
         <Section
             title={t('Customers')}
             description={t(
-                'Each customer delivered to or paid on the day: owed before, billed, paid to the driver, paid to the accountant, and owed at the end of the day. All customers together owe :amount.',
+                'Each customer delivered to or paid on the day: receivable before, billed, paid to the driver, paid to the accountant, and receivable at the end of the day. Total receivable from all customers: :amount.',
                 { amount: formatRupees(customers.owed_all) },
             )}
         >
@@ -862,7 +872,7 @@ function CustomersSection({ customers }: { customers: Props['customers'] }) {
                             <tr>
                                 <th className={th}>{t('Customer')}</th>
                                 <th className={cn(th, num)}>
-                                    {t('Owed before')}
+                                    {t('Receivable before')}
                                 </th>
                                 <th className={cn(th, num)}>{t('Billed')}</th>
                                 <th className={cn(th, num)}>
@@ -872,7 +882,7 @@ function CustomersSection({ customers }: { customers: Props['customers'] }) {
                                     {t('Paid to accountant')}
                                 </th>
                                 <th className={cn(th, num)}>
-                                    {t('Owed at day end')}
+                                    {t('Receivable at day end')}
                                 </th>
                             </tr>
                         </thead>
@@ -929,7 +939,7 @@ function VendorsSection({ vendors }: { vendors: Props['vendors'] }) {
         <Section
             title={t('Vendors')}
             description={t(
-                'Bought and paid on the day. We owe all vendors :amount.',
+                'Bought and paid on the day. Total payable to all vendors: :amount.',
                 { amount: formatRupees(vendors.owed_all) },
             )}
         >
@@ -948,7 +958,7 @@ function VendorsSection({ vendors }: { vendors: Props['vendors'] }) {
                                 </th>
                                 <th className={cn(th, num)}>{t('Paid')}</th>
                                 <th className={cn(th, num)}>
-                                    {t('We still owe')}
+                                    {t('Still payable')}
                                 </th>
                             </tr>
                         </thead>

@@ -17,7 +17,7 @@ export const EXPENSE_STATUS: Record<
     },
     partial: {
         label: t('Half paid'),
-        hint: t('Some paid, the rest still owed'),
+        hint: t('Some paid, the rest still payable'),
         tone: 'warning',
         icon: CircleDot,
     },

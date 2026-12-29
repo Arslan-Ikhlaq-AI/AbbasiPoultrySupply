@@ -537,6 +537,7 @@ class WebActionsTest extends TestCase
         $order = Order::factory()->withItem(PoultryType::Layer, 20, 400)->create();
         $orders->assign([$order], $trip);
         $other = Order::factory()->withItem()->create();
+        $this->fillVehicle($trip, PoultryType::Layer, 20);
 
         $this->actingAs($driverUser);
 
@@ -552,7 +553,7 @@ class WebActionsTest extends TestCase
         $stock->adjustTo(PoultryType::Layer, 30, 'Counted');
         $stock->load(PoultryType::Layer, 30, $trip);
         $this->post(route('driver.returns.store'), ['poultry_type' => 'layer', 'quantity' => 3])->assertRedirect(route('driver.index'));
-        $this->assertSame(7.0, $stock->tripBalance($trip, PoultryType::Layer));
+        $this->assertSame(27.0, $stock->tripBalance($trip, PoultryType::Layer));
         $this->post(route('driver.fail', $other), ['reason' => 'x'])->assertForbidden();
     }
 }

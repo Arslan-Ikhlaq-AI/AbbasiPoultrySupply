@@ -20,12 +20,13 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Poultry taken "on guarantee": weak or ill birds the vendor lets us sell, and
- * we pay only for what was delivered. Birds that died or could not be sold are
+ * we pay only for what was delivered or kept. Birds that died or went back are
  * the vendor's loss.
  *
  *   collected              on the vehicle like any pickup; the vendor is owed nothing yet
- *   guarantee finished     someone says how much died and how much went back to the
- *                          vendor; the rest was delivered, and is what we owe
+ *   guarantee finished     someone says how much was delivered, kept in our warehouse,
+ *                          died, and went back to the vendor. We owe for the first two,
+ *                          or the amount the office agreed with the vendor
  *
  * It can be finished at any time, by the driver or the office, before or after
  * the trip ended. So each bird is taken off from where it is now, and never twice:
@@ -36,8 +37,14 @@ class GuaranteeService
 {
     public function __construct(private readonly StockService $stock) {}
 
-    /** Finish the guarantee, or correct what was entered before. Quantities in kg / pieces. */
-    public function finish(PurchasePlanItem $item, float $died, float $givenBack, ?User $by = null): PurchasePlanItem
+    /**
+     * Finish the guarantee, or correct what was entered before. Quantities in kg / pieces.
+     *
+     * @param  float  $warehouse  not sold, kept in our warehouse
+     * @param  float|null  $delivered  null = all that is left of what was collected
+     * @param  float|false|null  $amount  agreed with the vendor; null = quantity x rate, false = leave it as it is
+     */
+    public function finish(PurchasePlanItem $item, float $died, float $givenBack, ?User $by = null, float $warehouse = 0, ?float $delivered = null, float|false|null $amount = false): PurchasePlanItem
     {
         if (! $item->on_guarantee) {
             throw new BusinessRuleException(__('This pickup is not on guarantee.'));
@@ -47,18 +54,24 @@ class GuaranteeService
             throw new BusinessRuleException(__('Collect it from the vendor first.'));
         }
 
-        if ($died < 0 || $givenBack < 0) {
+        if (min($died, $givenBack, $warehouse, $delivered ?? 0, $amount ?: 0) < 0) {
             throw new BusinessRuleException(__('The quantity cannot be less than zero.'));
         }
 
-        return DB::transaction(function () use ($item, $died, $givenBack, $by): PurchasePlanItem {
+        return DB::transaction(function () use ($item, $died, $givenBack, $by, $warehouse, $delivered, $amount): PurchasePlanItem {
             // Two taps at once must not take the same birds off twice.
             PurchasePlanItem::query()->whereKey($item->id)->lockForUpdate()->first();
 
+            $rest = (float) $item->collected_quantity - $died - $givenBack - $warehouse;
+
             $item->update([
+                // Only kept when it is not simply the rest, so it follows a corrected collection.
+                'delivered_quantity' => $delivered === null || abs($delivered - $rest) <= 0.02 ? null : round($delivered, 2),
+                'warehouse_quantity' => round($warehouse, 2),
                 'died_quantity' => round($died, 2),
                 'given_back_quantity' => round($givenBack, 2),
                 'guarantee_finished_at' => $item->guarantee_finished_at ?? now(),
+                ...($amount === false ? [] : ['agreed_amount' => $amount === null ? null : round($amount, 2)]),
             ]);
 
             $purchase = $item->purchase()->firstOrFail();
@@ -67,8 +80,8 @@ class GuaranteeService
             $type = $item->poultry_type;
             Activity::log(
                 'pickup.guarantee_finished',
-                "Finished the guarantee of {$item->vendor->name}: {$type->format($item->payableQuantity())} of {$type->label()} delivered, "
-                    ."{$type->format($died)} died, {$type->format($givenBack)} given back (Rs ".number_format((float) $purchase->amount).' to pay)',
+                "Finished the guarantee of {$item->vendor->name}: {$type->format($item->deliveredQuantity())} of {$type->label()} delivered, "
+                    ."{$type->format($warehouse)} kept in the warehouse, {$type->format($died)} died, {$type->format($givenBack)} given back (Rs ".number_format((float) $purchase->amount).' to pay)',
                 $item,
                 user: $by,
             );
@@ -79,7 +92,7 @@ class GuaranteeService
 
     /**
      * Makes the purchase and its stock match the pickup: what we pay the vendor,
-     * what came onto the vehicle, and what died or went back. Used for every
+     * what came onto the vehicle, and what died, went back or was kept. Used for every
      * pickup, on guarantee or not.
      */
     public function sync(PurchasePlanItem $item, Purchase $purchase, ?User $by = null): void
@@ -87,14 +100,13 @@ class GuaranteeService
         $died = (float) $item->died_quantity;
         $givenBack = (float) $item->given_back_quantity;
 
-        if ($item->guarantee_finished_at !== null && $died + $givenBack > (float) $item->collected_quantity + 0.02) {
-            throw new BusinessRuleException(__('More cannot die or go back than was collected (:quantity).', [
+        if ($item->guarantee_finished_at !== null && $item->deliveredQuantity() + (float) $item->warehouse_quantity + $died + $givenBack > (float) $item->collected_quantity + 0.02) {
+            throw new BusinessRuleException(__('This is more than was collected (:quantity).', [
                 'quantity' => $item->poultry_type->format($item->collected_quantity),
             ]));
         }
 
-        $quantity = $item->payableQuantity();
-        $purchase->update(['quantity' => $quantity, 'amount' => round($quantity * (float) $purchase->rate, 2)]);
+        $purchase->update(['quantity' => $item->payableQuantity(), 'amount' => $item->payableAmount()]);
         $purchase->setRelation('pickup', $item);
 
         // Removes everything this purchase wrote before, and puts the collected birds back.
@@ -106,14 +118,63 @@ class GuaranteeService
 
         $this->takeOff($item, $purchase, StockMovementType::VendorReturn, $givenBack, $item->vendor->name, $by);
         $this->takeOff($item, $purchase, StockMovementType::Loss, $died - min($died, $this->alreadyGone($item)), "Dead birds (guarantee, {$item->vendor->name})", $by);
+        $this->keep($item, $purchase, $by);
     }
 
     /**
-     * What probably died and what is left to give back, from what the trip shows.
-     * Filled in on the form; the person corrects it. "open_orders": deliveries of
-     * the trip still to do, so more may be sold.
+     * What we keep goes from the vehicle into the warehouse. Unloaded there
+     * already: nothing to move. Anything still missing (it was written off when
+     * the trip ended, or miscounted) is a correction, so the warehouse has
+     * exactly what was typed.
+     */
+    private function keep(PurchasePlanItem $item, Purchase $purchase, ?User $by): void
+    {
+        $rest = (float) $item->warehouse_quantity;
+
+        // Without a trip it went straight into the warehouse.
+        if ($rest < 0.01 || $item->trip === null) {
+            return;
+        }
+
+        $unloaded = $this->unloaded($item);
+
+        $write = fn (StockMovementType $type, float $quantity, float $vehicle, int $trip) => StockMovement::create([
+            'movement_date' => $item->guarantee_finished_at->toDateString(),
+            'poultry_type' => $item->poultry_type,
+            'type' => $type,
+            'quantity' => $quantity,
+            'warehouse_change' => $quantity,
+            'vehicle_change' => $vehicle,
+            'trip_id' => $trip,
+            'purchase_id' => $purchase->id,
+            'reason' => "Kept (guarantee, {$item->vendor->name})",
+            'created_by' => $by?->id,
+        ]);
+
+        foreach ($this->onVehicles($item) as $tripId => $left) {
+            $part = round(min($rest, $left), 2);
+
+            if ($part >= 0.01) {
+                $write(StockMovementType::Returned, $part, -$part, $tripId);
+                $rest = round($rest - $part, 2);
+            }
+        }
+
+        $rest = round($rest - $unloaded, 2);
+
+        if ($rest >= 0.01) {
+            $write(StockMovementType::Adjustment, $rest, 0, $item->trip->id);
+        }
+    }
+
+    /**
+     * What was probably delivered, what died and what is left, from what the trip
+     * shows. Filled in on the form; the person corrects it. "left" goes to the
+     * warehouse or back to the vendor: the person says which. App versions that
+     * do not know "left" offer it as given back. "open_orders": deliveries of the
+     * trip still to do, so more may be sold.
      *
-     * @return array{died: float, given_back: float, open_orders: int}
+     * @return array{delivered: float, warehouse: float, died: float, given_back: float, left: float, open_orders: int}
      */
     public function suggestion(PurchasePlanItem $item): array
     {
@@ -122,11 +183,15 @@ class GuaranteeService
 
         // Without a trip it went into the warehouse with everything else: nothing to go by.
         $left = $trips->isEmpty() ? 0.0 : $this->onVehicles($item)->sum() + $this->unloaded($item);
-        $givenBack = round(min($collected, $left), 2);
+        $left = round(min($collected, $left), 2);
+        $died = round(min($collected - $left, $this->alreadyGone($item)), 2);
 
         return [
-            'died' => round(min($collected - $givenBack, $this->alreadyGone($item)), 2),
-            'given_back' => $givenBack,
+            'delivered' => round($collected - $left - $died, 2),
+            'warehouse' => 0.0,
+            'died' => $died,
+            'given_back' => $left,
+            'left' => $left,
             'open_orders' => $trips->isEmpty() ? 0 : $trips->toQuery()
                 ->withCount(['orders' => fn (Builder $q) => $q->whereIn('status', OrderStatus::open())])
                 ->get()->sum('orders_count'),
@@ -205,7 +270,7 @@ class GuaranteeService
         return $left;
     }
 
-    /** What those trips unloaded into the warehouse and no guarantee has taken out again. */
+    /** What those trips unloaded into the warehouse and no guarantee has taken out again, or keeps there. */
     private function unloaded(PurchasePlanItem $item): float
     {
         $trips = $this->trips($item);
@@ -213,6 +278,10 @@ class GuaranteeService
         if ($trips->isEmpty()) {
             return max(0.0, $this->stock->warehouseBalance($item->poultry_type));
         }
+
+        $others = $this->others($item, $trips->modelKeys());
+        // Kept by the other guarantees of these trips, without what was no part of the unloading.
+        $keptByOthers = (float) (clone $others)->sum('warehouse_quantity') - $this->moved($others, StockMovementType::Adjustment);
 
         return max(0.0, round((float) StockMovement::query()
             ->whereIn('trip_id', $trips->modelKeys())
@@ -222,7 +291,36 @@ class GuaranteeService
                 ->orWhere(fn (Builder $q) => $q
                     ->whereNotNull('purchase_id')
                     ->whereIn('type', [StockMovementType::VendorReturn, StockMovementType::Loss])))
-            ->sum('warehouse_change'), 2));
+            ->sum('warehouse_change') - $keptByOthers, 2));
+    }
+
+    /**
+     * The other guarantees finished on these trips, same type.
+     *
+     * @param  array<int, int>  $trips
+     * @return Builder<PurchasePlanItem>
+     */
+    private function others(PurchasePlanItem $item, array $trips): Builder
+    {
+        return PurchasePlanItem::query()
+            ->whereKeyNot($item->id)
+            ->whereIn('trip_id', $trips)
+            ->where('poultry_type', $item->poultry_type)
+            ->whereNotNull('guarantee_finished_at');
+    }
+
+    /**
+     * What those guarantees wrote with this movement type. Adjustment = put into the
+     * warehouse though the trips had not unloaded it (see keep).
+     *
+     * @param  Builder<PurchasePlanItem>  $items
+     */
+    private function moved(Builder $items, StockMovementType $type): float
+    {
+        return (float) StockMovement::query()
+            ->whereIn('purchase_id', Purchase::query()->whereIn('purchase_plan_item_id', (clone $items)->select('id'))->select('id'))
+            ->where('type', $type)
+            ->sum('quantity');
     }
 
     /**
@@ -250,17 +348,10 @@ class GuaranteeService
             ->whereHas('order', fn (Builder $q) => $q->whereIn('trip_id', $trips)->whereIn('status', OrderStatus::delivered()))
             ->sum('dead_quantity');
 
-        $others = PurchasePlanItem::query()
-            ->whereKeyNot($item->id)
-            ->whereIn('trip_id', $trips)
-            ->where('poultry_type', $item->poultry_type)
-            ->whereNotNull('guarantee_finished_at');
-
+        $others = $this->others($item, $trips);
         $countedByOthers = (float) (clone $others)->sum('died_quantity')
-            - (float) StockMovement::query()
-                ->whereIn('purchase_id', Purchase::query()->whereIn('purchase_plan_item_id', (clone $others)->select('id'))->select('id'))
-                ->where('type', StockMovementType::Loss)
-                ->sum('quantity');
+            - $this->moved($others, StockMovementType::Loss)
+            + $this->moved($others, StockMovementType::Adjustment);
 
         return max(0.0, round($lost + $deadAtCustomers - $countedByOthers, 2));
     }

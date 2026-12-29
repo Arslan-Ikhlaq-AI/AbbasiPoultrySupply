@@ -547,7 +547,7 @@ function UserFields({
                     defaultChecked={user?.app_access ?? false}
                     label={t("Can use the mobile app")}
                     hint={t(
-                        "They log in to the Abbasi app with their email or phone and this password, and see the Collection screen: yesterday's deliveries, unpaid orders and everyone who owes. Untick to stop it; they are signed out of the app.",
+                        "They log in to the Abbasi app with their email or phone and this password, and see the Collection screen: yesterday's deliveries, unpaid orders and all receivables. Untick to stop it; they are signed out of the app.",
                     )}
                 />
             )}

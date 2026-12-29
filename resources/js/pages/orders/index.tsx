@@ -45,6 +45,7 @@ import { SourceMark } from '@/components/customers/customer-marks';
 import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
 import { DeadBirdsDialog } from '@/components/orders/dead-birds-dialog';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
+import type { TripStock } from '@/components/orders/deliver-dialog';
 import { BillDialog } from '@/components/orders/manual-bill';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,8 @@ type Props = DateNavProps & {
     trips: Trip[];
     drivers: FleetDriver[];
     vehicles: FleetVehicle[];
+    /** What each trip still has on its vehicle. */
+    onVehicle: TripStock[];
     sellingRates: Record<PoultryType, DayRate>;
     summary: {
         total: number;
@@ -119,6 +122,7 @@ export default function Orders({
     trips,
     drivers,
     vehicles,
+    onVehicle,
     sellingRates,
     summary,
     ...nav
@@ -517,7 +521,8 @@ export default function Orders({
                 order={delivering}
                 onClose={() => setDelivering(null)}
                 action={(id) => OrderController.deliver.form(id)}
-                canSetBill
+                onVehicle={onVehicle}
+                others={orders}
             />
 
             {/* The bill typed by hand, before or after delivery */}
@@ -663,7 +668,7 @@ export default function Orders({
                 description={
                     fixingRates
                         ? t(
-                              ':name · order :number. The amount owed is worked out again.',
+                              ':name · order :number. The receivable is worked out again.',
                               {
                                   name: fixingRates.customer?.name,
                                   number: fixingRates.number,

@@ -35,7 +35,7 @@ export function PaymentsNav({
         {
             component: 'payments/index',
             href: overviewRoute.url(),
-            label: t('Who owes'),
+            label: t('Receivables'),
             icon: LayoutGrid,
             badge: badges.overview,
         },

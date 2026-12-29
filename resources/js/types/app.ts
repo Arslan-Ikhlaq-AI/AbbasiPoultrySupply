@@ -144,18 +144,27 @@ export type Pickup = {
     /** The vendor is paid only for what is delivered (weak or ill birds). */
     on_guarantee: boolean;
     /**
-     * On guarantee, once collected. Until it is finished `died` and
-     * `given_back` are a suggestion, worked out from the trip.
+     * On guarantee, once collected. Until it is finished the quantities are a
+     * suggestion, worked out from the trip.
      */
     guarantee: {
         finished: boolean;
+        delivered: number;
+        /** Not sold, kept in our warehouse: paid for. */
+        warehouse: number;
         died: number;
         given_back: number;
+        /** Until it is finished: neither delivered nor dead, somebody says where it goes. */
+        left: number;
+        /** What the office agreed to pay; null = quantity x rate. */
+        agreed_amount: number | null;
         /** Deliveries of the trip still to do. */
         open_orders: number;
     } | null;
     /** What the vendor is paid for: 0 until collected, and until a guarantee is finished. */
     payable_quantity: number;
+    /** Rs for it: quantity x rate, or the amount agreed for a guarantee. */
+    payable_amount: number;
     collected_at: string | null;
     /** Name of who entered the collected amount (driver in the app, or office). */
     collected_by: string | null;
@@ -350,7 +359,14 @@ export type Order = {
     created_at: string | null;
 };
 
-export type PaymentMethod = 'cash' | 'bank' | 'online' | 'cheque';
+export type PaymentMethod =
+    | 'cash'
+    | 'easypaisa'
+    | 'jazzcash'
+    | 'bank'
+    /** Payments saved before Easypaisa and JazzCash were two choices. */
+    | 'online'
+    | 'cheque';
 
 /** Where a payment stands: received, waiting to clear, or bounced. */
 export type ClearanceStatus = 'cleared' | 'pending' | 'bounced';
@@ -470,6 +486,9 @@ export type Expense = {
     amount: number;
     paid_amount: number;
     remaining: number;
+    /** What it was paid from. */
+    method: PaymentMethod;
+    method_label: string;
     status: ExpenseStatus;
     /** Set when the money went to a driver (salary, wage, advance). */
     driver_id: number | null;

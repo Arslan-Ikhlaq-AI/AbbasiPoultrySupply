@@ -287,10 +287,7 @@ export function PlanCollect({
     const active = items.filter((i) => i.status !== 'cancelled');
     const out = active.filter((i) => i.status === 'pending' && i.trip !== null);
     const collected = active.filter((i) => i.status === 'collected');
-    const toPay = collected.reduce(
-        (sum, i) => sum + i.payable_quantity * (i.rate ?? 0),
-        0,
-    );
+    const toPay = collected.reduce((sum, i) => sum + i.payable_amount, 0);
 
     if (out.length + collected.length === 0) {
         return (
@@ -423,10 +420,7 @@ export function PlanCollect({
                                 ) : (
                                     <span className="flex-1 text-lg font-bold tabular-nums sm:flex-none">
                                         {formatRupees(
-                                            Math.round(
-                                                item.payable_quantity *
-                                                    (item.rate ?? 0),
-                                            ),
+                                            Math.round(item.payable_amount),
                                         )}
                                     </span>
                                 )}

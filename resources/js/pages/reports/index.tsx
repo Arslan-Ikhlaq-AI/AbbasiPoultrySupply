@@ -17,6 +17,7 @@ import {
 import { CustomerReportView } from '@/components/reports/customer-report';
 import { CustomerStatement } from '@/components/reports/customer-statement';
 import { PRINT_CSS } from '@/components/reports/print-css';
+import { PrintDate } from '@/components/reports/print-date';
 import { rangeLabel } from '@/components/reports/types';
 import type {
     CustomerReport,
@@ -65,7 +66,7 @@ export default function Reports({
             eyebrow={t('Money')}
             title={t('Customer report')}
             description={t(
-                'Pick a customer and the dates: see day by day what they got, what they paid and what they owe.',
+                'Pick a customer and the dates: see day by day what they got, what they paid and what is receivable.',
             )}
             actions={
                 report && (
@@ -110,6 +111,7 @@ export default function Reports({
             }
         >
             <style>{PRINT_CSS}</style>
+            <PrintDate from={filters.from} to={filters.to} />
 
             <CustomerFilters
                 key={filters.customer ?? 'none'}

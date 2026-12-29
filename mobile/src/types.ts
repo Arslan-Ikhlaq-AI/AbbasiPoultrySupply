@@ -40,12 +40,18 @@ export type Pickup = {
     /** Once collected. Until it is finished the quantities are a suggestion. */
     guarantee?: {
         finished: boolean;
+        /** These three are missing from an older server. */
+        delivered?: number;
+        /** Not sold, kept in our warehouse. */
+        warehouse?: number;
+        /** Not finished: somebody has to say where this goes. */
+        left?: number;
         died: number;
         given_back: number;
         /** Deliveries of the trip still to do. */
         open_orders: number;
     } | null;
-    /** Once the guarantee is finished: what was delivered. */
+    /** Once the guarantee is finished: what the vendor is paid for. */
     payable_quantity?: number;
     note: string | null;
     /** Where to collect, when the vendor sent us to a farm. */
@@ -70,6 +76,9 @@ export type OrderItem = {
     /** The kg this customer gets for a maund of broiler. Missing from an older server. */
     kg_per_maund?: number;
     rate: number | null;
+    /** Off the rate, per kg / piece, and what is left of it. */
+    discount?: number;
+    net_rate?: number | null;
     delivered_quantity: number | null;
 };
 
@@ -85,6 +94,8 @@ export type Order = {
     note: string | null;
     failure_reason: string | null;
     estimated_amount: number;
+    /** The bill typed by hand; null = by the rate. */
+    manual_amount?: number | null;
     total_amount: number;
     paid_amount: number;
     customer: {
@@ -159,6 +170,8 @@ export type TripWork = {
     vehicle_stock?: VehicleStock | null;
     /** Who has the vehicle after this driver today: what is left stays on it for them. */
     next_driver?: string | null;
+    /** On guarantee on this vehicle today, also from the drivers before. Missing from an older server. */
+    guarantees?: Pickup[];
     summary: {
         pickups_total: number;
         pickups_done: number;
@@ -184,7 +197,14 @@ export type Tasks = Omit<TripWork, 'trip' | 'summary'> & {
     trip_ended?: boolean;
 };
 
-export type PaymentMethod = 'cash' | 'bank' | 'online' | 'cheque';
+export type PaymentMethod =
+    | 'cash'
+    | 'easypaisa'
+    | 'jazzcash'
+    | 'bank'
+    /** Payments saved before Easypaisa and JazzCash were two choices. */
+    | 'online'
+    | 'cheque';
 
 /** One delivery that is not fully paid, or one of the day's deliveries. */
 export type CollectionOrder = {

@@ -1,14 +1,25 @@
+import { Section } from '@/components/settlements/settlement-ui';
 import { formatNumber } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ReportColumn, Statement } from './types';
 
-const line = 'border-[#14245c] dark:border-blue-200/50';
-const cell = cn('border px-2.5 py-2.5 text-center align-middle', line);
-const head = cn(
-    cell,
-    'bg-[#eef1f8] font-bold whitespace-nowrap dark:bg-white/5',
-);
+const cell = 'px-3 py-2.5 align-top print:px-1.5 print:py-1';
+const head = cn(cell, 'font-semibold whitespace-nowrap');
+
+/** Figures stand under each other at the end of the column; words at the start. */
+const FIGURES = [
+    'weight',
+    'rate',
+    'discount',
+    'dead',
+    'item_amount',
+    'amount',
+    'payment',
+    'balance',
+];
+const side = (key: string) =>
+    FIGURES.includes(key) ? 'text-end whitespace-nowrap' : 'text-start';
 
 /** These may be long, so they wrap; the others keep one line per item. */
 const WRAPS = ['driver', 'note', 'taken_by', 'method'];
@@ -40,38 +51,36 @@ export function CustomerStatement({
     };
 
     return (
-        <article className="rounded-2xl border bg-card p-4 text-[#14245c] tabular-nums shadow-card sm:p-8 dark:text-blue-100 print:border-0 print:p-0 print:shadow-none">
-            <h2
-                className={cn(
-                    'mx-auto w-fit border-b-2 px-3 pb-2 text-center text-2xl font-bold sm:text-3xl',
-                    line,
-                )}
-            >
-                {t('Customer report')}
-            </h2>
-            <p className="mt-6 text-xl font-bold">
-                {t('Customer')}: {name}
-            </p>
-
-            <div className="mt-4 overflow-x-auto print:overflow-visible">
-                <table className="w-full border-collapse text-sm print:text-[9px]">
-                    <thead>
+        <Section
+            title={`${t('Customer')}: ${name}`}
+            className="tabular-nums print:overflow-visible print:break-inside-auto print:border-0"
+        >
+            <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full text-sm print:text-[9px]">
+                    <thead className="border-b bg-muted/50 text-xs text-muted-foreground">
                         <tr>
                             {columns.map((c) => (
-                                <th key={c.key} scope="col" className={head}>
+                                <th
+                                    key={c.key}
+                                    scope="col"
+                                    className={cn(head, side(c.key))}
+                                >
                                     {t(c.label)}
                                 </th>
                             ))}
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody className="divide-y">
                         {statement.opening !== 0 && (
                             <tr>
                                 <td className={cell} colSpan={before}>
                                     {t('Previous balance')}
                                 </td>
                                 {rest.map((c) => (
-                                    <td key={c.key} className={cell}>
+                                    <td
+                                        key={c.key}
+                                        className={cn(cell, side(c.key))}
+                                    >
                                         {c.key === 'balance' &&
                                             formatNumber(statement.opening)}
                                     </td>
@@ -113,7 +122,8 @@ export function CustomerStatement({
                                                 key={key}
                                                 className={cn(
                                                     cell,
-                                                    'font-semibold whitespace-nowrap',
+                                                    side(key),
+                                                    'font-semibold',
                                                 )}
                                             >
                                                 {value !== null &&
@@ -127,6 +137,7 @@ export function CustomerStatement({
                                             key={key}
                                             className={cn(
                                                 cell,
+                                                side(key),
                                                 WRAPS.includes(key)
                                                     ? 'min-w-28'
                                                     : 'whitespace-nowrap',
@@ -144,19 +155,28 @@ export function CustomerStatement({
                         ))}
                         {statement.rows.length === 0 && (
                             <tr>
-                                <td className={cell} colSpan={columns.length}>
+                                <td
+                                    className={cn(
+                                        cell,
+                                        'py-6 text-center text-muted-foreground',
+                                    )}
+                                    colSpan={columns.length}
+                                >
                                     {t(
                                         'Nothing in these days with these filters.',
                                     )}
                                 </td>
                             </tr>
                         )}
-                        <tr className="font-bold">
+                        <tr className="border-t-2 bg-muted/40 font-bold">
                             <td className={cell} colSpan={before}>
                                 {t('Total')}
                             </td>
                             {rest.map((c) => (
-                                <td key={c.key} className={cell}>
+                                <td
+                                    key={c.key}
+                                    className={cn(cell, side(c.key))}
+                                >
                                     {c.key in totals &&
                                         formatNumber(totals[c.key])}
                                 </td>
@@ -167,17 +187,17 @@ export function CustomerStatement({
             </div>
 
             {narrowed && (
-                <p className="mt-3 text-sm">
+                <p className="border-t px-5 py-3 text-sm text-muted-foreground sm:px-6">
                     {t(
                         'Some rows or amounts are left out by the filters. The balance is always the whole account.',
                     )}
                 </p>
             )}
             {statement.closing < 0 && (
-                <p className="mt-3 text-sm">
+                <p className="border-t px-5 py-3 text-sm text-muted-foreground sm:px-6">
                     {t('A minus amount means the customer paid in advance.')}
                 </p>
             )}
-        </article>
+        </Section>
     );
 }

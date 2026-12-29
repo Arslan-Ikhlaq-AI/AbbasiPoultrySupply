@@ -56,13 +56,34 @@ class PaymentController extends Controller
             ->get();
         $unpaid = $unpaidOrders->groupBy('customer_id');
 
-        $customers = Customer::query()->withBalance()->orderBy('name')->get()
-            ->filter(fn (Customer $c) => $c->balance() > 0 || $unpaid->has($c->id));
+        // What each customer paid today, at the door or in the office, for any delivery (bounced money is not counted).
+        $paidToday = Payment::query()
+            ->where('paid_on', $today->toDateString())
+            ->selectRaw('customer_id, SUM(amount) as total')
+            ->groupBy('customer_id')
+            ->toBase()
+            ->pluck('total', 'customer_id')
+            ->map(fn ($total) => round((float) $total, 2))
+            ->filter(fn (float $total) => $total > 0);
+
+        // Today's deliveries, the fully paid ones too.
+        $todayOrders = Order::query()
+            ->whereIn('status', OrderStatus::delivered())
+            ->where('delivery_date', $today->toDateString())
+            ->get()
+            ->groupBy('customer_id');
+
+        // Someone who paid everything today stays on the list for the day, marked as paid.
+        // By route, those who have not paid today first (the sort keeps the route order).
+        $customers = Customer::query()->withBalance()->byRoute()->get()
+            ->filter(fn (Customer $c) => $c->balance() > 0 || $unpaid->has($c->id) || $paidToday->has($c->id))
+            ->sortBy(fn (Customer $c) => $paidToday->has($c->id) ? 1 : 0);
 
         $collections = Payment::query()
             ->withBounced()
             ->with('customer', 'order', 'collector')
             ->where('paid_on', $date)
+            ->byCustomerRoute()
             ->orderByDesc('id')
             ->get();
 
@@ -72,13 +93,17 @@ class PaymentController extends Controller
             ->with('customer', 'order', 'collector')
             ->where('status', ClearanceStatus::Pending)
             ->orderBy('paid_on')
+            ->byCustomerRoute()
             ->orderBy('id')
             ->get();
 
         $outstanding = $customers
-            ->sortByDesc(fn (Customer $c) => $c->balance())
             ->map(fn (Customer $customer) => [
                 'customer' => (new CustomerResource($customer))->resolve($request),
+                'paid_today' => $paidToday[$customer->id] ?? 0.0,
+                'older' => $this->orderTotals(($unpaid->get($customer->id) ?? collect())
+                    ->filter(fn (Order $o) => $this->daysAgo($o) !== 0)),
+                'today' => $this->orderTotals($todayOrders->get($customer->id) ?? collect()),
                 'opening_outstanding' => (float) $customer->opening_balance > 0 ? $customer->openingOutstanding() : 0.0,
                 'deliveries' => ($unpaid->get($customer->id) ?? collect())->map(fn (Order $order) => [
                     'id' => $order->id,
@@ -94,7 +119,8 @@ class PaymentController extends Controller
 
         return Inertia::render('payments/index', [
             ...$this->dateNav($date),
-            // Customers who owe money, biggest balance first, each with its unpaid deliveries.
+            // Customers who owe money or paid today, each with its unpaid deliveries:
+            // not paid today first, then paid today, both in the order of the delivery route.
             'outstanding' => $outstanding,
             'collections' => PaymentResource::collection($collections)->resolve($request),
             // Cheques and transfers that count as paid but are not in the account yet.
@@ -123,7 +149,7 @@ class PaymentController extends Controller
             'overdueDays' => self::OVERDUE_DAYS,
             'methods' => $this->methods(),
             // For "Receive payment" from anyone, not only those who owe.
-            'customerOptions' => Inertia::optional(fn () => Customer::query()->withBalance()->active()->orderBy('name')->get()
+            'customerOptions' => Inertia::optional(fn () => Customer::query()->withBalance()->active()->byRoute()->get()
                 ->map(fn (Customer $c) => [
                     'id' => $c->id,
                     'name' => $c->name,
@@ -132,6 +158,22 @@ class PaymentController extends Controller
                     'balance' => $c->balance(),
                 ])->values()),
         ]);
+    }
+
+    /**
+     * Several deliveries added up.
+     *
+     * @param  Collection<int, Order>  $orders
+     * @return array{count: int, total_amount: float, paid_amount: float, outstanding: float}
+     */
+    private function orderTotals(Collection $orders): array
+    {
+        return [
+            'count' => $orders->count(),
+            'total_amount' => round((float) $orders->sum(fn (Order $o) => (float) $o->total_amount), 2),
+            'paid_amount' => round((float) $orders->sum(fn (Order $o) => (float) $o->paid_amount), 2),
+            'outstanding' => round((float) $orders->sum(fn (Order $o) => $o->outstanding()), 2),
+        ];
     }
 
     /** Every delivery and its payment status: paid, part paid, not paid, overdue. */
@@ -181,6 +223,7 @@ class PaymentController extends Controller
             ->with('customer')
             ->withMax('payments', 'paid_on')
             ->orderBy('delivery_date', $oldestFirst ? 'asc' : 'desc')
+            ->byCustomerRoute()
             ->orderBy('id', $oldestFirst ? 'asc' : 'desc')
             ->paginate(self::PER_PAGE)
             ->withQueryString();
@@ -227,7 +270,7 @@ class PaymentController extends Controller
         ]);
     }
 
-    /** Every payment received, newest first, with filters. One entry per receipt. */
+    /** Every payment received, newest day first and by route within a day, with filters. One entry per receipt. */
     public function history(Request $request): Response
     {
         $filters = $this->historyFilters($request);
@@ -235,8 +278,13 @@ class PaymentController extends Controller
         $receipts = $this->historyQuery($filters)
             ->select('receipt')
             ->selectRaw('MAX(paid_on) as day, MAX(id) as last_id')
+            // A receipt has one customer, so MAX() is simply that customer's place and name.
+            ->selectRaw('MAX((SELECT COALESCE(route_position, '.Customer::OFF_ROUTE.') FROM customers WHERE customers.id = payments.customer_id)) as place')
+            ->selectRaw('MAX((SELECT name FROM customers WHERE customers.id = payments.customer_id)) as customer_name')
             ->groupBy('receipt')
             ->orderByDesc('day')
+            ->orderBy('place')
+            ->orderBy('customer_name')
             ->orderByDesc('last_id')
             ->paginate(self::PER_PAGE)
             ->withQueryString();
@@ -245,6 +293,7 @@ class PaymentController extends Controller
             ->with('customer', 'order', 'collector')
             ->whereIn('receipt', $receipts->getCollection()->pluck('receipt'))
             ->orderByDesc('paid_on')
+            ->byCustomerRoute()
             ->orderByDesc('id')
             ->get();
 
@@ -298,6 +347,7 @@ class PaymentController extends Controller
         $rows = $this->historyQuery($filters)
             ->with('customer', 'order', 'collector')
             ->orderBy('paid_on')
+            ->byCustomerRoute()
             ->orderBy('id')
             ->get();
 
@@ -312,7 +362,7 @@ class PaymentController extends Controller
 
             fwrite($out, "\xEF\xBB\xBF"); // so Excel reads Urdu names correctly
 
-            fputcsv($out, ['Date', 'Receipt', 'Customer', 'Phone', 'Paid for', 'Amount', 'Method', 'Reference', 'Taken by', 'Status', 'Owed before', 'Owed after', 'Collected by', 'Note']);
+            fputcsv($out, ['Date', 'Receipt', 'Customer', 'Phone', 'Paid for', 'Amount', 'Method', 'Reference', 'Taken by', 'Status', 'Receivable before', 'Receivable after', 'Collected by', 'Note']);
 
             foreach ($rows as $p) {
                 fputcsv($out, [
@@ -393,7 +443,7 @@ class PaymentController extends Controller
 
         $message = __('Rs :amount received from :name.', ['amount' => number_format((float) $data['amount']), 'name' => $customer->name]).' '
             .($status === ClearanceStatus::Pending ? __('Waiting to clear.').' ' : '')
-            .($left > 0 ? __('Still owes Rs :amount.', ['amount' => number_format($left)]) : __('Nothing left to pay.'));
+            .($left > 0 ? __('Still receivable: Rs :amount.', ['amount' => number_format($left)]) : __('Nothing left to pay.'));
 
         // The toast offers the receipt of what was just saved.
         Inertia::flash('toast', [
@@ -429,7 +479,7 @@ class PaymentController extends Controller
         $rows = $payments->bounce($receipt, $data['reason'] ?? null, $request->user());
 
         $this->toast(
-            __('Payment of Rs :amount marked as bounced. :name owes it again.', [
+            __('Payment of Rs :amount marked as bounced. It is receivable from :name again.', [
                 'amount' => number_format((float) $rows->where('status', ClearanceStatus::Bounced)->sum('amount')),
                 'name' => $rows->first()->customer->name,
             ]),

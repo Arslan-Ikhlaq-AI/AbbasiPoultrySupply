@@ -24,9 +24,10 @@ use Illuminate\Support\Str;
  *
  * One collection can pay off several deliveries. The money is used in this order:
  *   1. the delivery it was collected for (when one is given)
- *   2. the customer's opening balance
- *   3. the oldest unpaid deliveries first
- *   4. anything left over is kept as an advance
+ *   2. unpaid deliveries from before the day of the payment, oldest first
+ *   3. the customer's opening balance (their old dues)
+ *   4. the deliveries of the day itself
+ *   5. anything left over is kept as an advance
  * Each part becomes its own payment row, all sharing one receipt number.
  *
  * A cheque starts as "waiting to clear". It counts as paid straight away;
@@ -112,6 +113,19 @@ class PaymentService
                 $payOrder($order);
             }
 
+            $unpaid = $customer->orders()
+                ->whereIn('status', OrderStatus::delivered())
+                ->whereColumn('paid_amount', '<', 'total_amount')
+                ->when($order, fn ($q) => $q->whereKeyNot($order?->id))
+                ->orderBy('delivery_date')
+                ->orderBy('id')
+                ->get();
+
+            // The old dues come after the earlier deliveries, but before the day's own.
+            [$earlier, $sameDay] = $unpaid->partition(fn (Order $o) => substr((string) $o->delivery_date, 0, 10) < $date);
+
+            $earlier->each($payOrder);
+
             $opening = $customer->openingOutstanding();
 
             if ($remaining > 0 && $opening > 0) {
@@ -128,16 +142,7 @@ class PaymentService
                 $remaining = round($remaining - $pay, 2);
             }
 
-            if ($remaining > 0) {
-                $customer->orders()
-                    ->whereIn('status', OrderStatus::delivered())
-                    ->whereColumn('paid_amount', '<', 'total_amount')
-                    ->when($order, fn ($q) => $q->whereKeyNot($order?->id))
-                    ->orderBy('delivery_date')
-                    ->orderBy('id')
-                    ->get()
-                    ->each($payOrder);
-            }
+            $sameDay->each($payOrder);
 
             if ($remaining > 0) {
                 $rows->push(Payment::create($base + [

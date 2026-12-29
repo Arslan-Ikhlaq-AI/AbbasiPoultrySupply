@@ -9,15 +9,13 @@ import {
     Warehouse,
 } from 'lucide-react';
 import { TypeBadge } from '@/components/app';
+import { MaundKgHeading } from '@/components/app/maund-kg';
 import { formatTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import {
     deliveryWeight,
     formatBaseQty,
-    formatDeliveryQty,
-    formatQty,
-    formatQtyLong,
-    formatWeighedQty,
+    formatSlashQty,
     KG_PER_MAUND,
     POULTRY,
 } from '@/lib/poultry';
@@ -102,19 +100,21 @@ export function VehicleStockDetails({ stock }: { stock: VehicleStock }) {
                     />
                     {t('In your vehicle now')}
                 </h2>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                     {stock.types.map((row) => (
                         <div
                             key={row.poultry_type}
                             className={cn(
                                 'min-w-0 rounded-xl p-3',
+                                row.poultry_type === 'broiler' && 'col-span-2',
                                 row.on_vehicle < 0
                                     ? 'bg-destructive/12 text-destructive'
                                     : POULTRY[row.poultry_type].chip,
                             )}
                         >
-                            <p className="text-sm font-bold">
+                            <p className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-bold">
                                 {POULTRY[row.poultry_type].label}
+                                <MaundKgHeading type={row.poultry_type} />
                             </p>
                             <p
                                 className={cn(
@@ -122,20 +122,17 @@ export function VehicleStockDetails({ stock }: { stock: VehicleStock }) {
                                     row.on_vehicle >= 0 && 'text-foreground',
                                 )}
                             >
-                                {formatQty(row.poultry_type, row.on_vehicle)}
+                                <bdi>
+                                    {formatSlashQty(
+                                        row.poultry_type,
+                                        row.on_vehicle,
+                                        deliveryWeight(
+                                            row.poultry_type,
+                                            row.on_vehicle,
+                                        ),
+                                    )}
+                                </bdi>
                             </p>
-                            {row.poultry_type === 'broiler' &&
-                                row.on_vehicle !== 0 && (
-                                    <p className="text-sm text-muted-foreground tabular-nums">
-                                        {formatBaseQty(
-                                            'broiler',
-                                            deliveryWeight(
-                                                'broiler',
-                                                row.on_vehicle,
-                                            ),
-                                        )}
-                                    </p>
-                                )}
                         </div>
                     ))}
                 </div>
@@ -172,8 +169,9 @@ function TypeTotals({ row }: { row: TypeStock }) {
 
     return (
         <section className="grid gap-2 rounded-xl border p-3 sm:p-4">
-            <div>
+            <div className="flex items-center justify-between gap-3">
                 <TypeBadge type={type} className="px-3 py-1.5 text-sm" />
+                <MaundKgHeading type={type} className="font-bold" />
             </div>
             <Line
                 label={t('Collected from vendors')}
@@ -252,7 +250,11 @@ function TypeTotals({ row }: { row: TypeStock }) {
             >
                 {t('Left in vehicle')}
                 <bdi className="whitespace-nowrap tabular-nums">
-                    {formatDeliveryQty(type, row.on_vehicle)}
+                    {formatSlashQty(
+                        type,
+                        row.on_vehicle,
+                        deliveryWeight(type, row.on_vehicle),
+                    )}
                 </bdi>
             </p>
             <Line
@@ -316,6 +318,7 @@ function Line({
     sign,
     always = false,
     delivery = false,
+    heading = false,
 }: {
     label: string;
     type: PoultryType;
@@ -324,6 +327,8 @@ function Line({
     sign?: '+' | '−';
     always?: boolean;
     delivery?: boolean;
+    /** Says "Maund / Kg" beside the label, where no heading stands above. */
+    heading?: boolean;
 }) {
     if (value === 0 && !always) {
         return null;
@@ -331,14 +336,17 @@ function Line({
 
     return (
         <p className="flex items-center justify-between gap-3 text-base">
-            <span className="text-muted-foreground">{label}</span>
+            <span className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
+                {label}
+                {heading && <MaundKgHeading type={type} />}
+            </span>
             <bdi className="font-bold whitespace-nowrap tabular-nums">
                 {sign && value !== 0 && `${sign} `}
-                {delivery
-                    ? weight === undefined
-                        ? formatDeliveryQty(type, value)
-                        : formatWeighedQty(type, value, weight)
-                    : formatQtyLong(type, value)}
+                {formatSlashQty(
+                    type,
+                    value,
+                    delivery ? (weight ?? deliveryWeight(type, value)) : value,
+                )}
             </bdi>
         </p>
     );
@@ -375,7 +383,10 @@ function Step({ step }: { step: StockStep }) {
                     key={i}
                     className="flex items-center justify-between gap-3 text-base font-bold"
                 >
-                    <TypeBadge type={change.poultry_type} />
+                    <span className="flex flex-wrap items-center gap-x-2">
+                        <TypeBadge type={change.poultry_type} />
+                        <MaundKgHeading type={change.poultry_type} />
+                    </span>
                     <bdi
                         className={cn(
                             'whitespace-nowrap tabular-nums',
@@ -385,16 +396,13 @@ function Step({ step }: { step: StockStep }) {
                         )}
                     >
                         {change.quantity < 0 ? '−' : '+'}{' '}
-                        {step.kind === 'collected' || step.kind === 'loaded'
-                            ? formatQtyLong(
-                                  change.poultry_type,
-                                  Math.abs(change.quantity),
-                              )
-                            : formatWeighedQty(
-                                  change.poultry_type,
-                                  Math.abs(change.quantity),
-                                  change.weight,
-                              )}
+                        {formatSlashQty(
+                            change.poultry_type,
+                            Math.abs(change.quantity),
+                            step.kind === 'collected' || step.kind === 'loaded'
+                                ? Math.abs(change.quantity)
+                                : change.weight,
+                        )}
                     </bdi>
                 </p>
             ))}
@@ -408,6 +416,7 @@ function Step({ step }: { step: StockStep }) {
                         value={left.quantity}
                         always
                         delivery
+                        heading
                     />
                 ))}
             </div>

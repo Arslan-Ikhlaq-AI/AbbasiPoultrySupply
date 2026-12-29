@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Models\Concerns\SortsByCustomerRoute;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -43,6 +44,8 @@ class Order extends Model
 {
     /** @use HasFactory<OrderFactory> */
     use HasFactory;
+
+    use SortsByCustomerRoute;
 
     protected $attributes = ['status' => 'pending', 'source' => 'manual', 'total_amount' => 0, 'paid_amount' => 0];
 

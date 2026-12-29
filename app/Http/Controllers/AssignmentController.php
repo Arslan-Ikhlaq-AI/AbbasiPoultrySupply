@@ -16,6 +16,7 @@ use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\TripResource;
 use App\Http\Resources\VehicleResource;
+use App\Models\Customer;
 use App\Models\Driver;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
@@ -105,13 +106,16 @@ class AssignmentController extends Controller
                 Trip::query()->with('driver', 'vehicle')->where('created_date', $date)->where('trip_date', '>', $date)->orderBy('trip_date')->orderBy('id')->get(),
             ))->resolve($request),
             'unassignedOrders' => OrderResource::collection(
-                $orders->whereNull('trip_id')->filter(fn (Order $o) => $o->status->isOpen())->values(),
+                $orders->whereNull('trip_id')->filter(fn (Order $o) => $o->status->isOpen())
+                    // No stop number yet: as on the usual route.
+                    ->sortBy(fn (Order $o) => [$o->customer->route_position ?? Customer::OFF_ROUTE, $o->customer->name, $o->id])
+                    ->values(),
             )->resolve($request),
             'unassignedPickups' => PickupResource::collection(
                 $pickups->whereNull('trip_id')->where('status', PickupStatus::Pending)->values(),
             )->resolve($request),
             'drivers' => DriverResource::collection(Driver::query()->active()->orderBy('name')->get())->resolve($request),
-            'vehicles' => VehicleResource::collection(Vehicle::query()->active()->orderBy('name')->get())->resolve($request),
+            'vehicles' => VehicleResource::collection(Vehicle::query()->active()->orderBy('plate_number')->get())->resolve($request),
         ]);
     }
 

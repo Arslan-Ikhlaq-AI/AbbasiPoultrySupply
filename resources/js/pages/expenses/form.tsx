@@ -20,6 +20,7 @@ import {
     EXPENSE_STATUSES,
     ExpenseStatusPill,
 } from '@/components/expenses/expense-status';
+import { PAY_METHODS } from '@/components/payments/methods';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -93,6 +94,8 @@ export default function ExpenseForm({
     const [paid, setPaid] = useState(
         expense?.status === 'partial' ? String(expense.paid_amount) : '',
     );
+
+    const [method, setMethod] = useState<string>(expense?.method ?? 'cash');
 
     const total = Number(amount) || 0;
     const paidNow =
@@ -350,6 +353,41 @@ export default function ExpenseForm({
                                                 )}
                                             />
                                         </div>
+                                    </Field>
+                                )}
+
+                                {/* Kept while unpaid too, so nothing is lost on a save. */}
+                                <input
+                                    type="hidden"
+                                    name="method"
+                                    value={method}
+                                />
+                                {status !== 'unpaid' && (
+                                    <Field
+                                        label={t('Paid from')}
+                                        error={errors.method}
+                                    >
+                                        <Select
+                                            value={method}
+                                            onValueChange={setMethod}
+                                        >
+                                            <SelectTrigger
+                                                className="h-11 w-full rounded-lg md:max-w-xs"
+                                                aria-label={t('Paid from')}
+                                            >
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {PAY_METHODS.map((m) => (
+                                                    <SelectItem
+                                                        key={m.value}
+                                                        value={m.value}
+                                                    >
+                                                        {m.label}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
                                     </Field>
                                 )}
 

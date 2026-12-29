@@ -19,7 +19,7 @@ export default defineConfig({
                 bunny('Plus Jakarta Sans', {
                     weights: [600, 800],
                 }),
-                // Urdu. Not preloaded: the browser only fetches it when Urdu text is shown.
+                // Shown for Urdu until Jameel Noori Nastaleeq (app.css) has loaded. Not preloaded.
                 bunny('Noto Sans Arabic', {
                     weights: [400, 500, 600, 700, 800],
                     subsets: ['arabic'],

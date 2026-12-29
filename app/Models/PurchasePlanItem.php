@@ -26,9 +26,12 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $sent_at When it went to the driver's app; null while the office is still preparing it
  * @property PickupStatus $status
  * @property string|null $collected_quantity
+ * @property string|null $delivered_quantity On guarantee: delivered, when typed by hand; null = the rest (see deliveredQuantity)
+ * @property string|null $warehouse_quantity On guarantee: not sold, kept in our warehouse and paid for
  * @property string|null $died_quantity On guarantee: died, so the vendor is not paid for it
  * @property string|null $given_back_quantity On guarantee: not sold, back at the vendor
- * @property Carbon|null $guarantee_finished_at When the two above were filled in; null = still being sold
+ * @property string|null $agreed_amount On guarantee: what we agreed to pay the vendor; null = quantity x rate
+ * @property Carbon|null $guarantee_finished_at When these were filled in; null = still being sold
  * @property Carbon|null $collected_at
  * @property int|null $collected_by
  * @property string|null $note
@@ -38,7 +41,8 @@ use Illuminate\Support\Carbon;
  */
 #[Fillable([
     'purchase_plan_id', 'vendor_id', 'poultry_type', 'quantity', 'rate', 'on_guarantee', 'trip_id', 'sent_at',
-    'status', 'collected_quantity', 'died_quantity', 'given_back_quantity', 'guarantee_finished_at', 'collected_at', 'collected_by', 'note',
+    'status', 'collected_quantity', 'delivered_quantity', 'warehouse_quantity', 'died_quantity', 'given_back_quantity', 'agreed_amount',
+    'guarantee_finished_at', 'collected_at', 'collected_by', 'note',
     'farm_name', 'farm_address', 'farm_phone',
 ])]
 class PurchasePlanItem extends Model
@@ -57,8 +61,11 @@ class PurchasePlanItem extends Model
             'rate' => 'decimal:4',
             'on_guarantee' => 'boolean',
             'collected_quantity' => 'decimal:2',
+            'delivered_quantity' => 'decimal:2',
+            'warehouse_quantity' => 'decimal:2',
             'died_quantity' => 'decimal:2',
             'given_back_quantity' => 'decimal:2',
+            'agreed_amount' => 'decimal:2',
             'guarantee_finished_at' => 'datetime',
             'collected_at' => 'datetime',
             'sent_at' => 'datetime',
@@ -112,7 +119,8 @@ class PurchasePlanItem extends Model
 
     /**
      * What the vendor is paid for, in kg / pieces: all that was collected. On
-     * guarantee nothing until it is finished, then only what was delivered.
+     * guarantee nothing until it is finished, then what was delivered and what
+     * we kept in our warehouse.
      */
     public function payableQuantity(): float
     {
@@ -120,7 +128,25 @@ class PurchasePlanItem extends Model
             return 0.0;
         }
 
-        return round(max(0, (float) $this->collected_quantity - (float) $this->died_quantity - (float) $this->given_back_quantity), 2);
+        return $this->guarantee_finished_at === null
+            ? round((float) $this->collected_quantity, 2)
+            : round($this->deliveredQuantity() + (float) $this->warehouse_quantity, 2);
+    }
+
+    /** On guarantee and finished: delivered to customers, as typed; else what is not accounted for otherwise. */
+    public function deliveredQuantity(): float
+    {
+        return $this->delivered_quantity !== null
+            ? (float) $this->delivered_quantity
+            : round(max(0, (float) $this->collected_quantity - (float) $this->warehouse_quantity - (float) $this->died_quantity - (float) $this->given_back_quantity), 2);
+    }
+
+    /** What the vendor is paid for it: the agreed amount, else quantity x rate. */
+    public function payableAmount(): float
+    {
+        return $this->guarantee_finished_at !== null && $this->agreed_amount !== null
+            ? (float) $this->agreed_amount
+            : round($this->payableQuantity() * (float) $this->rate, 2);
     }
 
     /** Planned cost: quantity x rate. */

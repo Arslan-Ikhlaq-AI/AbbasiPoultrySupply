@@ -2,7 +2,10 @@
 
 namespace Tests;
 
+use App\Enums\PoultryType;
 use App\Models\SellingRate;
+use App\Models\Trip;
+use App\Services\StockService;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Laravel\Fortify\Features;
 
@@ -29,5 +32,13 @@ abstract class TestCase extends BaseTestCase
         if (! Features::enabled($feature)) {
             $this->markTestSkipped($message ?? "Fortify feature [{$feature}] is not enabled.");
         }
+    }
+
+    /** Puts stock on a trip's vehicle: a driver cannot deliver more than is on it. */
+    protected function fillVehicle(Trip $trip, PoultryType $type, float $quantity): void
+    {
+        $stock = app(StockService::class);
+        $stock->adjustTo($type, $stock->warehouseBalance($type) + $quantity, 'Counted');
+        $stock->load($type, $quantity, $trip);
     }
 }

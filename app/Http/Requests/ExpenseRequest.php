@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use App\Enums\ExpenseStatus;
+use App\Enums\PaymentMethod;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,6 +28,8 @@ class ExpenseRequest extends FormRequest
             'amount' => ['required', 'numeric', 'gt:0', 'max:999999999'],
             // Fully paid, half paid or unpaid. Only "half paid" needs the amount paid.
             'status' => ['required', Rule::enum(ExpenseStatus::class)],
+            // What it was paid from: cash unless said otherwise.
+            'method' => ['nullable', Rule::enum(PaymentMethod::class)],
             'paid_amount' => [
                 Rule::requiredIf($this->input('status') === ExpenseStatus::Partial->value),
                 'nullable',
@@ -61,6 +64,7 @@ class ExpenseRequest extends FormRequest
             'driver_id' => $this->validated('driver_id') ? (int) $this->validated('driver_id') : null,
             'amount' => (float) $this->validated('amount'),
             'paid_amount' => $this->paidAmount(),
+            'method' => $this->validated('method') ?? PaymentMethod::Cash->value,
         ];
     }
 

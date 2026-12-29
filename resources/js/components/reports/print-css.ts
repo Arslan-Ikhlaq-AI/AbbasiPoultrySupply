@@ -25,3 +25,6 @@ export const PRINT_CSS = `
         --status-critical-text: #b42318;
     }
 }`;
+
+/** For sheets that are tall and narrow: add after PRINT_CSS to print upright. */
+export const PORTRAIT_CSS = '@media print { @page { size: A4 portrait; } }';

@@ -2,6 +2,7 @@ import { Link, router } from "@inertiajs/react";
 import { ArrowRight, Printer, Truck } from "lucide-react";
 import { EmptyState, Page } from "@/components/app";
 import { PRINT_CSS } from "@/components/reports/print-css";
+import { PrintDate } from "@/components/reports/print-date";
 import { rangeLabel } from "@/components/reports/types";
 import { Tiles } from "@/components/settlements/settlement-ui";
 import { TripReportCard } from "@/components/settlements/trip-report";
@@ -88,6 +89,7 @@ export default function Trips({
             }
         >
             <style>{PRINT_CSS}</style>
+            <PrintDate from={filters.from} to={filters.to} />
             <p className="hidden text-lg font-bold print:block">
                 {t("Abbasi Poultry Supply · :print_title", {
                     print_title: t("Trip report"),

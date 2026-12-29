@@ -110,9 +110,6 @@ export function TripCard({
                         <span className="rounded-md border bg-muted px-2 py-0.5 tracking-wide tabular-nums">
                             {trip.vehicle.plate_number}
                         </span>
-                        <span className="truncate text-muted-foreground">
-                            {trip.vehicle.name}
-                        </span>
                         {shiftLabel(trip) && (
                             <Pill tone="info" icon={ArrowRightLeft}>
                                 {shiftLabel(trip)}

@@ -11,6 +11,7 @@ import {
 import { Fragment, useState } from 'react';
 import { EmptyState, Page, Segmented } from '@/components/app';
 import { PRINT_CSS } from '@/components/reports/print-css';
+import { PrintDate } from '@/components/reports/print-date';
 import { lastDays, RangeFilter } from '@/components/reports/range-filter';
 import { rangeLabel } from '@/components/reports/types';
 import {
@@ -134,6 +135,7 @@ export default function DailyStock({
             }
         >
             <style>{PRINT_CSS}</style>
+            <PrintDate from={from} to={to} />
 
             <RangeFilter
                 from={from}

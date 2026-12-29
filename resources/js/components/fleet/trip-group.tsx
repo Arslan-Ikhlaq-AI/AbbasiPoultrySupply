@@ -104,9 +104,6 @@ export function TripGroup({
                         </span>
                     </h2>
                     <p className="mt-1 flex flex-wrap items-center gap-1 text-sm font-medium text-muted-foreground">
-                        {first.vehicle.name && (
-                            <span>{first.vehicle.name} ·</span>
-                        )}
                         {drivers.map((d, i) => (
                             <span
                                 key={d.id}

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\MoneyAccount;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentSource;
@@ -12,6 +13,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Models\Customer;
 use App\Models\DaySettlement;
 use App\Models\Expense;
+use App\Models\MoneyTransfer;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
@@ -452,10 +454,15 @@ class SettlementService
         $out = [
             'vendors_cash' => round((float) $vendorPaid->filter($isCash)->sum('amount'), 2),
             'vendors_other' => round((float) $vendorPaid->reject($isCash)->sum('amount'), 2),
-            // Expenses do not record how they were paid: counted as cash.
             'expenses' => $expenseTotals($others)['paid'],
             'salaries' => $expenseTotals($salaries)['paid'],
         ];
+
+        // What left the cash box for expenses, and what was put in the bank (or came back from it).
+        $expensesInCash = round((float) $expenses->filter($isCash)->sum(fn (Expense $e) => (float) $e->paid_amount), 2);
+        $moves = MoneyTransfer::query()->where('moved_on', $date)->whereNotNull('from_account')->whereNotNull('to_account')->get();
+        $cashMovedOut = round((float) $moves->where('from_account', MoneyAccount::Cash)->sum('amount'), 2);
+        $cashMovedIn = round((float) $moves->where('to_account', MoneyAccount::Cash)->sum('amount'), 2);
 
         $sales = $customers['totals']['billed'];
         $purchases = $vendors['totals']['bought'];
@@ -474,7 +481,12 @@ class SettlementService
                 'in_total' => round($in['cash'] + $in['other'], 2),
                 'out_total' => round(array_sum($out), 2),
                 // Cash that came in less cash that went out: what the cash box should have gained.
-                'net_cash' => round($in['cash'] - $out['vendors_cash'] - $out['expenses'] - $out['salaries'], 2),
+                'net_cash' => round($in['cash'] - $out['vendors_cash'] - $expensesInCash - $cashMovedOut + $cashMovedIn, 2),
+                // Expenses and salaries not paid in cash, so the sum above can be followed.
+                'expenses_other' => round($out['expenses'] + $out['salaries'] - $expensesInCash, 2),
+                // Cash put in the bank, and cash taken out of it.
+                'moved_out' => $cashMovedOut,
+                'moved_in' => $cashMovedIn,
                 // Including bank and mobile transfers.
                 'net_all' => round($in['cash'] + $in['other'] - array_sum($out), 2),
             ],
@@ -566,7 +578,7 @@ class SettlementService
         $owedAll = 0.0;
         $rows = [];
 
-        foreach (Customer::query()->orderBy('name')->get(['id', 'name', 'area', 'opening_balance']) as $customer) {
+        foreach (Customer::query()->byRoute()->get(['id', 'name', 'area', 'opening_balance']) as $customer) {
             $atDelivery = 0.0;
             $later = 0.0;
 
@@ -726,6 +738,12 @@ class SettlementService
             $snapshot['trips'] = $this->tripsFrom($snapshot['drivers'] ?? [], $date);
         }
 
+        // Days settled before customers were listed by route: same figures, route order.
+        if (isset($snapshot['customers']['rows'])) {
+            $place = Customer::query()->byRoute()->pluck('id')->flip();
+            usort($snapshot['customers']['rows'], fn (array $a, array $b) => ($place[$a['customer_id']] ?? PHP_INT_MAX) <=> ($place[$b['customer_id']] ?? PHP_INT_MAX));
+        }
+
         return [
             'report' => $snapshot,
             'settlement' => $this->settlementPage($settlement),
@@ -797,7 +815,7 @@ class SettlementService
     /**
      * Mark "Collect from customers" done for a day, even when some customers
      * paid only part. Nothing about the money changes: what is unpaid stays
-     * owed (under "Who owes"). The amounts at this moment are kept.
+     * owed (under "Receivables"). The amounts at this moment are kept.
      *
      * @param  array{to_receive: float, received: float, owed: float}  $amounts
      */
@@ -899,6 +917,8 @@ class SettlementService
                 $report['drivers']['totals'] ?? [],
                 $report['expenses']['totals'] ?? [],
                 $report['salaries']['totals'] ?? [],
+                // Not in days settled before money could be moved: then nothing was.
+                [$report['cash']['moved_out'] ?? 0, $report['cash']['moved_in'] ?? 0],
             ];
 
         return md5((string) json_encode($this->normalise($data)));
