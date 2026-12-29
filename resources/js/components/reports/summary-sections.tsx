@@ -70,9 +70,6 @@ export function ProfitPanel({ report }: { report: OverallReport }) {
                 <Line label={t('Sales (delivered)')}>
                     {formatRupees(r.sales)}
                 </Line>
-                <Line label={t('− Cost of what was sold')}>
-                    {formatRupees(r.cost_of_sales)}
-                </Line>
                 <Line label={t('Gross profit')} strong>
                     <Money value={r.gross_profit} tone="diff" />
                 </Line>

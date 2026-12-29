@@ -84,7 +84,6 @@ class SummaryReportController extends Controller
             [],
             ['PROFIT (estimate)'],
             ['Sales (delivered)', $result['sales']],
-            ['Cost of what was sold', $result['cost_of_sales']],
             ['Gross profit', $result['gross_profit']],
             ['Expenses', $result['expenses']],
             ['Driver payments', $result['driver_payments']],

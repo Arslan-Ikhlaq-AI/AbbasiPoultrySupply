@@ -157,6 +157,7 @@ export type OverallReport = {
     };
     result: {
         sales: number;
+        /** Sent, but not shown on the page. */
         cost_of_sales: number;
         gross_profit: number;
         expenses: number;

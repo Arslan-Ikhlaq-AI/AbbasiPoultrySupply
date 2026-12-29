@@ -1799,7 +1799,7 @@
     "src": "resources/fonts/jameel-noori-nastaleeq.woff2"
   },
   "resources/js/app.tsx": {
-    "file": "assets/app-CG9H4avl.js",
+    "file": "assets/app--XUIKaC_.js",
     "name": "app",
     "src": "resources/js/app.tsx",
     "isEntry": true,
@@ -3010,7 +3010,7 @@
     ]
   },
   "resources/js/pages/reports/summary.tsx": {
-    "file": "assets/summary-B0T36t9v.js",
+    "file": "assets/summary-BoYy7Bfb.js",
     "name": "summary",
     "src": "resources/js/pages/reports/summary.tsx",
     "isDynamicEntry": true,

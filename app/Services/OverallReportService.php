@@ -87,6 +87,7 @@ class OverallReportService
             ],
             'result' => [
                 'sales' => round($sales, 2),
+                // Not shown on the page or in the CSV.
                 'cost_of_sales' => round($sales - $grossProfit, 2),
                 'gross_profit' => round($grossProfit),
                 'expenses' => $expenses['totals']['amount'],
