@@ -370,6 +370,42 @@ class SplitOrdersTest extends TestCase
         $this->assertEquals(320, (float) $item->fresh()->quantity);
     }
 
+    public function test_broiler_is_split_in_kg_as_the_customer_weighs_it(): void
+    {
+        $order = $this->order(8, 1, $this->ali);
+        $item = $order->items[0];
+        $split = fn (float $kg) => $this->post(route('orders.split', $order), [
+            'items' => [['id' => $item->id, 'poultry_type' => 'broiler', 'weight' => $kg]], 'trip_id' => $this->bilal->id,
+        ]);
+
+        // 8 maund is 304 kg for the customer: that is the whole order.
+        $split(304);
+        $split(305);
+        $this->assertSame(1, Order::count());
+
+        $split(76)->assertSessionHasNoErrors();
+        $part = Order::query()->latest('id')->firstOrFail();
+        $this->assertSame([2, $this->bilal->id], [Order::count(), $part->trip_id]);
+        $this->assertEquals([240, 80], [(float) $item->fresh()->quantity, (float) $part->items[0]->quantity]);
+    }
+
+    public function test_breeder_is_split_in_kg_and_layer_in_pieces(): void
+    {
+        $order = $this->order(8, 1, $this->ali);
+        $breeder = $order->items()->create(['poultry_type' => PoultryType::Breeder, 'quantity' => 100, 'rate' => 400]);
+        $layer = $order->items()->create(['poultry_type' => PoultryType::Layer, 'quantity' => 50, 'rate' => 350]);
+
+        $this->post(route('orders.split', $order), ['trip_id' => $this->bilal->id, 'items' => [
+            ['id' => $order->items[0]->id, 'poultry_type' => 'broiler', 'quantity' => '', 'unit' => 'maund'],
+            ['id' => $breeder->id, 'poultry_type' => 'breeder', 'quantity' => 30, 'unit' => 'kg'],
+            ['id' => $layer->id, 'poultry_type' => 'layer', 'quantity' => 20, 'unit' => 'piece'],
+        ]])->assertSessionHasNoErrors();
+
+        $part = Order::query()->latest('id')->firstOrFail();
+        $this->assertEquals(['breeder' => 30, 'layer' => 20], $part->items->mapWithKeys(fn ($i) => [$i->poultry_type->value => (float) $i->quantity])->all());
+        $this->assertEquals([70, 30], [(float) $breeder->fresh()->quantity, (float) $layer->fresh()->quantity]);
+    }
+
     public function test_a_smaller_order_takes_less_from_the_other_vehicle(): void
     {
         $order = $this->order(10, 1, $this->ali);

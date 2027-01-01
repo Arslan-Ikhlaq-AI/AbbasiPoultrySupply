@@ -1,1 +1,0 @@
-import{n}from"./wayfinder-CzGHrzzw.js";var t=n=>({url:t.url(n),method:`post`});t.definition={methods:[`post`],url:`/user/confirm-password`},t.url=e=>t.definition.url+n(e),t.post=n=>({url:t.url(n),method:`post`});var e=n=>({action:t.url(n),method:`post`});e.post=n=>({action:t.url(n),method:`post`}),t.form=e;var r={store:Object.assign(t,t)};export{t as n,r as t};

@@ -1,1 +1,0 @@
-import{W as e,Y as t}from"./app-DDTmkZ28.js";import{a,l as r}from"./wayfinder-CzGHrzzw.js";var i=new Intl.DateTimeFormat(a,{day:`numeric`,month:`short`,year:`numeric`});function n(a){let r=t(a);return r.getFullYear()===new Date().getFullYear()?e(a):i.format(r)}function o(e){return e<=0?r(`Today`):e===1?r(`Yesterday`):r(`:days days ago`,{days:e})}export{n,o as t};

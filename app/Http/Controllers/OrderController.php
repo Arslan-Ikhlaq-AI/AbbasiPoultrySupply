@@ -226,15 +226,19 @@ class OrderController extends Controller
             'items.*.poultry_type' => ['required', Rule::enum(PoultryType::class)],
             'items.*.quantity' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'items.*.unit' => ['nullable', Rule::enum(Unit::class)],
+            // Broiler typed in kg: what this customer gets on the scale.
+            'items.*.weight' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
             'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
-        ], attributes: ['items.*.quantity' => __('quantity')]);
+        ], attributes: ['items.*.quantity' => __('quantity'), 'items.*.weight' => __('quantity')]);
 
         $quantities = [];
 
         foreach ($data['items'] as $row) {
             $item = $order->items->firstWhere('id', (int) $row['id']);
 
-            if ($item !== null) {
+            if ($item !== null && isset($row['weight'])) {
+                $quantities[$item->id] = $item->fromWeight((float) $row['weight']);
+            } elseif ($item !== null) {
                 $unit = Unit::tryFrom((string) ($row['unit'] ?? ''));
                 $quantities[$item->id] = $item->poultry_type->toBase((float) ($row['quantity'] ?? 0), $unit !== null && $item->poultry_type->allows($unit) ? $unit : $item->poultry_type->tradeUnit());
             }

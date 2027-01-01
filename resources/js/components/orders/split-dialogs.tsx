@@ -21,7 +21,7 @@ const title = (order: Order | null) =>
           })
         : '';
 
-/** "8 maund: 6 with this driver, 2 with that one." */
+/** "8 maund: 6 with this driver, 2 with that one." Broiler in maund, or in kg by pressing "kg". */
 export function SplitOrderDialog({
     order,
     trips,
@@ -44,11 +44,6 @@ export function SplitOrderDialog({
             {(errors) =>
                 order && (
                     <>
-                        <p className="text-sm text-muted-foreground">
-                            {t(
-                                'The customer gets the order from two drivers. Each part is its own delivery, with its own bill and its own loss.',
-                            )}
-                        </p>
                         {order.items.map((item, i) => (
                             <SplitLine
                                 key={item.id}
@@ -62,11 +57,14 @@ export function SplitOrderDialog({
                                         ? suggested
                                         : null
                                 }
-                                error={errors[`items.${i}.quantity`]}
+                                error={
+                                    errors[`items.${i}.quantity`] ??
+                                    errors[`items.${i}.weight`]
+                                }
                             />
                         ))}
                         <Field
-                            label={t('Who brings the second part?')}
+                            label={t('Who is the other driver?')}
                             htmlFor="split-trip"
                             error={errors.trip_id}
                         >
@@ -118,7 +116,7 @@ function SplitLine({
                 </span>
             </p>
             <Field
-                label={t('Goes with the second driver')}
+                label={t('How much for the other driver?')}
                 htmlFor={`split-${item.id}`}
                 error={
                     stays < -0.02 ? t('That is more than was ordered.') : error
@@ -129,6 +127,7 @@ function SplitLine({
                     type={item.poultry_type}
                     name={`items[${index}][quantity]`}
                     unitName={`items[${index}][unit]`}
+                    weightName={`items[${index}][weight]`}
                     defaultValue={start}
                     required={false}
                     autoFocus={index === 0}
