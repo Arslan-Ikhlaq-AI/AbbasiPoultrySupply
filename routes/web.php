@@ -129,6 +129,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('orders/assign', [OrderController::class, 'assign'])->name('orders.assign');
         Route::post('orders/selling-rate', [OrderController::class, 'sellingRate'])->name('orders.selling-rate');
         Route::put('orders/{order}', [OrderController::class, 'update'])->name('orders.update');
+        // One order with two vehicles: split it, put it together again, or send what was missing.
+        Route::post('orders/{order}/split', [OrderController::class, 'split'])->name('orders.split');
+        Route::post('orders/{order}/join', [OrderController::class, 'join'])->name('orders.join');
+        Route::post('orders/{order}/rest', [OrderController::class, 'sendRest'])->name('orders.rest');
         Route::post('orders/{order}/confirm', [OrderController::class, 'confirm'])->name('orders.confirm');
         Route::post('orders/{order}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
         Route::delete('orders/{order}', [OrderController::class, 'destroy'])->name('orders.destroy');
@@ -147,6 +151,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');
         // Orders and pickups to a trip, or to a driver (who gets a trip when they have none).
         Route::post('assignments/give', [AssignmentController::class, 'give'])->name('assignments.give');
+        // Share the waiting orders over the trips by what each vehicle has: look first, then give.
+        Route::get('assignments/plan', [AssignmentController::class, 'plan'])->name('assignments.plan');
+        Route::post('assignments/plan', [AssignmentController::class, 'applyPlan'])->name('assignments.plan.apply');
+        // Birds one vehicle takes from another on the road.
+        Route::post('assignments/{trip}/transfers', [AssignmentController::class, 'storeTransfer'])->name('assignments.transfers.store');
+        Route::post('transfers/{transfer}/receive', [AssignmentController::class, 'receiveTransfer'])->name('transfers.receive');
+        Route::post('transfers/{transfer}/cancel', [AssignmentController::class, 'cancelTransfer'])->name('transfers.cancel');
         Route::post('assignments/repeat', [AssignmentController::class, 'repeat'])->name('assignments.repeat');
         Route::post('assignments/end-finished', [AssignmentController::class, 'endFinished'])->name('assignments.end-finished');
         Route::put('assignments/{trip}', [AssignmentController::class, 'update'])->name('assignments.update');
@@ -298,6 +309,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('orders/{order}/start', [DriverController::class, 'start'])->name('start');
         Route::post('orders/{order}/deliver', [DriverController::class, 'deliver'])->name('deliver');
         Route::post('orders/{order}/fail', [DriverController::class, 'fail'])->name('fail');
+        Route::post('transfers/{transfer}/receive', [DriverController::class, 'receiveTransfer'])->name('transfers.receive');
         Route::post('returns', [DriverController::class, 'storeReturn'])->name('returns.store');
         Route::post('trips/{trip}/unload', [DriverController::class, 'unload'])->name('trips.unload');
         Route::post('trips/{trip}/end', [DriverController::class, 'endTrip'])->name('trips.end');

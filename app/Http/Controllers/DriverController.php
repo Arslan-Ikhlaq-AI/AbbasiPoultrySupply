@@ -12,6 +12,7 @@ use App\Http\Requests\WeighedStockRequest;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
+use App\Models\TripTransfer;
 use App\Models\User;
 use App\Services\DriverTaskService;
 use App\Services\GuaranteeService;
@@ -19,6 +20,7 @@ use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
 use App\Services\TripService;
+use App\Services\TripTransferService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -102,6 +104,19 @@ class DriverController extends Controller
         $orders->fail($order, $data['reason'], $request->user());
 
         $this->toast(__('Marked as not delivered.'), 'warning');
+
+        return to_route('driver.index');
+    }
+
+    /** Birds taken over from another vehicle on the road. */
+    public function receiveTransfer(WeighedStockRequest $request, TripTransfer $transfer, DriverTaskService $tasks, TripTransferService $transfers): RedirectResponse
+    {
+        $tasks->authorizeTransfer($this->user($request), $transfer);
+        abort_unless($request->poultryType() === $transfer->poultry_type, 422);
+
+        $transfers->receive($transfer, $request->quantity(), $request->user());
+
+        $this->toast(__('Saved. It is in your vehicle now.'));
 
         return to_route('driver.index');
     }

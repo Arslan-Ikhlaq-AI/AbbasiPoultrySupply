@@ -11,6 +11,9 @@ import {
 } from '@/components/app';
 import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
 import { HandoverDialog } from '@/components/fleet/handover-dialog';
+import { ShareOrdersDialog } from '@/components/fleet/share-orders-dialog';
+import { TakeFromDialog } from '@/components/fleet/transfers';
+import type { TakeFrom } from '@/components/fleet/transfers';
 import { TripCard } from '@/components/fleet/trip-card';
 import type { TripWithTasks } from '@/components/fleet/trip-card';
 import { TripFormDialog } from '@/components/fleet/trip-form-dialog';
@@ -18,6 +21,10 @@ import { TripGroup } from '@/components/fleet/trip-group';
 import type { TripDriver, WarehouseStock } from '@/components/fleet/trip-group';
 import { UnassignedPanel } from '@/components/fleet/unassigned-panel';
 import type { GivenTo } from '@/components/fleet/unassigned-panel';
+import {
+    SendRestDialog,
+    SplitOrderDialog,
+} from '@/components/orders/split-dialogs';
 import { TripRouteDialog } from '@/components/route/trip-route-dialog';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
@@ -86,6 +93,20 @@ export default function Assignments({
     const [routeOf, setRouteOf] = useState<GivenTo | null>(null);
     const [handingOver, setHandingOver] = useState<TripWithTasks | null>(null);
     const [endingId, setEndingId] = useState<number | null>(null);
+    const [sharing, setSharing] = useState(false);
+    const [splitting, setSplitting] = useState<{
+        order: Order;
+        tooMuch?: number;
+    } | null>(null);
+    const [sendingRest, setSendingRest] = useState<Order | null>(null);
+    const [taking, setTaking] = useState<TakeFrom | null>(null);
+    const running = trips.filter((trip) => !trip.ended_at);
+    /** Kg a vehicle can spare (null = not known). */
+    const room = (trip: Trip): number | null => {
+        const load = trips.find((o) => o.id === trip.id)?.load;
+
+        return !load || load.limit === null ? null : load.limit - load.needs;
+    };
     // Looked up again after unloading, so the pop-up sees the empty vehicle.
     const ending = trips.find((trip) => trip.id === endingId) ?? null;
 
@@ -145,6 +166,9 @@ export default function Assignments({
                     date={nav.date}
                     today={nav.today}
                     onGiven={setRouteOf}
+                    onShare={
+                        running.length > 0 ? () => setSharing(true) : undefined
+                    }
                 />
             )}
 
@@ -222,6 +246,20 @@ export default function Assignments({
                                             setRouteOf({ tripId: trip.id })
                                         }
                                         onEnd={() => setEndingId(trip.id)}
+                                        onSplit={(order, tooMuch) =>
+                                            setSplitting({ order, tooMuch })
+                                        }
+                                        onSendRest={setSendingRest}
+                                        onTakeFrom={(quantity, order) =>
+                                            setTaking({
+                                                trip,
+                                                orders: trip.orders.filter(
+                                                    isOpenOrder,
+                                                ),
+                                                quantity,
+                                                orderId: order?.id ?? null,
+                                            })
+                                        }
                                     />
                                 );
                             })}
@@ -323,6 +361,31 @@ export default function Assignments({
                 onClose={() => setHandingOver(null)}
             />
 
+            {sharing && (
+                <ShareOrdersDialog
+                    onClose={() => setSharing(false)}
+                    trips={running}
+                    date={nav.date}
+                />
+            )}
+            <SplitOrderDialog
+                order={splitting?.order ?? null}
+                suggested={splitting?.tooMuch}
+                trips={trips}
+                onClose={() => setSplitting(null)}
+            />
+            <SendRestDialog
+                order={sendingRest}
+                trips={trips}
+                onClose={() => setSendingRest(null)}
+            />
+            <TakeFromDialog
+                take={taking}
+                trips={trips}
+                room={room}
+                onClose={() => setTaking(null)}
+            />
+
             <EndTripDialog
                 trip={
                     ending && {
@@ -330,6 +393,11 @@ export default function Assignments({
                         openOrders: ending.orders.filter(isOpenOrder).length,
                         openPickups: ending.pickups.filter(
                             (p) => p.status === 'pending',
+                        ).length,
+                        openTransfers: ending.transfers.filter(
+                            (o) =>
+                                o.status === 'pending' &&
+                                o.from.trip_id === ending.id,
                         ).length,
                         left: ending.left,
                         handTo:

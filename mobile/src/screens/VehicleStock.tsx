@@ -126,7 +126,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
             </View>
             <Line label="Collected from vendors" type={type} sign="+" value={row.collected} always />
             <Line label="Loaded from warehouse" type={type} sign="+" value={row.loaded} always />
-            <Line label="Taken over from last driver" type={type} sign="+" value={row.taken_over} delivery />
+            <Line label="Taken over from another driver" type={type} sign="+" value={row.taken_over} delivery />
             {standardLoss > 0 && (
                 <View style={styles.between}>
                     <Text style={styles.lineLabel}>Weight loss on the way</Text>
@@ -137,7 +137,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
             <Line label="Brought back to warehouse" type={type} sign="−" value={row.returned} delivery />
             <Line label="Given back to vendor" type={type} sign="−" value={row.vendor_return ?? 0} delivery />
             <Line label="Lost" type={type} sign="−" value={row.lost} weight={row.lost_weight} delivery />
-            <Line label="Handed to next driver" type={type} sign="−" value={row.handed_over} delivery />
+            <Line label="Given to another driver" type={type} sign="−" value={row.handed_over} delivery />
             <View style={[styles.between, styles.total]}>
                 <Text style={styles.totalText}>Left in vehicle</Text>
                 <Text style={[styles.totalText, short && { color: colors.bad }]}>
@@ -217,12 +217,12 @@ function Line({
 const STEPS: Record<StockStep['kind'], { label: string; icon: IconName }> = {
     collected: { label: 'Collected', icon: 'store' },
     loaded: { label: 'Loaded from warehouse', icon: 'warehouse' },
-    taken_over: { label: 'Taken over from last driver', icon: 'account-switch' },
+    taken_over: { label: 'Taken over from another driver', icon: 'account-switch' },
     delivered: { label: 'Delivered', icon: 'check-circle' },
     returned: { label: 'Brought back to warehouse', icon: 'keyboard-return' },
     loss: { label: 'Lost', icon: 'alert-circle' },
     vendor_return: { label: 'Given back to vendor', icon: 'keyboard-return' },
-    handed_over: { label: 'Handed to next driver', icon: 'account-switch' },
+    handed_over: { label: 'Given to another driver', icon: 'account-switch' },
 };
 
 function Step({ step }: { step: StockStep }) {

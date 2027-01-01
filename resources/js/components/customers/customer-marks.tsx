@@ -1,13 +1,13 @@
-import { Link2, Globe, MessageCircle } from 'lucide-react';
+import { Link2, Globe, MessageCircle, Truck } from 'lucide-react';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-/** Small marker: this customer or order came in through WhatsApp (green) or the website (blue). */
+/** Small marker: this customer or order came in through WhatsApp (green), the website (blue), an order link or a driver. */
 export function SourceMark({
     source,
 }: {
-    source: 'manual' | 'whatsapp' | 'website' | 'link';
+    source: 'manual' | 'whatsapp' | 'website' | 'link' | 'driver';
 }) {
     if (source === 'manual') {
         return null;
@@ -18,6 +18,15 @@ export function SourceMark({
             <span className="inline-flex items-center gap-1 rounded-full bg-brand-orange/12 px-2 py-0.5 text-[11px] font-semibold text-brand-orange">
                 <Link2 className="size-3" aria-hidden="true" />
                 {t('Order link')}
+            </span>
+        );
+    }
+
+    if (source === 'driver') {
+        return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-brand-orange/12 px-2 py-0.5 text-[11px] font-semibold text-brand-orange">
+                <Truck className="size-3" aria-hidden="true" />
+                {t('Sold by driver')}
             </span>
         );
     }

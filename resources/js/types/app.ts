@@ -226,7 +226,9 @@ export type Customer = {
     is_active: boolean;
     /** Created automatically from WhatsApp or the website; details still to be checked. */
     needs_review: boolean;
-    source: 'manual' | 'whatsapp' | 'website';
+    /** Bought from a driver on the way; false = a regular customer. */
+    is_random: boolean;
+    source: 'manual' | 'whatsapp' | 'website' | 'driver';
     /** The customer's own order form (only for office staff who handle orders). */
     form_url?: string | null;
     /** What the customer owes us (negative = paid in advance). */
@@ -312,7 +314,7 @@ export type Order = {
     status: OrderStatus;
     status_label: string;
     /** link: the customer used their own order form link. */
-    source: 'manual' | 'whatsapp' | 'website' | 'link';
+    source: 'manual' | 'whatsapp' | 'website' | 'link' | 'driver';
     note: string | null;
     failure_reason: string | null;
     /** Place on the trip's route: 1 = delivered first. */
@@ -356,7 +358,71 @@ export type Order = {
     };
     items: OrderItem[];
     trip: Trip | null;
+    /** One of several parts of an order, or something is missing on it; null = neither. */
+    split?: OrderSplit | null;
     created_at: string | null;
+};
+
+/** What one driver gave for another one who was short at the same customer. */
+export type OrderCover = {
+    order_id: number | null;
+    number: string | null;
+    /** The other driver. */
+    driver: string | null;
+    plate_number: string | null;
+    poultry_type: PoultryType;
+    quantity: number;
+    /** Really handed over; null until it is delivered. */
+    given: number | null;
+};
+
+/** How an order is divided over several drivers (quantities in kg / pieces). */
+export type OrderSplit = {
+    part: number;
+    parts: number;
+    others: {
+        order_id: number;
+        number: string;
+        status: OrderStatus;
+        driver: string | null;
+        plate_number: string | null;
+        items: { poultry_type: PoultryType; quantity: number }[];
+    }[];
+    /** In this order's quantity, because that driver was short. */
+    gives: OrderCover[];
+    /** Short here, and that driver gives it. */
+    covered: OrderCover[];
+    /** Short here, and nobody brings it. */
+    rest: { item_id: number; poultry_type: PoultryType; quantity: number }[];
+};
+
+export type TransferSide = {
+    trip_id: number;
+    driver: string;
+    phone: string;
+    plate_number: string;
+};
+
+/** Birds one driver takes from another vehicle on the road. */
+export type TripTransfer = {
+    id: number;
+    status: 'pending' | 'done' | 'cancelled';
+    poultry_type: PoultryType;
+    /** Planned, in kg / pieces. */
+    quantity: number;
+    /** Really taken. */
+    moved_quantity: number | null;
+    note: string | null;
+    done_at: string | null;
+    from: TransferSide;
+    to: TransferSide;
+    /** The delivery it is for. */
+    order: {
+        id: number;
+        number: string;
+        customer: string;
+        kg_per_maund: number | null;
+    } | null;
 };
 
 export type PaymentMethod =

@@ -1,6 +1,7 @@
 import {
     AlertTriangle,
     Clock,
+    Scale,
     Store,
     UserRoundCheck,
     Users,
@@ -12,6 +13,7 @@ import AssignmentController from '@/actions/App/Http/Controllers/AssignmentContr
 import { FormDialog, OrderStatusPill, Pill, TypeBadge } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
 import { GiveTo, useGiveTo } from '@/components/fleet/give-to';
+import { SplitPill } from '@/components/orders/split-note';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { t } from '@/lib/i18n';
@@ -41,6 +43,7 @@ export function UnassignedPanel({
     date,
     today,
     onGiven,
+    onShare,
 }: {
     orders: Order[];
     pickups: Pickup[];
@@ -52,6 +55,8 @@ export function UnassignedPanel({
     today: string;
     /** Orders were given away: time to look at the route of that trip. */
     onGiven?: (target: GivenTo) => void;
+    /** Opens "Share the orders": over the trips, by what each vehicle can bring. */
+    onShare?: () => void;
 }) {
     const [orderIds, setOrderIds] = useState<number[]>([]);
     const [pickupIds, setPickupIds] = useState<number[]>([]);
@@ -115,12 +120,26 @@ export function UnassignedPanel({
                         : t('Select all')}
                 </label>
 
+                {onShare && ready.length > 0 && (
+                    <Button
+                        variant="outline"
+                        onClick={onShare}
+                        className="ms-auto h-11 rounded-xl px-5 font-semibold"
+                    >
+                        <Scale />
+                        {t('Share over the trips')}
+                    </Button>
+                )}
+
                 <Button
                     disabled={count === 0}
                     onClick={() =>
                         setGiving((g) => ({ open: true, turn: g.turn + 1 }))
                     }
-                    className="ms-auto h-11 rounded-xl px-5 font-semibold"
+                    className={cn(
+                        'h-11 rounded-xl px-5 font-semibold',
+                        !(onShare && ready.length > 0) && 'ms-auto',
+                    )}
                 >
                     <UserRoundCheck />
                     {t('Give to driver or trip')}
@@ -195,6 +214,7 @@ export function UnassignedPanel({
                                         )}
                                     </span>
                                 ))}
+                                <SplitPill split={order.split} />
                                 {order.status === 'needs_confirmation' && (
                                     <OrderStatusPill status={order.status} />
                                 )}

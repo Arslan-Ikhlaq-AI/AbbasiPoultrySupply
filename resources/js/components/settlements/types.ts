@@ -1,5 +1,5 @@
 import type { PoultryType } from "@/lib/poultry";
-import type { DateNavProps, OrderStatus } from "@/types/app";
+import type { DateNavProps, OrderSplit, OrderStatus } from "@/types/app";
 
 /*
 | Shapes sent by App\Services\SettlementService.
@@ -58,6 +58,8 @@ export type DriverDelivery = {
         rate: number | null;
         amount: number;
     }[];
+    /** Part of a split order, and what one driver gave for another. */
+    split?: OrderSplit | null;
     total: number;
     received: number;
     received_cash: number;
@@ -127,6 +129,8 @@ export type TripDay = {
         poultry_type: PoultryType;
         collected: number;
         loaded: number;
+        /** Taken from (+) or given to (-) another vehicle on the road. */
+        moved: number;
         /** Everything put on the vehicle. */
         total: number;
         delivered: number;

@@ -4,6 +4,7 @@ import type {
     CollectionDay,
     PaymentMethod,
     PoultryType,
+    SaleOptions,
     Tasks,
     Unit,
     User,
@@ -87,7 +88,7 @@ export function setSignedOutHandler(handler: () => void): void {
 }
 
 async function request<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'PUT',
     path: string,
     body?: unknown,
 ): Promise<T> {
@@ -145,6 +146,14 @@ async function request<T>(
     return json as T;
 }
 
+type OrderLine = {
+    /** A line the order already has. */
+    id?: number;
+    poultry_type: PoultryType;
+    quantity: number;
+    unit: Unit;
+};
+
 export const api = {
     login: (login: string, password: string) =>
         request<{ token: string; user: User }>('POST', '/login', {
@@ -178,6 +187,40 @@ export const api = {
             given_back_unit: Unit;
         },
     ) => request('POST', `/driver/pickups/${id}/guarantee`, data),
+    /** The regular customers and the day's rates, for a new order on the way. */
+    saleOptions: (tripId: number) =>
+        request<{ data: SaleOptions }>(
+            'GET',
+            `/driver/trips/${tripId}/customers`,
+        ),
+    /** Sold and handed over on the way. Sent again with the same `client_ref` it is saved once. */
+    newOrder: (data: {
+        trip_id: number;
+        client_ref: string;
+        customer_id?: number;
+        /** Somebody new. */
+        customer?: { name: string; phone: string };
+        /** `rate` per kg / piece, before the discount. Left out = the day's rate. */
+        items: (OrderLine & { rate?: number })[];
+        /** Typed by hand. Left out = by the rate. */
+        bill_amount?: number;
+        amount_collected: number;
+        method: 'cash' | 'easypaisa' | 'jazzcash';
+    }) => request('POST', '/driver/orders', data),
+    /** The customer wants more, less or another type. */
+    changeOrder: (id: number, items: OrderLine[]) =>
+        request('PUT', `/driver/orders/${id}`, { items }),
+    /** Taken over from another vehicle on the road. */
+    receiveTransfer: (
+        id: number,
+        data: {
+            poultry_type: PoultryType;
+            /** `quantity` in `unit`, or `weight` in kg on the scale. */
+            quantity?: number;
+            unit?: Unit;
+            weight?: number;
+        },
+    ) => request('POST', `/driver/transfers/${id}/receive`, data),
     start: (id: number) => request('POST', `/driver/orders/${id}/start`),
     deliver: (
         id: number,

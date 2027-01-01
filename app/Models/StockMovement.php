@@ -20,13 +20,14 @@ use Illuminate\Support\Carbon;
  * @property int|null $trip_id
  * @property int|null $purchase_id
  * @property int|null $order_item_id
+ * @property int|null $trip_transfer_id
  * @property string|null $reason
  * @property int|null $created_by
  * @property Carbon|null $created_at
  */
 #[Fillable([
     'movement_date', 'poultry_type', 'type', 'quantity', 'warehouse_change', 'vehicle_change',
-    'trip_id', 'purchase_id', 'order_item_id', 'reason', 'created_by',
+    'trip_id', 'purchase_id', 'order_item_id', 'trip_transfer_id', 'reason', 'created_by',
 ])]
 class StockMovement extends Model
 {

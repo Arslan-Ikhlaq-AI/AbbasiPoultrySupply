@@ -60,13 +60,13 @@ class DaySheetTest extends TestCase
     {
         $this->get(route('reports.day', ['date' => self::DAY]))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('reports/day')
-            ->where('sheet.bought.broiler', ['suppliers' => ['Bilal'], 'weight' => '10', 'amount' => 160000])
+            ->where('sheet.bought.broiler', ['suppliers' => ['Bilal'], 'weight' => '10 / 400', 'amount' => 160000])
             ->where('sheet.bought.layer', null)
             ->has('sheet.customers', 2)
-            ->where('sheet.customers.0.quantities.broiler', '2')
+            ->where('sheet.customers.0.quantities.broiler', '2 / 76')
             ->where('sheet.customers.0.amount', 40000)
-            ->where('sheet.customers.1.quantities.broiler', '15 kg')
-            ->where('sheet.loss.quantities.broiler', '8 kg')
+            ->where('sheet.customers.1.quantities.broiler', '0.395 / 15')
+            ->where('sheet.loss.quantities.broiler', '0.2 / 8')
             ->where('sheet.loss.amount', 3200)
             ->where('sheet.expenses.0.name', 'Diesel')
             ->where('sheet.totals', ['sale' => 47895, 'purchase' => 160000, 'gross_profit' => -112105, 'expense' => 5000, 'net_profit' => -117105]));

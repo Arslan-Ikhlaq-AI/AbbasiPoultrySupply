@@ -4,13 +4,16 @@ namespace App\Services;
 
 use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
+use App\Enums\TransferStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\TripResource;
+use App\Http\Resources\TripTransferResource;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
+use App\Models\TripTransfer;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -28,6 +31,7 @@ class DriverTaskService
         private readonly TripRouteService $routes,
         private readonly VehicleStockService $vehicleStock,
         private readonly StockService $stock,
+        private readonly OrderCoverService $covers,
     ) {}
 
     /**
@@ -150,6 +154,10 @@ class DriverTaskService
         $delivering = $date === $trip->trip_date;
         $orders = $delivering ? $sent : $sent->take(0);
 
+        $this->covers->describe($orders);
+        $transfers = $delivering ? $this->transfersFor($trip) : new Collection;
+        $toMove = $transfers->filter(fn (TripTransfer $t) => $t->isPending());
+
         $next = $this->routes->nextStop($trip);
         $nextDriver = $trip->shiftCount() > 1 ? $trip->nextShift()?->driver->name : null;
 
@@ -165,6 +173,8 @@ class DriverTaskService
                 // Still to do, but an earlier stop comes first.
                 'locked' => $order->status->isOpen() && $order->id !== $next?->id,
             ])->all(),
+            // Birds to take from another vehicle on the road, or to give to one ("from" and "to" say which).
+            'transfers' => TripTransferResource::collection($transfers)->resolve(),
             // Before the delivery day: when the deliveries show, and how many there are so far.
             'deliveries_later' => $delivering ? null : ['date' => $trip->trip_date, 'count' => $sent->count()],
             // What is on the vehicle now, and what was left after every order.
@@ -181,9 +191,42 @@ class DriverTaskService
                 'pickups_done' => $pickups->where('status', PickupStatus::Collected)->count(),
                 'deliveries_total' => $orders->count(),
                 'deliveries_done' => $orders->filter(fn (Order $o) => ! $o->status->isOpen())->count(),
+                // Another driver still has to take birds from this vehicle: the trip cannot end yet.
+                'transfers_to_give' => $toMove->where('from_trip_id', $trip->id)->count(),
                 'cash_collected' => round((float) $orders->sum('paid_amount'), 2),
             ],
         ];
+    }
+
+    /** @return Collection<int, TripTransfer> */
+    private function transfersFor(Trip $trip): Collection
+    {
+        return TripTransfer::query()
+            ->with('from.driver', 'from.vehicle', 'to.driver', 'to.vehicle', 'order.customer', 'order.items')
+            ->where(fn ($q) => $q->where('from_trip_id', $trip->id)->orWhere('to_trip_id', $trip->id))
+            ->where('status', '!=', TransferStatus::Cancelled)
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Only the driver who takes the birds says how much they got; the office may too.
+     *
+     * @throws AuthorizationException
+     * @throws BusinessRuleException
+     */
+    public function authorizeTransfer(User $user, TripTransfer $transfer): void
+    {
+        if ($user->driver !== null && $transfer->to->driver_id === $user->driver->id) {
+            $this->assertRunning($transfer->to);
+            $this->assertDeliveryDay($transfer->to);
+
+            return;
+        }
+
+        if (! $user->allowed('operations')) {
+            throw new AuthorizationException('These birds are not for your vehicle.');
+        }
     }
 
     /** @return Collection<int, PurchasePlanItem> */
@@ -345,6 +388,35 @@ class DriverTaskService
 
         $this->assertDeliveryDay($trip);
         $this->takeVehicle($trip, $user);
+    }
+
+    /**
+     * Selling on the way: on a running trip of their own, on its delivery day.
+     *
+     * @throws AuthorizationException
+     * @throws BusinessRuleException
+     */
+    public function authorizeSale(User $user, Trip $trip): void
+    {
+        $this->assertRunning($trip);
+        $this->authorizeTrip($user, $trip);
+        $this->assertDeliveryDay($trip);
+    }
+
+    /**
+     * Changing what a customer on the list gets. Any stop, not only the next
+     * one: the customer may call before the driver is there.
+     *
+     * @throws AuthorizationException
+     * @throws BusinessRuleException
+     */
+    public function authorizeChange(User $user, Order $order): void
+    {
+        if ($order->trip === null || $order->sent_at === null) {
+            throw new AuthorizationException('This delivery is not on your list.');
+        }
+
+        $this->authorizeSale($user, $order->trip);
     }
 
     /**

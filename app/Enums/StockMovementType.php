@@ -25,6 +25,7 @@ enum StockMovementType: string
     /**
      * The vehicle changed driver with stock still on it: vehicle - on the
      * trip that handed it over, vehicle + on the trip that took it (a pair).
+     * Birds taken over by another vehicle on the road are the same (see TripTransfer).
      */
     case Handover = 'handover';
     /** Taken on guarantee and not sold: given back to the vendor. Vehicle - (or warehouse -). */

@@ -17,12 +17,15 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\SellingRate;
 use App\Models\Trip;
+use App\Services\OrderCoverService;
 use App\Services\OrderService;
+use App\Services\OrderSplitService;
 use App\Services\StockService;
 use App\Services\TripService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -37,7 +40,7 @@ class OrderController extends Controller
     use GivesWork;
     use WorksWithDates;
 
-    public function index(Request $request, OrderService $service, TripService $trips, StockService $stock): Response
+    public function index(Request $request, OrderService $service, TripService $trips, StockService $stock, OrderCoverService $covers): Response
     {
         $date = $this->dateFrom($request);
 
@@ -49,6 +52,8 @@ class OrderController extends Controller
             ->byCustomerRoute()
             ->orderBy('id')
             ->get();
+
+        $covers->describe($orders);
 
         $live = $orders->where('status', '!=', OrderStatus::Cancelled);
         $delivered = $live->filter(fn (Order $o) => $o->status->isDelivered());
@@ -113,15 +118,16 @@ class OrderController extends Controller
      * The quick sheet: every customer in a row and a quantity box per type, so
      * the whole day's orders are typed and saved in one go.
      */
-    public function quick(Request $request): Response
+    public function quick(Request $request, OrderCoverService $covers): Response
     {
         $date = $this->dateFrom($request);
 
-        $sum = fn ($orders): array => collect(PoultryType::cases())
-            ->mapWithKeys(fn (PoultryType $type) => [
-                $type->value => round((float) collect($orders)->flatMap->items->where('poultry_type', $type)->sum(fn ($item) => (float) $item->quantity), 2),
-            ])
-            ->all();
+        // The parts of a split order count together.
+        $sum = function (iterable $orders) use ($covers): array {
+            $ordered = $covers->ordered($orders);
+
+            return collect(PoultryType::cases())->mapWithKeys(fn (PoultryType $type) => [$type->value => (float) ($ordered[$type->value] ?? 0)])->all();
+        };
 
         $ordered = Order::query()
             ->with('items')
@@ -139,12 +145,12 @@ class OrderController extends Controller
             ->orderByDesc('delivery_date')
             ->orderByDesc('id')
             ->get()
-            ->unique('customer_id')
-            ->keyBy('customer_id');
+            ->groupBy('customer_id')
+            ->map(fn (Collection $theirs) => $theirs->filter(fn (Order $o) => $o->rootId() === $theirs->first()?->rootId()));
 
         return Inertia::render('orders/quick', [
             ...$this->dateNav($date),
-            'customers' => Customer::query()->active()->byRoute()->get()->map(fn (Customer $customer) => [
+            'customers' => Customer::query()->active()->regular()->byRoute()->get()->map(fn (Customer $customer) => [
                 'id' => $customer->id,
                 'name' => $customer->name,
                 'area' => $customer->area,
@@ -152,7 +158,7 @@ class OrderController extends Controller
                 'kg_per_maund' => (float) $customer->broiler_kg_per_maund,
                 // Already ordered for this day (kg / pieces per type), or null.
                 'ordered' => $ordered->has($customer->id) ? $sum($ordered[$customer->id]) : null,
-                'last' => $last->has($customer->id) ? $sum([$last[$customer->id]]) : null,
+                'last' => $last->has($customer->id) ? $sum($last[$customer->id]) : null,
             ])->values(),
             'sellingRates' => SellingRate::forDay($date),
         ]);
@@ -209,6 +215,61 @@ class OrderController extends Controller
             : ($count === 1 ? __('1 order copied from the last day.') : __(':count orders copied from the last day.', ['count' => $count])), $count === 0 ? 'info' : 'success');
 
         return to_route('orders.index', ['date' => $data['date']]);
+    }
+
+    /** Divide an order over two vehicles: this much goes with another driver (or nobody yet). */
+    public function split(Request $request, Order $order, OrderSplitService $splits): RedirectResponse
+    {
+        $data = $request->validate([
+            'items' => ['required', 'array'],
+            'items.*.id' => ['required', 'integer'],
+            'items.*.poultry_type' => ['required', Rule::enum(PoultryType::class)],
+            'items.*.quantity' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
+            'items.*.unit' => ['nullable', Rule::enum(Unit::class)],
+            'trip_id' => ['nullable', 'integer', 'exists:trips,id'],
+        ], attributes: ['items.*.quantity' => __('quantity')]);
+
+        $quantities = [];
+
+        foreach ($data['items'] as $row) {
+            $item = $order->items->firstWhere('id', (int) $row['id']);
+
+            if ($item !== null) {
+                $unit = Unit::tryFrom((string) ($row['unit'] ?? ''));
+                $quantities[$item->id] = $item->poultry_type->toBase((float) ($row['quantity'] ?? 0), $unit !== null && $item->poultry_type->allows($unit) ? $unit : $item->poultry_type->tradeUnit());
+            }
+        }
+
+        $part = $splits->split($order, $quantities, $this->maybe(Trip::class, $data['trip_id'] ?? null), $request->user());
+
+        $this->toast($part->trip === null
+            ? __('Order split. Give the second part to a driver.')
+            : __('Order split. :name brings the second part.', ['name' => $part->trip->driver->name]));
+
+        return back();
+    }
+
+    /** Put a part back into its order. */
+    public function join(Request $request, Order $order, OrderSplitService $splits): RedirectResponse
+    {
+        $splits->join($order, $request->user());
+
+        $this->toast(__('The order is in one piece again.'));
+
+        return back();
+    }
+
+    /** The driver came short: another driver brings the rest. */
+    public function sendRest(Request $request, Order $order, OrderSplitService $splits): RedirectResponse
+    {
+        $data = $request->validate(['trip_id' => ['nullable', 'integer', 'exists:trips,id']]);
+        $part = $splits->sendRest($order, $this->maybe(Trip::class, $data['trip_id'] ?? null), $request->user());
+
+        $this->toast($part->trip === null
+            ? __('The rest is a new delivery. Give it to a driver.')
+            : __(':name brings the rest.', ['name' => $part->trip->driver->name]));
+
+        return back();
     }
 
     /** The same form, filled in with an order that has not gone out yet. */

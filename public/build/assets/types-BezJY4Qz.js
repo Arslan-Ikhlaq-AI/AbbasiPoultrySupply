@@ -1,0 +1,1 @@
+import{W as e,Y as t}from"./app-DDTmkZ28.js";import{a}from"./wayfinder-CzGHrzzw.js";var r=new Intl.DateTimeFormat(a,{day:`numeric`,month:`short`,year:`numeric`}),i=e=>e.slice(0,10);function n(e){return r.format(t(i(e)))}function o(t,a){return t===a?n(t):`${t.slice(0,4)===a.slice(0,4)?e(t):n(t)} – ${n(a)}`}export{o as n,n as t};

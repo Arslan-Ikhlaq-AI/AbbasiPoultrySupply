@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { MaundKgHeading } from '@/components/app/maund-kg';
 import { Section } from '@/components/settlements/settlement-ui';
 import { formatNumber } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -99,7 +100,9 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                                     <RowHead>{t('Weight')}</RowHead>
                                     {POULTRY_TYPES.map((p) => (
                                         <td key={p.value} className={middle}>
-                                            {bought[p.value]?.weight}
+                                            <Quantity>
+                                                {bought[p.value]?.weight}
+                                            </Quantity>
                                         </td>
                                     ))}
                                 </tr>
@@ -148,7 +151,9 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                                     </td>
                                     {POULTRY_TYPES.map((p) => (
                                         <td key={p.value} className={middle}>
-                                            {c.quantities[p.value]}
+                                            <Quantity>
+                                                {c.quantities[p.value]}
+                                            </Quantity>
                                         </td>
                                     ))}
                                     <td className={cn(end, 'font-semibold')}>
@@ -178,7 +183,9 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
                                 <td className={cell}>{t('Loss')}</td>
                                 {POULTRY_TYPES.map((p) => (
                                     <td key={p.value} className={middle}>
-                                        {loss.quantities[p.value]}
+                                        <Quantity>
+                                            {loss.quantities[p.value]}
+                                        </Quantity>
                                     </td>
                                 ))}
                                 <td className={end}>
@@ -238,7 +245,7 @@ export function DaySheet({ sheet }: { sheet: DaySheetData }) {
     );
 }
 
-/** Broiler in maund, breeder in kg, layer in pieces: the unit is said here, not on every line. */
+/** Broiler in maund / kg, breeder in kg, layer in pieces: the unit is said here, not on every line. */
 function TypeHeads() {
     return POULTRY_TYPES.map((p) => (
         <th key={p.value} className={middle}>
@@ -250,10 +257,23 @@ function TypeHeads() {
                 {p.label}
             </span>
             <span className="block font-medium">
-                {UNIT_HEADING[p.tradeUnit]}
+                {p.tradeUnit === 'maund' ? (
+                    <MaundKgHeading type={p.value} className="text-xs" />
+                ) : (
+                    UNIT_HEADING[p.tradeUnit]
+                )}
             </span>
         </th>
     ));
+}
+
+/** "10 / 400" on one line, maund on the left in Urdu too. */
+function Quantity({ children }: { children?: string | null }) {
+    return (
+        <span dir="ltr" className="whitespace-nowrap">
+            {children}
+        </span>
+    );
 }
 
 function RowHead({ children }: { children: ReactNode }) {

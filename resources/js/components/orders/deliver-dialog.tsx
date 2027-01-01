@@ -10,6 +10,7 @@ import {
 import type { TypeStock } from '@/components/driver/vehicle-stock';
 import { ManualBill } from '@/components/orders/manual-bill';
 import { vehicleGap, VehicleGapNote } from '@/components/orders/vehicle-gap';
+import { SplitNote } from '@/components/orders/split-note';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -268,8 +269,32 @@ function DeliverFields({
         0,
     );
 
+    // Another part of the same order is still on the road: what is short here goes with it.
+    const nextPart = order.split?.others.find((o) =>
+        ['needs_confirmation', 'pending', 'collected', 'in_transit'].includes(
+            o.status,
+        ),
+    );
+    const short = order.items.some((i) => isShort(i, delivered[i.id]));
+
     return (
         <>
+            {order.split && (
+                <div className="rounded-xl border bg-muted/30 p-3">
+                    <SplitNote order={order} />
+                    {nextPart && short && (
+                        <p className="mt-2 text-sm font-semibold">
+                            {t(
+                                'If the vehicle has no more, :name brings what is missing. The loss stays with this trip.',
+                                {
+                                    name:
+                                        nextPart.driver ?? t('another driver'),
+                                },
+                            )}
+                        </p>
+                    )}
+                </div>
+            )}
             <div className="grid gap-3">
                 {order.items.map((item, i) => {
                     const gap = gapOf(item);

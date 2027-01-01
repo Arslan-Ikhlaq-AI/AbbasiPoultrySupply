@@ -2,6 +2,7 @@ import { Link, router } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     AlertTriangle,
+    Combine,
     CopyPlus,
     Ban,
     BadgePercent,
@@ -15,6 +16,7 @@ import {
     RotateCcw,
     Search,
     Smartphone,
+    Split,
     TableProperties,
     Trash2,
     Truck,
@@ -47,6 +49,11 @@ import { DeadBirdsDialog } from '@/components/orders/dead-birds-dialog';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
 import type { TripStock } from '@/components/orders/deliver-dialog';
 import { BillDialog } from '@/components/orders/manual-bill';
+import {
+    SendRestDialog,
+    SplitOrderDialog,
+} from '@/components/orders/split-dialogs';
+import { SplitNote, SplitPill } from '@/components/orders/split-note';
 import { RateInput } from '@/components/purchasing/rate-input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -141,6 +148,9 @@ export default function Orders({
     const [deadBirds, setDeadBirds] = useState<Order | null>(null);
     // The orders being given to a driver: the ticked ones, or one from its row.
     const [assigning, setAssigning] = useState<Order[] | null>(null);
+    // Part of this order goes with another driver, or what was missing on it.
+    const [splitting, setSplitting] = useState<Order | null>(null);
+    const [sendingRest, setSendingRest] = useState<Order | null>(null);
     const [rateType, setRateType] = useState<PoultryType | null>(null);
 
     const q = query.trim().toLowerCase();
@@ -481,6 +491,8 @@ export default function Orders({
                                     onSetBill={() => setBilling(order)}
                                     onDeadBirds={() => setDeadBirds(order)}
                                     onAssign={() => setAssigning([order])}
+                                    onSplit={() => setSplitting(order)}
+                                    onSendRest={() => setSendingRest(order)}
                                 />
                             ))}
                         </ul>
@@ -523,6 +535,17 @@ export default function Orders({
                 action={(id) => OrderController.deliver.form(id)}
                 onVehicle={onVehicle}
                 others={orders}
+            />
+
+            <SplitOrderDialog
+                order={splitting}
+                trips={trips}
+                onClose={() => setSplitting(null)}
+            />
+            <SendRestDialog
+                order={sendingRest}
+                trips={trips}
+                onClose={() => setSendingRest(null)}
             />
 
             {/* The bill typed by hand, before or after delivery */}
@@ -886,6 +909,8 @@ function OrderRow({
     onSetBill,
     onDeadBirds,
     onAssign,
+    onSplit,
+    onSendRest,
 }: {
     order: Order;
     checked: boolean;
@@ -900,6 +925,10 @@ function OrderRow({
     onDeadBirds: () => void;
     /** Give this one order to a driver (or another driver). */
     onAssign: () => void;
+    /** Give a part of it to another driver. */
+    onSplit: () => void;
+    /** What was missing goes with another driver. */
+    onSendRest: () => void;
 }) {
     const open = isOpen(order);
     const delivered = isDelivered(order);
@@ -959,6 +988,7 @@ function OrderRow({
                         {order.number}
                     </span>
                     <SourceMark source={order.source} />
+                    <SplitPill split={order.split} />
                 </p>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     <bdi dir="ltr">{order.customer?.phone_display}</bdi>
@@ -1034,6 +1064,7 @@ function OrderRow({
                         )}
                     </span>
                 ))}
+                <SplitNote order={order} />
             </div>
 
             {/* Driver */}
@@ -1211,6 +1242,22 @@ function OrderRow({
                                             : t('Give to driver or trip')}
                                     </DropdownMenuItem>
                                 )}
+                                <DropdownMenuItem onSelect={onSplit}>
+                                    <Split />
+                                    {t('Split this order')}
+                                </DropdownMenuItem>
+                                {order.split?.others.some((o) =>
+                                    OPEN.includes(o.status),
+                                ) && (
+                                    <PostMenuItem
+                                        action={OrderController.join.form(
+                                            order.id,
+                                        )}
+                                    >
+                                        <Combine />
+                                        {t('Put the parts together')}
+                                    </PostMenuItem>
+                                )}
                                 {order.trip && (
                                     <PostMenuItem
                                         action={OrderController.assign.form()}
@@ -1256,6 +1303,12 @@ function OrderRow({
                                     {t('Cancel order')}
                                 </DropdownMenuItem>
                             </>
+                        )}
+                        {(order.split?.rest.length ?? 0) > 0 && (
+                            <DropdownMenuItem onSelect={onSendRest}>
+                                <Split />
+                                {t('Send the rest')}
+                            </DropdownMenuItem>
                         )}
                         {delivered && (
                             <DropdownMenuItem onSelect={onSetBill}>

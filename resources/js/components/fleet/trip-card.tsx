@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     AlertTriangle,
+    ArrowDownToLine,
     ArrowRightLeft,
     CheckCircle2,
     Flag,
@@ -11,6 +12,7 @@ import {
     RotateCcw,
     Route,
     Smartphone,
+    Split,
     Store,
     Trash2,
     Truck,
@@ -18,6 +20,7 @@ import {
     Users,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useState } from 'react';
 import AssignmentController from '@/actions/App/Http/Controllers/AssignmentController';
 import OrderController from '@/actions/App/Http/Controllers/OrderController';
 import PurchasePlanController from '@/actions/App/Http/Controllers/PurchasePlanController';
@@ -30,6 +33,11 @@ import {
     TypeBadge,
 } from '@/components/app';
 import { Panel } from '@/components/dashboard/panel';
+import {
+    ReceiveTransferDialog,
+    TransferRow,
+} from '@/components/fleet/transfers';
+import { SplitNote, SplitPill } from '@/components/orders/split-note';
 import { TripStatusPill } from '@/components/fleet/trip-status-pill';
 import type { LeftOver } from '@/components/fleet/end-trip-dialog';
 import { RouteRoad } from '@/components/route/route-road';
@@ -45,7 +53,7 @@ import { tripStops, truckPlace } from '@/lib/trip-route';
 import { shiftLabel } from '@/lib/trips';
 import { index as ordersIndex } from '@/routes/orders';
 import { index as purchasePlanIndex } from '@/routes/purchase-plan';
-import type { Order, Pickup, Trip } from '@/types/app';
+import type { Order, Pickup, Trip, TripTransfer } from '@/types/app';
 import type { RouteFormDefinition } from '@/wayfinder';
 
 /** A driver + vehicle for the day, with the work they were given. */
@@ -54,6 +62,15 @@ export type TripWithTasks = Trip & {
     pickups: Pickup[];
     /** Still on the vehicle, per type. */
     left: LeftOver[];
+    /** In kg: what it has to bring, and what it can (limit = on it or coming, and what fits). */
+    load: {
+        needs: number;
+        has: number | null;
+        capacity: number | null;
+        limit: number | null;
+    };
+    /** Birds it takes from another vehicle, or gives to one. */
+    transfers: TripTransfer[];
 };
 
 const OPEN = ['needs_confirmation', 'pending', 'collected', 'in_transit'];
@@ -70,6 +87,9 @@ export function TripCard({
     onHandOver,
     onRoute,
     onEnd,
+    onSplit,
+    onSendRest,
+    onTakeFrom,
 }: {
     trip: TripWithTasks;
     /** The driver who has this vehicle before this one today (shared vehicle). */
@@ -83,8 +103,28 @@ export function TripCard({
     onRoute: () => void;
     /** Asks to end the trip: it leaves the driver's app. */
     onEnd: () => void;
+    /** Part of an order to another driver; with the kg that are too much for the vehicle. */
+    onSplit: (order: Order, tooMuch?: number) => void;
+    /** What was missing at a customer goes with another driver. */
+    onSendRest: (order: Order) => void;
+    /** This driver takes birds from another vehicle on the road. */
+    onTakeFrom: (tooMuch: number | null, order: Order | null) => void;
 }) {
-    const { orders, pickups } = trip;
+    const { orders, pickups, transfers, load } = trip;
+    const [receiving, setReceiving] = useState<TripTransfer | null>(null);
+    const tooMuch =
+        load.limit === null || trip.ended_at
+            ? 0
+            : Number((load.needs - load.limit).toFixed(2));
+    // The last stops are the ones the vehicle runs out for.
+    const lastOpen =
+        [...orders]
+            .reverse()
+            .find(
+                (o) =>
+                    OPEN.includes(o.status) &&
+                    o.items.some((i) => i.poultry_type === 'broiler'),
+            ) ?? null;
     const collected = pickups.filter((p) => p.status === 'collected').length;
     const delivered = orders.filter(isDelivered).length;
     const needChecking = orders.filter(
@@ -246,6 +286,73 @@ export function TripCard({
                 ))}
             </TaskList>
 
+            {/* More to deliver than the vehicle has */}
+            {tooMuch > 0.5 && (
+                <div className="mt-4 grid gap-3 border-y border-status-warning/50 bg-status-warning/10 px-4 py-3.5 sm:px-5">
+                    <p className="flex items-start gap-2.5 font-semibold">
+                        <AlertTriangle
+                            className="mt-0.5 size-5 shrink-0 text-status-warning-text"
+                            aria-hidden="true"
+                        />
+                        {t(
+                            ':needs to deliver, but the vehicle has :limit. :over is missing.',
+                            {
+                                needs: formatQty('broiler', load.needs),
+                                limit: formatQty('broiler', load.limit),
+                                over: formatQty('broiler', tooMuch),
+                            },
+                        )}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            onClick={() => onTakeFrom(tooMuch, lastOpen)}
+                            className="h-11 rounded-xl font-semibold"
+                        >
+                            <ArrowDownToLine />
+                            {t('Take it from another vehicle')}
+                        </Button>
+                        {lastOpen && (
+                            <Button
+                                variant="outline"
+                                onClick={() => onSplit(lastOpen, tooMuch)}
+                                className="h-11 rounded-xl font-semibold"
+                            >
+                                <Split />
+                                {t('Split the order of :name', {
+                                    name:
+                                        lastOpen.customer?.name ??
+                                        lastOpen.number,
+                                })}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {/* From one vehicle to another on the road */}
+            {transfers.length > 0 && (
+                <TaskList
+                    icon={ArrowRightLeft}
+                    title={t('From vehicle to vehicle')}
+                    empty=""
+                    count={transfers.length}
+                >
+                    {transfers.map((transfer) => (
+                        <TransferRow
+                            key={transfer.id}
+                            transfer={transfer}
+                            tripId={trip.id}
+                            onReceive={() => setReceiving(transfer)}
+                        />
+                    ))}
+                </TaskList>
+            )}
+            <ReceiveTransferDialog
+                transfer={receiving}
+                action={(id) => AssignmentController.receiveTransfer.form(id)}
+                onClose={() => setReceiving(null)}
+            />
+
             {/* The route: the same numbers as in the list below */}
             {orders.length > 0 && (
                 <section className="mt-4 border-t px-4 pt-3.5 sm:px-5">
@@ -308,11 +415,36 @@ export function TripCard({
                                 open ? OrderController.assign.form() : null
                             }
                             takeBackData={{ order_ids: [order.id] }}
+                            note={<SplitNote order={order} />}
                             pills={
                                 <>
+                                    <SplitPill split={order.split} />
                                     <OrderStatusPill status={order.status} />
                                     {open && order.sent_at !== null && (
                                         <OnPhonePill />
+                                    )}
+                                    {open && (
+                                        <Button
+                                            variant="ghost"
+                                            onClick={() => onSplit(order)}
+                                            className="h-10 rounded-lg px-2.5 text-xs font-semibold text-muted-foreground"
+                                            title={t(
+                                                'Give a part of it to another driver',
+                                            )}
+                                        >
+                                            <Split />
+                                            {t('Split')}
+                                        </Button>
+                                    )}
+                                    {(order.split?.rest.length ?? 0) > 0 && (
+                                        <Button
+                                            variant="outline"
+                                            onClick={() => onSendRest(order)}
+                                            className="h-10 rounded-lg px-2.5 text-xs font-semibold"
+                                        >
+                                            <Split />
+                                            {t('Send the rest')}
+                                        </Button>
                                     )}
                                 </>
                             }
@@ -433,6 +565,21 @@ export function TripCard({
                         </Button>
                     </>
                 )}
+                {!trip.ended_at && (
+                    <Button
+                        variant="outline"
+                        onClick={() =>
+                            onTakeFrom(
+                                tooMuch > 0.5 ? tooMuch : null,
+                                tooMuch > 0.5 ? lastOpen : null,
+                            )
+                        }
+                        className="h-12 rounded-xl px-4 font-semibold"
+                    >
+                        <ArrowDownToLine />
+                        {t('Take from another vehicle')}
+                    </Button>
+                )}
                 {next && onHandOver && (
                     <Button
                         variant="outline"
@@ -508,6 +655,7 @@ function TaskRow({
     pills,
     takeBack,
     takeBackData,
+    note,
     children,
 }: {
     /** Stop on the route. */
@@ -518,6 +666,8 @@ function TaskRow({
     /** null once the task is collected / finished and cannot be taken back. */
     takeBack: RouteFormDefinition<'post'> | null;
     takeBackData?: { order_ids: number[] };
+    /** Under the quantities: how the order is divided. */
+    note?: ReactNode;
     children: ReactNode;
 }) {
     return (
@@ -537,6 +687,7 @@ function TaskRow({
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                     {children}
                 </div>
+                {note && <div className="mt-1.5">{note}</div>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
                 {pills}

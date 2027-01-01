@@ -14,6 +14,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Http\Resources\OrderResource;
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\OrderCover;
 use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\SellingRate;
@@ -44,10 +45,14 @@ class OrderService
         private readonly PaymentService $payments,
         private readonly WebhookDispatcher $webhooks,
         private readonly TripRouteService $routes,
+        private readonly OrderCoverService $covers,
+        private readonly TripTransferService $transfers,
     ) {}
 
     /**
      * @param  list<ItemInput>  $items  quantities in kg / pieces
+     * @param  Trip|null  $trip  sold by the driver on this trip: it is theirs at once
+     * @param  string|null  $clientRef  the phone's own mark for the sale (see DriverSaleService)
      */
     public function create(
         Customer $customer,
@@ -57,6 +62,8 @@ class OrderService
         string $source = 'manual',
         ?User $by = null,
         OrderStatus $status = OrderStatus::Pending,
+        ?Trip $trip = null,
+        ?string $clientRef = null,
     ): Order {
         $this->assertItems($items);
 
@@ -67,7 +74,7 @@ class OrderService
             'kg_per_maund' => $item['kg_per_maund'] ?? (float) $customer->broiler_kg_per_maund,
         ], $items);
 
-        $order = DB::transaction(function () use ($customer, $date, $items, $note, $source, $by, $status) {
+        $order = DB::transaction(function () use ($customer, $date, $items, $note, $source, $by, $status, $trip, $clientRef) {
             $order = Order::create([
                 'customer_id' => $customer->id,
                 'delivery_date' => $date,
@@ -75,6 +82,9 @@ class OrderService
                 'source' => $source,
                 'note' => $note,
                 'created_by' => $by?->id,
+                'trip_id' => $trip?->id,
+                'sent_at' => $trip === null ? null : now(),
+                'client_ref' => $clientRef,
             ]);
 
             $this->writeItems($order, $items);
@@ -172,23 +182,24 @@ class OrderService
             ->where('delivery_date', $last)
             ->where('status', '!=', OrderStatus::Cancelled)
             ->whereNotIn('customer_id', $have)
-            ->whereHas('customer', fn ($q) => $q->where('is_active', true))
+            ->whereHas('customer', fn ($q) => $q->where('is_active', true)->where('is_random', false))
             ->orderBy('id')
             ->get();
 
-        return DB::transaction(function () use ($orders, $date, $by): int {
-            foreach ($orders as $order) {
-                $this->create(
-                    $order->customer,
-                    $date,
-                    $order->items->map(fn (OrderItem $item) => ['poultry_type' => $item->poultry_type, 'quantity' => (float) $item->quantity])->values()->all(),
-                    null,
-                    'manual',
-                    $by,
-                );
+        // The parts of a split order are one order again on the new day.
+        $whole = $orders->groupBy(fn (Order $order) => $order->rootId());
+
+        return DB::transaction(function () use ($whole, $date, $by): int {
+            foreach ($whole as $parts) {
+                $items = collect($this->covers->ordered($parts))
+                    ->map(fn (float $quantity, string $type) => ['poultry_type' => PoultryType::from($type), 'quantity' => $quantity])
+                    ->values()
+                    ->all();
+
+                $this->create($parts->firstOrFail()->customer, $date, $items, null, 'manual', $by);
             }
 
-            return $orders->count();
+            return $whole->count();
         });
     }
 
@@ -219,7 +230,9 @@ class OrderService
             ]);
 
             // A line that does not say its kg per maund keeps what it had; a new one gets the customer's usual one.
-            $had = $order->items()->get()->pluck('kg_per_maund', 'poultry_type.value');
+            $lines = $order->items()->get();
+            $had = $lines->pluck('kg_per_maund', 'poultry_type.value');
+            $before = $lines->groupBy(fn (OrderItem $i) => $i->poultry_type->value)->map(fn ($same) => (float) $same->sum(fn (OrderItem $i) => (float) $i->quantity))->all();
             $items = array_map(fn (array $item) => [
                 ...$item,
                 'kg_per_maund' => $item['kg_per_maund'] ?? (float) ($had[$item['poultry_type']->value] ?? $order->customer->broiler_kg_per_maund),
@@ -228,6 +241,22 @@ class OrderService
             $order->items()->delete();
             $this->writeItems($order, $items);
             $this->routes->renumber($oldTrip);
+
+            if ($moved) {
+                $this->transfers->cancelFor($order);
+            }
+
+            // Less is wanted now: less has to come from another vehicle, or is given for another driver.
+            $now = $order->items()->get();
+
+            foreach ($before as $type => $quantity) {
+                $left = (float) $now->where('poultry_type', PoultryType::from($type))->sum(fn (OrderItem $i) => (float) $i->quantity);
+
+                if ($left < $quantity - 0.01) {
+                    $this->transfers->takeLess($order, PoultryType::from($type), round($quantity - $left, 2));
+                    $this->covers->limit($order, PoultryType::from($type), $left);
+                }
+            }
         });
 
         return $order->load('customer', 'items');
@@ -427,6 +456,7 @@ class OrderService
         $trip = $order->trip;
         $order->update(['status' => OrderStatus::Cancelled, 'trip_id' => null, 'stop_number' => null, 'sent_at' => null]);
         $this->routes->renumber($trip);
+        $this->transfers->cancelFor($order);
 
         Activity::log('order.cancelled', "Cancelled order {$order->number()} for {$order->customer->name}", $order, user: $by);
 
@@ -471,6 +501,8 @@ class OrderService
 
                 if ($order->trip_id !== null && $order->trip_id !== $trip?->id) {
                     $left->push($order->trip_id);
+                    // Birds another vehicle was to bring were for the driver it had.
+                    $this->transfers->cancelFor($order, unlessFor: $trip);
                 }
 
                 $order->update([
@@ -663,7 +695,7 @@ class OrderService
         $manualBefore = $order->manual_amount;
         $changed = [];
 
-        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied, $bill, $rates, $losses, &$changed) {
+        DB::transaction(function () use ($order, $quantities, $amountCollected, $method, $by, $note, $partial, $emptied, $bill, $rates, $losses, $manualBefore, &$changed) {
             $order->load('items', 'customer');
             $short = false;
 
@@ -709,6 +741,15 @@ class OrderService
             }
 
             $this->loseWhatTheVehicleDidNotHave($order, $emptied, $losses, $by);
+            $this->transfers->cancelFor($order);
+
+            // Another driver still goes to this customer with a part of the order: they give what was
+            // missing here. A bill typed for the whole part is shared with them.
+            $wholeBill = $bill === false || ($bill !== null && $manualBefore !== null && abs($bill - (float) $manualBefore) < 0.01);
+
+            if ($this->covers->passOn($order, $emptied, $wholeBill, $by) && $order->manual_amount !== null) {
+                $this->writeBill($order);
+            }
 
             if ($amountCollected > 0) {
                 $this->payments->collect(
@@ -896,6 +937,7 @@ class OrderService
         DB::transaction(function () use ($order, $reason) {
             $order->items()->update(['delivered_quantity' => 0, 'amount' => 0]);
             $order->update(['status' => OrderStatus::Failed, 'failure_reason' => $reason, 'total_amount' => 0]);
+            $this->transfers->cancelFor($order);
             $this->completeTripIfDone($order);
         });
 
@@ -946,6 +988,18 @@ class OrderService
                     ->get();
 
                 $counted->each(fn (Payment $payment) => $this->movePayment($payment, $others, $order));
+            }
+
+            // What another driver was still to give for it is not needed any more.
+            $this->covers->takeBack($order);
+            $this->transfers->cancelFor($order);
+
+            // The first part of a split order goes: the next one is the first now.
+            $parts = Order::query()->where('split_from_id', $order->id)->orderBy('id')->pluck('id');
+
+            if ($parts->isNotEmpty()) {
+                Order::query()->whereKey($parts->all())->update(['split_from_id' => $parts->first()]);
+                Order::query()->whereKey($parts->first())->update(['split_from_id' => null]);
             }
 
             // Items cascade, and their stock movements cascade with them.
@@ -1041,6 +1095,9 @@ class OrderService
                 $item->update(['delivered_quantity' => null, 'dead_quantity' => 0, 'manual_dead_amount' => null, 'amount' => 0]);
                 $this->stock->syncDelivery($order, $item, $by);
             }
+
+            // Delivered again from the start: nobody has to give the rest for now.
+            $this->covers->takeBack($order);
         });
 
         Activity::log('order.reopened', "Reopened order {$order->number()}", $order, user: $by);
@@ -1215,6 +1272,14 @@ class OrderService
      */
     public function demand(string $date, bool $openOnly = false): Collection
     {
+        // A shortage another driver makes up is in both orders; what is still open counts in full.
+        $twice = $openOnly ? collect() : OrderCover::query()
+            ->selectRaw('poultry_type as kind, SUM(quantity) as total')
+            ->whereIn('to_order_id', Order::query()->where('delivery_date', $date)->whereNotIn('status', [OrderStatus::Cancelled, OrderStatus::Failed])->select('id'))
+            ->groupBy('poultry_type')
+            ->toBase()
+            ->pluck('total', 'kind');
+
         return OrderItem::query()
             ->selectRaw('poultry_type as kind, SUM(quantity) as total')
             ->whereIn('order_id', Order::query()
@@ -1228,6 +1293,6 @@ class OrderService
             ->groupBy('poultry_type')
             ->toBase()
             ->pluck('total', 'kind')
-            ->map(fn ($total) => round((float) $total, 2));
+            ->map(fn ($total, $kind) => round((float) $total - (float) ($twice[$kind] ?? 0), 2));
     }
 }

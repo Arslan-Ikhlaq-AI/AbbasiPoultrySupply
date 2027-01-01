@@ -13,6 +13,7 @@ use App\Models\OrderItem;
 use App\Models\Purchase;
 use App\Models\StockMovement;
 use App\Models\Trip;
+use App\Models\TripTransfer;
 use App\Models\User;
 use App\Services\Webhooks\WebhookDispatcher;
 use App\Support\Activity;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\DB;
  *   loaded from warehouse      warehouse -, vehicle +
  *   returned unsold            vehicle -, warehouse +
  *   vehicle changes driver     vehicle - on the first trip, vehicle + on the next (same vehicle)
+ *   taken from another vehicle vehicle - on that trip, vehicle + on this one (see TripTransferService)
  *   loss / adjustment          whichever place it happened
  *   given back to the vendor   whichever place it was (taken on guarantee, see GuaranteeService)
  *
@@ -410,6 +412,29 @@ class StockService
 
             return $row($to, $balance, 'Taken over from '.$from->driver->name);
         });
+    }
+
+    /** Birds go from one vehicle to another on the road. Nothing enters or leaves the warehouse. */
+    public function transfer(TripTransfer $transfer, float $quantity, ?User $by = null): void
+    {
+        $this->assertPositive($quantity);
+
+        $row = fn (Trip $trip, float $change, string $reason) => StockMovement::create([
+            'movement_date' => today()->toDateString(),
+            'poultry_type' => $transfer->poultry_type,
+            'type' => StockMovementType::Handover,
+            'quantity' => $quantity,
+            'warehouse_change' => 0,
+            'vehicle_change' => $change,
+            'trip_id' => $trip->id,
+            'trip_transfer_id' => $transfer->id,
+            'reason' => $reason,
+            'created_by' => $by?->id,
+        ]);
+
+        // VehicleStockService reads the name back from these words.
+        $row($transfer->from, -$quantity, 'Handed to '.$transfer->to->label());
+        $row($transfer->to, $quantity, 'Taken over from '.$transfer->from->label());
     }
 
     /**

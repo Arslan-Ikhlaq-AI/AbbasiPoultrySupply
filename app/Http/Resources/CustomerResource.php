@@ -38,6 +38,8 @@ class CustomerResource extends JsonResource
             'broiler_kg_per_maund' => (float) $this->broiler_kg_per_maund,
             'is_active' => $this->is_active,
             'needs_review' => $this->needs_review,
+            // Bought from a driver on the way; false = a regular customer.
+            'is_random' => $this->is_random,
             'source' => $this->source,
             // What the customer owes us (negative = paid in advance).
             'balance' => $balance,

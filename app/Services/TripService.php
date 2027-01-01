@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
 use App\Enums\PoultryType;
+use App\Enums\TransferStatus;
 use App\Enums\TripStatus;
 use App\Enums\WebhookEvent;
 use App\Exceptions\BusinessRuleException;
@@ -12,6 +13,7 @@ use App\Http\Resources\TripResource;
 use App\Models\Driver;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
+use App\Models\TripTransfer;
 use App\Models\User;
 use App\Models\Vehicle;
 use App\Services\Webhooks\WebhookDispatcher;
@@ -38,6 +40,7 @@ class TripService
         private readonly StockService $stock,
         private readonly OrderService $orders,
         private readonly PurchasePlanService $plans,
+        private readonly TripTransferService $transfers,
     ) {}
 
     /**
@@ -321,6 +324,9 @@ class TripService
             $orders = 0;
             $pickups = 0;
 
+            // The birds are with the next driver, so they give (or take) what was planned.
+            $this->transfers->moveOn($from, $to, taking: $moveOpenWork);
+
             if ($moveOpenWork) {
                 $orders = $this->orders->assign(
                     $from->orders()->whereIn('status', OrderStatus::open())->inRouteOrder()->get(),
@@ -502,6 +508,17 @@ class TripService
                 $this->takeBack($trip, $by);
             }
 
+            $next = $trip->nextShift();
+
+            if ($next !== null && ! $next->isEnded()) {
+                $this->transfers->moveOn($trip, $next);
+            }
+
+            if (! $takeBack) {
+                $this->transfers->assertNothingToGive($trip);
+            }
+
+            $this->transfers->cancelForTrip($trip, giving: $takeBack);
             $this->leaveForNextShift($trip, $by);
             $this->emptyVehicle($trip, $unloaded ?? [], $by);
 
@@ -531,6 +548,8 @@ class TripService
             ->whereNull('ended_at')
             ->whereDoesntHave('orders', fn (Builder $q) => $q->whereIn('status', OrderStatus::open()))
             ->whereDoesntHave('pickups', fn (Builder $q) => $q->where('status', PickupStatus::Pending))
+            // Another driver still has to take birds from it.
+            ->whereNotIn('id', TripTransfer::query()->where('status', TransferStatus::Pending)->select('from_trip_id'))
             ->orderBy('shift')
             ->orderBy('id')
             ->get();

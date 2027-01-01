@@ -105,6 +105,86 @@ export type Order = {
         area: string | null;
     };
     items: OrderItem[];
+    /** One of several parts of an order, or something is missing on it. Missing from an older server. */
+    split?: OrderSplit | null;
+};
+
+/** What one driver gave for another one who was short at the same customer. */
+export type OrderCover = {
+    /** The other driver. */
+    driver: string | null;
+    poultry_type: PoultryType;
+    quantity: number;
+    /** Really handed over; null until it is delivered. */
+    given: number | null;
+};
+
+/** How an order is divided over several drivers. */
+export type OrderSplit = {
+    part: number;
+    parts: number;
+    others: {
+        order_id: number;
+        number: string;
+        status: OrderStatus;
+        driver: string | null;
+        items: { poultry_type: PoultryType; quantity: number }[];
+    }[];
+    /** In this order's quantity, because that driver was short. */
+    gives: OrderCover[];
+    /** Short here, and that driver gives it. */
+    covered: OrderCover[];
+    /** Short here, and nobody brings it. */
+    rest: { item_id: number; poultry_type: PoultryType; quantity: number }[];
+};
+
+type TransferSide = {
+    trip_id: number;
+    driver: string;
+    phone: string;
+    plate_number: string;
+};
+
+/** Birds one driver takes from another vehicle on the road. */
+export type Transfer = {
+    id: number;
+    status: 'pending' | 'done' | 'cancelled';
+    poultry_type: PoultryType;
+    quantity: number;
+    /** Really taken. */
+    moved_quantity: number | null;
+    note: string | null;
+    from: TransferSide;
+    to: TransferSide;
+    /** The delivery it is for. */
+    order: {
+        id: number;
+        number: string;
+        customer: string;
+        kg_per_maund: number | null;
+    } | null;
+};
+
+/** A regular customer the driver can sell to on the way. */
+export type SaleCustomer = {
+    id: number;
+    name: string;
+    phone: string;
+    phone_display: string;
+    area: string | null;
+    kg_per_maund: number;
+    /** Rs off per kg / piece. */
+    discounts: Record<PoultryType, number>;
+    /** Their order on this trip that is still to deliver. */
+    open_order_id: number | null;
+    /** `elsewhere`: with another driver, or still at the office. */
+    order_today: 'mine' | 'elsewhere' | 'delivered' | null;
+};
+
+export type SaleOptions = {
+    customers: SaleCustomer[];
+    /** The day's rates per kg / piece. */
+    rates: Record<PoultryType, number | null>;
 };
 
 /** One type on the vehicle, in kg / pieces: what came on, what went off, what is left. */
@@ -172,11 +252,15 @@ export type TripWork = {
     next_driver?: string | null;
     /** On guarantee on this vehicle today, also from the drivers before. Missing from an older server. */
     guarantees?: Pickup[];
+    /** To take from another vehicle, or to give to one. Missing from an older server. */
+    transfers?: Transfer[];
     summary: {
         pickups_total: number;
         pickups_done: number;
         deliveries_total: number;
         deliveries_done: number;
+        /** Another driver still has to take birds from this vehicle. Missing from an older server. */
+        transfers_to_give?: number;
         /** Everything received for these orders, whatever the method. */
         cash_collected: number;
     };

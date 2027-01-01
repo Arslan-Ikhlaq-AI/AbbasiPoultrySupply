@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Enums\OrderStatus;
 use App\Enums\PickupStatus;
 use App\Enums\StockMovementType;
+use App\Enums\TransferStatus;
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Requests\EndTripRequest;
+use App\Http\Requests\SharePlanRequest;
 use App\Http\Requests\StockQuantityRequest;
 use App\Http\Requests\TripRequest;
 use App\Http\Requests\UnloadRequest;
@@ -15,6 +17,7 @@ use App\Http\Resources\DriverResource;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\TripResource;
+use App\Http\Resources\TripTransferResource;
 use App\Http\Resources\VehicleResource;
 use App\Models\Customer;
 use App\Models\Driver;
@@ -22,12 +25,17 @@ use App\Models\Order;
 use App\Models\PurchasePlanItem;
 use App\Models\StockMovement;
 use App\Models\Trip;
+use App\Models\TripTransfer;
 use App\Models\Vehicle;
+use App\Services\OrderCoverService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
+use App\Services\TripPlanService;
 use App\Services\TripRouteService;
 use App\Services\TripService;
+use App\Services\TripTransferService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +52,7 @@ class AssignmentController extends Controller
     use GivesWork;
     use WorksWithDates;
 
-    public function index(Request $request, StockService $stock, TripService $service): Response
+    public function index(Request $request, StockService $stock, TripService $service, OrderCoverService $covers, TripPlanService $planner): Response
     {
         $date = $this->dateFrom($request);
 
@@ -57,6 +65,16 @@ class AssignmentController extends Controller
             ->where('status', '!=', OrderStatus::Cancelled)
             ->inRouteOrder()
             ->get();
+
+        $covers->describe($orders);
+
+        $transfers = TripTransfer::query()
+            ->with('from.driver', 'from.vehicle', 'to.driver', 'to.vehicle', 'order.customer', 'order.items')
+            ->whereIn('to_trip_id', $trips->modelKeys())
+            ->where('status', '!=', TransferStatus::Cancelled)
+            ->orderBy('id')
+            ->get();
+        $loadsOf = $planner->loads($trips);
 
         $pickups = PurchasePlanItem::query()
             ->with('vendor', 'plan:id,plan_date')
@@ -96,6 +114,12 @@ class AssignmentController extends Controller
                     'quantity' => (float) $m->quantity,
                     'note' => $m->reason,
                 ])->values(),
+                // What its orders need and what it has for them, in kg: too much is said on the card.
+                'load' => $loadsOf[$trip->id],
+                // Birds it takes from another vehicle, or carries for one.
+                'transfers' => TripTransferResource::collection(
+                    $transfers->filter(fn (TripTransfer $t) => $t->from_trip_id === $trip->id || $t->to_trip_id === $trip->id)->values(),
+                )->resolve($request),
                 // Still on the vehicle, per type.
                 'left' => ($left[$trip->id] ?? collect())->values(),
                 'orders' => OrderResource::collection($orders->where('trip_id', $trip->id)->values())->resolve($request),
@@ -238,6 +262,63 @@ class AssignmentController extends Controller
         });
 
         $this->toast(__(':count task(s) given to :name.', ['count' => $count, 'name' => $trip->driver->name]));
+
+        return back();
+    }
+
+    /** How the waiting orders would be shared over the chosen trips. Nothing is given yet. */
+    public function plan(SharePlanRequest $request, TripPlanService $planner): JsonResponse
+    {
+        return response()->json($planner->preview($request->validated('date'), $request->limits(), $request->validated('way'), $request->ways()));
+    }
+
+    /** Give the orders as shown in the plan: split, or with a pickup from another vehicle. */
+    public function applyPlan(SharePlanRequest $request, TripPlanService $planner): RedirectResponse
+    {
+        $result = $planner->apply(
+            $request->validated('date'), $request->limits(), $request->validated('way'), $request->ways(), $request->seen(), $request->user(),
+        );
+
+        $this->toast($result['left'] > 0
+            ? __(':count order(s) given. :left did not fit in any vehicle.', ['count' => $result['orders'], 'left' => $result['left']])
+            : __(':count order(s) given to the drivers.', ['count' => $result['orders']]), $result['left'] > 0 ? 'warning' : 'success');
+
+        return back();
+    }
+
+    /** This driver takes birds from another vehicle on the road. */
+    public function storeTransfer(StockQuantityRequest $request, Trip $trip, TripTransferService $transfers): RedirectResponse
+    {
+        $data = $request->validate([
+            'from_trip_id' => ['required', 'integer', 'exists:trips,id'],
+            'order_id' => ['nullable', 'integer', 'exists:orders,id'],
+        ], attributes: ['from_trip_id' => __('vehicle')]);
+
+        $from = $this->one(Trip::class, $data['from_trip_id'])->load('driver', 'vehicle');
+        $transfers->plan($from, $trip, $request->poultryType(), $request->quantity(), $this->maybe(Order::class, $data['order_id'] ?? null), $request->user(), $request->validated('note'));
+
+        $this->toast(__('Both drivers see it on their phone: :to takes it from :from.', ['to' => $trip->loadMissing('driver')->driver->name, 'from' => $from->driver->name]));
+
+        return back();
+    }
+
+    /** The office writes down that the birds were taken over. */
+    public function receiveTransfer(StockQuantityRequest $request, TripTransfer $transfer, TripTransferService $transfers): RedirectResponse
+    {
+        abort_unless($request->poultryType() === $transfer->poultry_type, 422);
+        $transfers->receive($transfer, $request->quantity(), $request->user());
+
+        $this->toast(__('Saved. It is in the vehicle of :name now.', ['name' => $transfer->to->driver->name]));
+
+        return back();
+    }
+
+    /** Not needed any more, or a mistake. */
+    public function cancelTransfer(Request $request, TripTransfer $transfer, TripTransferService $transfers): RedirectResponse
+    {
+        $transfers->cancel($transfer, $request->user());
+
+        $this->toast(__('Cancelled. Nothing is taken from the other vehicle.'));
 
         return back();
     }

@@ -153,6 +153,7 @@ export default function CustomerForm({
         String(customer?.broiler_kg_per_maund ?? DELIVERY_KG_PER_MAUND),
     );
     const [active, setActive] = useState(customer?.is_active ?? true);
+    const [random, setRandom] = useState(customer?.is_random ?? false);
     const [name, setName] = useState(customer?.name ?? '');
 
     const change = (type: PoultryType, patch: Partial<Discount>) =>
@@ -536,6 +537,35 @@ export default function CustomerForm({
                                         <p className="text-xs text-muted-foreground">
                                             {t(
                                                 'Untick if you no longer sell to this customer. The history is kept.',
+                                            )}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <input
+                                    type="hidden"
+                                    name="is_random"
+                                    value={random ? '1' : '0'}
+                                />
+                                <div className="flex items-start gap-3 rounded-xl border bg-muted/40 p-3">
+                                    <Checkbox
+                                        id="customer-random"
+                                        checked={random}
+                                        onCheckedChange={(checked) =>
+                                            setRandom(checked === true)
+                                        }
+                                        className="mt-0.5 size-5"
+                                    />
+                                    <div className="grid gap-0.5">
+                                        <Label
+                                            htmlFor="customer-random"
+                                            className="text-sm font-semibold"
+                                        >
+                                            {t('Random customer')}
+                                        </Label>
+                                        <p className="text-xs text-muted-foreground">
+                                            {t(
+                                                'Bought from a driver on the way. Untick to make them a regular customer. A random customer has no place on the delivery route.',
                                             )}
                                         </p>
                                     </div>

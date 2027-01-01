@@ -78,7 +78,9 @@ export function PlanBuy({
                         ? t('Everything is bought. Nothing more to buy.')
                         : ordered
                           ? t('The warehouse has enough. Nothing to buy.')
-                          : t('No orders for this day yet. Nothing to buy.')}
+                          : t(
+                                'No orders for this day yet. You can still add a vendor: the driver sells it on the way.',
+                            )}
                 </StepNote>
                 <InPlan items={active} />
             </>
@@ -102,6 +104,15 @@ export function PlanBuy({
                     onOther={() => onOther(need.poultry_type)}
                 />
             ))}
+
+            <Button
+                variant="outline"
+                onClick={() => onOther()}
+                className="h-12 rounded-xl px-5 text-base font-bold sm:justify-self-start"
+            >
+                <Plus />
+                {t('Buy extra, without an order')}
+            </Button>
 
             <InPlan items={active} />
 

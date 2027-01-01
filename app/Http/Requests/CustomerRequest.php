@@ -64,6 +64,8 @@ class CustomerRequest extends FormRequest
             // The driver who normally delivers here: new orders go on their trip by themselves.
             'usual_driver_id' => ['nullable', 'integer', 'exists:drivers,id'],
             'is_active' => ['boolean'],
+            // A random customer, who bought from a driver on the way. Left out = keep it.
+            'is_random' => ['sometimes', 'boolean'],
             'broiler_discount' => ['numeric', 'min:0', 'max:100000'],
             'broiler_discount_unit' => [Rule::in(['kg', 'maund'])],
             'breeder_discount' => ['numeric', 'min:0', 'max:100000'],

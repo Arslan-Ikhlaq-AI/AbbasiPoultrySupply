@@ -45,6 +45,8 @@ use Illuminate\Support\Facades\DB;
  */
 class SettlementService
 {
+    public function __construct(private readonly OrderCoverService $covers) {}
+
     /* ------------------------------------------------------------------ */
     /* Driver settlement */
     /* ------------------------------------------------------------------ */
@@ -106,6 +108,7 @@ class SettlementService
 
         $received = $this->receivedAtDelivery($trips->flatMap(fn (Trip $trip) => $trip->orders->modelKeys())->all());
         $stock = $this->tripStock($trips->modelKeys());
+        $this->covers->describe($trips->flatMap(fn (Trip $trip) => $trip->orders));
 
         return $trips->map(fn (Trip $trip): array => $this->driverRow($trip, $received, $stock[$trip->id] ?? []))->values()->all();
     }
@@ -201,7 +204,7 @@ class SettlementService
 
     /**
      * The birds on one vehicle for the whole trip. Hand-overs between its
-     * drivers cancel out, so they are left out.
+     * drivers cancel out.
      *
      * @param  array<int, array<string, mixed>>  $rows
      * @return list<array<string, mixed>>
@@ -213,11 +216,14 @@ class SettlementService
         foreach ($rows as $row) {
             foreach ($row['stock'] as $line) {
                 $type = $line['poultry_type'];
-                $types[$type] ??= ['poultry_type' => $type, 'collected' => 0.0, 'loaded' => 0.0, 'total' => 0.0, 'delivered' => 0.0, 'returned' => 0.0, 'lost' => 0.0, 'left' => 0.0];
+                $types[$type] ??= ['poultry_type' => $type, 'collected' => 0.0, 'loaded' => 0.0, 'total' => 0.0, 'delivered' => 0.0, 'returned' => 0.0, 'lost' => 0.0, 'moved' => 0.0, 'left' => 0.0];
 
                 foreach (['collected', 'loaded', 'delivered', 'returned', 'lost'] as $key) {
                     $types[$type][$key] += (float) $line[$key];
                 }
+
+                // Hand-overs on the same vehicle cancel out; what stays was taken from (+) or given to (-) another vehicle.
+                $types[$type]['moved'] += (float) $line['handover'];
             }
         }
 
@@ -227,7 +233,8 @@ class SettlementService
             }
 
             // Everything put on the vehicle, and what is still on it after the trip.
-            $line['total'] = round($line['collected'] + $line['loaded'], 2);
+            $line['moved'] = round($line['moved'], 2);
+            $line['total'] = round($line['collected'] + $line['loaded'] + $line['moved'], 2);
             $line['left'] = round($line['total'] - $line['delivered'] - $line['returned'] - $line['lost'], 2);
 
             return $line;
@@ -281,6 +288,8 @@ class SettlementService
                     'rate' => $item->rate === null ? null : (float) $item->rate,
                     'amount' => (float) $item->amount,
                 ])->values()->all(),
+                // Part of a split order, and what one driver gave for another (see OrderCoverService).
+                'split' => $order->split,
                 'total' => $total,
                 'received' => round($got['total'], 2),
                 'received_cash' => round($got['cash'], 2),

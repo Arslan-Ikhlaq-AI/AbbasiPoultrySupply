@@ -37,6 +37,10 @@ import {
 } from '@/components/purchasing/guarantee';
 import { DeliverDialog } from '@/components/orders/deliver-dialog';
 import { EndTripDialog, stockText } from '@/components/fleet/end-trip-dialog';
+import {
+    DriverTransferCard,
+    ReceiveTransferDialog,
+} from '@/components/fleet/transfers';
 import { RouteRoad } from '@/components/route/route-road';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -47,13 +51,15 @@ import { isOpenOrder, tripStops, truckPlace } from '@/lib/trip-route';
 import { cn } from '@/lib/utils';
 import { index as assignmentsIndex } from '@/routes/assignments';
 import { index as driverIndex } from '@/routes/driver';
-import type { Order, Pickup, Trip } from '@/types/app';
+import type { Order, Pickup, Trip, TripTransfer } from '@/types/app';
 
 /** One trip with what was sent to the driver for it. */
 type TripTasks = {
     trip: Trip;
     pickups: Pickup[];
     deliveries: Order[];
+    /** Birds to take from another vehicle, or to give to one. */
+    transfers: TripTransfer[];
     /** Before the delivery date: when the orders show, and how many there are. */
     deliveries_later: { date: string; count: number } | null;
     vehicle_stock: VehicleStock;
@@ -61,7 +67,7 @@ type TripTasks = {
     next_driver: string | null;
     /** Taken on guarantee on this vehicle today, also by the drivers before: gone through before the trip ends. */
     guarantees: Pickup[];
-    summary: TaskSummary;
+    summary: TaskSummary & { transfers_to_give: number };
 };
 
 type Props = {
@@ -84,6 +90,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
     const [collecting, setCollecting] = useState<Pickup | null>(null);
     const [finishing, setFinishing] = useState<Pickup | null>(null);
     const [delivering, setDelivering] = useState<Order | null>(null);
+    const [receiving, setReceiving] = useState<TripTransfer | null>(null);
     const [failing, setFailing] = useState<Order | null>(null);
     const [tab, setTab] = useState<'route' | 'stock'>('route');
     const [ending, setEnding] = useState(false);
@@ -146,6 +153,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
         trip,
         pickups,
         deliveries,
+        transfers,
         deliveries_later: later,
         vehicle_stock: stock,
         next_driver: handTo,
@@ -179,6 +187,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
     const allDone =
         !later &&
         total > 0 &&
+        summary.transfers_to_give === 0 &&
         summary.pickups_done + summary.deliveries_done === total;
 
     return (
@@ -278,6 +287,22 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                         )}
                     </Step>
 
+                    {transfers.length > 0 && (
+                        <section className="grid gap-3">
+                            <h2 className="text-xl font-bold">
+                                {t('From vehicle to vehicle')}
+                            </h2>
+                            {transfers.map((transfer) => (
+                                <DriverTransferCard
+                                    key={transfer.id}
+                                    transfer={transfer}
+                                    tripId={trip.id}
+                                    onReceive={() => setReceiving(transfer)}
+                                />
+                            ))}
+                        </section>
+                    )}
+
                     <Step
                         number={2}
                         title={t('Deliver to customers')}
@@ -364,6 +389,7 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                               openOrders: todo.length,
                               openPickups:
                                   summary.pickups_total - summary.pickups_done,
+                              openTransfers: summary.transfers_to_give,
                               left,
                               handTo,
                           }
@@ -371,6 +397,13 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
                 }
                 endAction={DriverController.endTrip.form(trip.id)}
                 onClose={() => setEnding(false)}
+            />
+
+            {/* Taken from another vehicle on the road */}
+            <ReceiveTransferDialog
+                transfer={receiving}
+                action={(id) => DriverController.receiveTransfer.form(id)}
+                onClose={() => setReceiving(null)}
             />
 
             {/* Collected from a vendor */}

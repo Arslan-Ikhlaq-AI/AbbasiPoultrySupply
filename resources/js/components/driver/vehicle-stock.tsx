@@ -71,12 +71,12 @@ export type VehicleStock = { types: TypeStock[]; steps: StockStep[] };
 const STEPS: Record<StockStep['kind'], { label: string; icon: LucideIcon }> = {
     collected: { label: t('Collected from vendor'), icon: PackageCheck },
     loaded: { label: t('Loaded from warehouse'), icon: Warehouse },
-    taken_over: { label: t('Taken over from last driver'), icon: Users },
+    taken_over: { label: t('Taken over from another driver'), icon: Users },
     delivered: { label: t('Delivered'), icon: CheckCircle2 },
     returned: { label: t('Returned to warehouse'), icon: Undo2 },
     vendor_return: { label: t('Given back to vendor'), icon: Undo2 },
     loss: { label: t('Lost'), icon: TriangleAlert },
-    handed_over: { label: t('Handed to next driver'), icon: Users },
+    handed_over: { label: t('Given to another driver'), icon: Users },
 };
 
 /** What is in the vehicle now, how it adds up, and what was left after every order. */
@@ -188,7 +188,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 always
             />
             <Line
-                label={t('Taken over from last driver')}
+                label={t('Taken over from another driver')}
                 type={type}
                 sign="+"
                 value={row.taken_over}
@@ -236,7 +236,7 @@ function TypeTotals({ row }: { row: TypeStock }) {
                 delivery
             />
             <Line
-                label={t('Handed to next driver')}
+                label={t('Given to another driver')}
                 type={type}
                 sign="−"
                 value={row.handed_over}

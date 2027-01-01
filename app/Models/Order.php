@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property OrderStatus $status
  * @property string $source
  * @property int|null $trip_id
+ * @property int|null $split_from_id the first part, when this is another part of a split order
  * @property int|null $stop_number
  * @property Carbon|null $sent_at
  * @property Carbon|null $delivered_at
@@ -33,12 +34,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $dead_note
  * @property Carbon|null $dead_reported_at
  * @property int|null $created_by
+ * @property string|null $client_ref the phone's own mark for a sale on the way: sent twice, saved once
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
 #[Fillable([
-    'customer_id', 'delivery_date', 'status', 'source', 'trip_id', 'stop_number', 'sent_at', 'delivered_at',
-    'total_amount', 'manual_amount', 'paid_amount', 'note', 'failure_reason', 'dead_note', 'dead_reported_at', 'created_by',
+    'customer_id', 'delivery_date', 'status', 'source', 'trip_id', 'split_from_id', 'stop_number', 'sent_at', 'delivered_at',
+    'total_amount', 'manual_amount', 'paid_amount', 'note', 'failure_reason', 'dead_note', 'dead_reported_at', 'created_by', 'client_ref',
 ])]
 class Order extends Model
 {
@@ -48,6 +50,13 @@ class Order extends Model
     use SortsByCustomerRoute;
 
     protected $attributes = ['status' => 'pending', 'source' => 'manual', 'total_amount' => 0, 'paid_amount' => 0];
+
+    /**
+     * How the order is split and who covers whom, when OrderCoverService::describe() worked it out.
+     *
+     * @var array<string, mixed>|null
+     */
+    public ?array $split = null;
 
     protected function casts(): array
     {
@@ -97,6 +106,12 @@ class Order extends Model
     protected function inRouteOrder(Builder $query): void
     {
         $query->orderByRaw('stop_number IS NULL')->orderBy('stop_number')->orderBy('id');
+    }
+
+    /** The first part of a split order; the order itself when it is not split. */
+    public function rootId(): int
+    {
+        return $this->split_from_id ?? $this->id;
     }
 
     /** "#1024" */

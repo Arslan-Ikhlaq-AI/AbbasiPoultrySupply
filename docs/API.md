@@ -343,7 +343,7 @@ because the day's trip was ended.
 `vehicle_stock` is what is on the vehicle right now:
 
 - `types` always has broiler, breeder and layer. What came on is `collected` (from vendors), `loaded` (from the warehouse)
-  and `taken_over` (from the last driver); what went off is `delivered`, `returned`, `lost` and `handed_over`. `on_vehicle`
+  and `taken_over` (from the last driver, or from another vehicle); what went off is `delivered`, `returned`, `lost` and `handed_over`. `on_vehicle`
   is the difference. It is negative when more was delivered than was collected or loaded. `to_collect` and `to_deliver` are
   the work still on the list.
 - `steps` is everything that changed it, first to last, with what was `left` after each. An order is one step, whatever it has
@@ -359,12 +359,30 @@ unloaded first.
 Order `status` values: `needs_confirmation`, `pending`, `collected` (collected from vendor), `in_transit`,
 `delivered`, `partially_delivered`, `failed`, `cancelled`.
 
+**Split orders.** One customer's order can come with several drivers. Each part is an order of its own, with its own bill and
+loss. `deliveries[].split` is `null`, or:
+
+- `part`, `parts`, and `others`: the other parts with their `number`, `driver`, `status` and `items`.
+- `gives`: how much of this order is for another driver who was short at this customer (`driver`, `poultry_type`, `quantity`,
+  and `given` once it is delivered). It is not the loss of the driver who gives it.
+- `covered`: what was short on this order and another driver brings or gave. The loss stays with this trip.
+- `rest`: what was short and nobody brings yet.
+
+When a driver delivers less than the order and the vehicle had no more (`nothing_left`, or nothing left by the numbers), the
+missing quantity is added by itself to another part of the same order that is still open.
+
+**From vehicle to vehicle.** Each trip has `transfers`: birds to take from another vehicle on the road (`to.trip_id` is this
+trip) or to give to one (`from.trip_id` is this trip), with `status` (`pending`, `done`), `quantity`, `moved_quantity` and the
+`order` they are for. `summary.transfers_to_give` counts the ones another driver still has to take: until then the trip
+cannot end.
+
 ### Updates the driver sends
 
 | Endpoint                            | Body                                                                          | Result                                                                                                                                                                   |
 | ----------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /driver/pickups/{id}/collect` | `{"poultry_type": "broiler", "quantity": 298, "unit": "kg", "note": null}`    | Pickup becomes `collected`; the purchase is recorded; the stock is on the vehicle. When all the driver's pickups are collected, their waiting orders become `collected`. |
 | `POST /driver/pickups/{id}/guarantee` | `{"poultry_type": "layer", "delivered": 90, "warehouse": 5, "died": 5, "given_back": 0}` (each with an optional `_unit`) | Finishes a pickup taken [on guarantee](#on-guarantee). |
+| `POST /driver/transfers/{id}/receive` | `{"poultry_type": "broiler", "quantity": 4, "unit": "maund"}`, or `weight` in kg on the scale | The birds move from the other vehicle to this one. Only the driver who takes them sends it; no more than the other vehicle has. |
 | `POST /driver/orders/{id}/start`    | none                                                                          | Order becomes `in_transit`                                                                                                                                               |
 | `POST /driver/orders/{id}/deliver`  | see below                                                                     | Order becomes `delivered` or `partially_delivered`                                                                                                                       |
 | `POST /driver/orders/{id}/fail`     | `{"reason": "Shop was closed"}`                                               | Order becomes `failed`                                                                                                                                                   |
@@ -375,6 +393,30 @@ Order `status` values: `needs_confirmation`, `pending`, `collected` (collected f
 `trip_id` on a return may be left out: it is then the driver's first open trip. A return cannot be more than is on the vehicle. Broiler can be sent as `weight` instead of `quantity`: the kg on the scale as it came off the vehicle (38 kg is one maund).
 
 Delivering, unloading and ending are refused (`422`) before the trip's delivery date.
+
+**Selling on the way**
+
+| Endpoint | Body | Result |
+| --- | --- | --- |
+| `GET /driver/trips/{id}/customers` | none | `customers`: the regular customers in route order, with their `discounts` (Rs per kg / piece), `kg_per_maund`, `order_today` (`mine`, `elsewhere`, `delivered` or `null`) and `open_order_id` (their order on this trip still to deliver: change that one). `rates`: the day's rates per kg / piece. |
+| `POST /driver/orders` | see below | The order is made on this trip and is delivered at once (`201`) |
+| `PUT /driver/orders/{id}` | `{"items": [{"id": 44, "poultry_type": "breeder", "quantity": 50}, {"poultry_type": "layer", "quantity": 10}]}` | The customer wants more, less or another type. The list replaces the order's lines; a line with its `id` keeps its rate and discount, a line left out is removed. A bill typed by hand goes back to the rate. |
+
+```json
+{
+    "trip_id": 7,
+    "client_ref": "k3j9-8f2a61",
+    "customer": { "name": "Roadside Hotel", "phone": "0300 7654321" },
+    "items": [{ "poultry_type": "breeder", "quantity": 40, "unit": "kg", "rate": 450 }],
+    "amount_collected": 10000,
+    "method": "cash"
+}
+```
+
+- Send `customer_id` for a regular customer, or `customer` for somebody new, who is saved with `is_random: true`. A random
+  customer is known by the number the next time; the number of a regular customer is refused (`422`).
+- `client_ref` is made up by the phone, once per sale. Sent again with the same one, the sale is not saved twice.
+- `rate` may be left out (the day's rate) and `bill_amount` is a bill typed by hand. No more can be sold than is on the vehicle.
 
 **Ending a trip**
 
@@ -522,6 +564,8 @@ off the route, and leaving it out keeps the place.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /delivery-route` | `stops` (customers in route order) and `waiting` (active customers without a place)                                                                     |
 | `PUT /delivery-route` | `{"customer_ids": [12, 4, 9], "removed_ids": [7]}`: the whole route, first stop first, and who is taken off it. Trips already made keep their own route |
+
+`is_random: true` marks somebody who bought from a driver on the way. Send `is_random: false` to make them a regular customer.
 
 `needs_review: true` marks a customer created automatically from a WhatsApp or website order; saving the customer clears it.
 

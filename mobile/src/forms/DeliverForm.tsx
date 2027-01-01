@@ -5,6 +5,7 @@ import {
     deliveryQuantity,
     deliveryWeight,
     fromBase,
+    isFinished,
     parseNumber,
     rupees,
     toBase,
@@ -314,12 +315,20 @@ export function DeliverForm({
         );
     };
 
+    // Another part of the order is still on the road: what is short here goes with it.
+    const nextPart = order.split?.others.find((o) => !isFinished(o.status));
+
     return (
         <Sheet
             title="Delivered"
             subtitle={`${order.customer.name} · order ${order.number}`}
             onClose={onClose}
         >
+            {nextPart && order.items.some((item) => short(item) > 0.02) && (
+                <Text style={styles.ordered}>
+                    {`If the vehicle has no more, ${nextPart.driver ?? 'another driver'} brings what is missing. The loss stays with your trip.`}
+                </Text>
+            )}
             {order.items.map((item) => (
                 <View key={item.id} style={{ gap: 10 }}>
                     <View style={styles.between}>

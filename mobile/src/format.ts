@@ -3,6 +3,7 @@ import type {
     OrderStatus,
     Pickup,
     PoultryType,
+    Transfer,
     TypeStock,
     Unit,
 } from './types';
@@ -291,9 +292,23 @@ export function vehicleGapText(
                 `${o.name} got ${plainQuantity(type, Math.abs(o.gap))} ${gap < 0 ? 'more' : 'less'} than ordered.`,
         );
 
+    // Given at an earlier stop for another driver: less now, but not this driver's loss.
+    const forOthers =
+        gap > 0
+            ? []
+            : others.flatMap((o) =>
+                  (o.split?.gives ?? [])
+                      .filter((c) => c.poultry_type === type && c.given)
+                      .map(
+                          (c) =>
+                              `${plainQuantity(type, c.given ?? 0)} was given to ${o.customer.name} for ${c.driver ?? 'another driver'}. That is not your own loss.`,
+                      ),
+              );
+
     return [
         `The vehicle has ${deliveryQuantity(type, Math.abs(gap), lines[0].kg_per_maund)} ${word} than this order.`,
         ...because,
+        ...forOthers,
     ].join('\n');
 }
 
@@ -302,4 +317,59 @@ export function plainQuantity(type: PoultryType, value: number): string {
     const unit = unitFor(type);
 
     return `${number.format(fromBase(value, unit))} ${UNIT_LABEL[unit]}`;
+}
+
+/** "Take 4 maund (152 kg) from Bilal", or "Give ... to Ali". */
+export function transferText(transfer: Transfer, tripId: number): string {
+    const taking = transfer.to.trip_id === tripId;
+    const done = transfer.status === 'done';
+    const amount = deliveryQuantity(
+        transfer.poultry_type,
+        transfer.moved_quantity ?? transfer.quantity,
+        transfer.order?.kg_per_maund ?? undefined,
+    );
+
+    return taking
+        ? `${done ? 'Took' : 'Take'} ${amount} from ${transfer.from.driver}`
+        : `${done ? 'Gave' : 'Give'} ${amount} to ${transfer.to.driver}`;
+}
+
+/** Who brings the other parts of an order, and who gives for whom. One text a line. */
+export function splitTexts(
+    order: Order,
+): { text: string; tone: 'plain' | 'cover' | 'missing' }[] {
+    const { split } = order;
+
+    if (!split) {
+        return [];
+    }
+
+    const amount = (type: PoultryType, value: number) =>
+        deliveryQuantity(
+            type,
+            value,
+            order.items.find((i) => i.poultry_type === type)?.kg_per_maund,
+        );
+
+    return [
+        ...split.others.map((o) => ({
+            tone: 'plain' as const,
+            text: `Part ${split.part} of ${split.parts}. ${o.driver ?? 'Another driver'} ${isFinished(o.status) ? 'gave' : 'brings'} ${o.items.map((i) => amount(i.poultry_type, i.quantity)).join(', ')}.`,
+        })),
+        ...split.gives.map((c) => ({
+            tone: 'cover' as const,
+            text:
+                c.given === null
+                    ? `${amount(c.poultry_type, c.quantity)} of this is for ${c.driver ?? 'another driver'}, who was short here. It is not your own loss.`
+                    : `You gave ${amount(c.poultry_type, c.given)} for ${c.driver ?? 'another driver'}. It is not your own loss.`,
+        })),
+        ...split.covered.map((c) => ({
+            tone: 'cover' as const,
+            text: `${amount(c.poultry_type, c.given ?? c.quantity)} was short here. ${c.driver ?? 'Another driver'} ${c.given === null ? 'brings' : 'gave'} it. The loss stays with your trip.`,
+        })),
+        ...split.rest.map((r) => ({
+            tone: 'missing' as const,
+            text: `${amount(r.poultry_type, r.quantity)} is missing. Nobody brings it yet.`,
+        })),
+    ];
 }

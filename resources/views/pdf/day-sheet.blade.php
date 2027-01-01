@@ -3,6 +3,9 @@
     use App\Enums\PoultryType;
 
     $types = PoultryType::cases();
+    // Broiler is "Maund / Kg", as its figures are written: "10 / 400".
+    // The left-to-right marks keep maund on the left in Urdu too.
+    $unit = fn (PoultryType $type) => implode("\u{200E} / \u{200E}", array_unique([__($type->tradeUnit()->heading()), __($type->baseUnit()->heading())]));
     $day = \Illuminate\Support\Carbon::parse($sheet['date'])->format('d-m-Y');
     $money = fn ($value) => rtrim(rtrim(number_format((float) $value, 2), '0'), '.');
     $rtl = \App\Http\Middleware\SetLocale::direction() === 'rtl';
@@ -37,7 +40,7 @@
         <table class="grid top" width="100%">
             <tr>
                 <th width="22%"></th>
-                @foreach ($types as $type)<th width="26%" align="center">{{ __($type->label()) }}<br><span class="unit">{{ __($type->tradeUnit()->heading()) }}</span></th>@endforeach
+                @foreach ($types as $type)<th width="26%" align="center">{{ __($type->label()) }}<br><span class="unit"><bdi dir="ltr">{{ $unit($type) }}</bdi></span></th>@endforeach
             </tr>
             <tr>
                 <td class="side" align="{{ $start }}">{{ __('Supplier') }}</td>
@@ -47,7 +50,7 @@
             </tr>
             <tr>
                 <td class="side" align="{{ $start }}">{{ __('Weight') }}</td>
-                @foreach ($types as $type)<td align="center">{{ $sheet['bought'][$type->value]['weight'] ?? '' }}</td>@endforeach
+                @foreach ($types as $type)<td align="center"><bdo dir="ltr">{{ $sheet['bought'][$type->value]['weight'] ?? '' }}</bdo></td>@endforeach
             </tr>
             <tr>
                 <td class="side" align="{{ $start }}">{{ __('Amount') }}</td>
@@ -60,14 +63,14 @@
 <table class="grid main">
     <thead><tr>
         <th width="38%" align="{{ $start }}">{{ __('Customer') }}</th>
-        @foreach ($types as $type)<th width="14%" align="center">{{ __($type->label()) }}<br><span class="unit">{{ __($type->tradeUnit()->heading()) }}</span></th>@endforeach
+        @foreach ($types as $type)<th width="14%" align="center">{{ __($type->label()) }}<br><span class="unit"><bdi dir="ltr">{{ $unit($type) }}</bdi></span></th>@endforeach
         <th width="20%" align="{{ $end }}">{{ __('Amount') }}</th>
     </tr></thead>
     <tbody>
         @forelse ($sheet['customers'] as $customer)
             <tr>
                 <td align="{{ $start }}">{{ $customer['name'] }}</td>
-                @foreach ($types as $type)<td align="center">{{ $customer['quantities'][$type->value] }}</td>@endforeach
+                @foreach ($types as $type)<td align="center"><bdo dir="ltr">{{ $customer['quantities'][$type->value] }}</bdo></td>@endforeach
                 <td align="{{ $end }}">{{ $money($customer['amount']) }}</td>
             </tr>
         @empty
@@ -75,7 +78,7 @@
         @endforelse
         <tr class="total">
             <td align="{{ $start }}">{{ __('Loss') }}</td>
-            @foreach ($types as $type)<td align="center">{{ $sheet['loss']['quantities'][$type->value] }}</td>@endforeach
+            @foreach ($types as $type)<td align="center"><bdo dir="ltr">{{ $sheet['loss']['quantities'][$type->value] }}</bdo></td>@endforeach
             <td align="{{ $end }}">{{ $sheet['loss']['amount'] > 0 ? $money($sheet['loss']['amount']) : '' }}</td>
         </tr>
     </tbody>

@@ -62,6 +62,9 @@ type Props = {
     totalOutstanding: number;
 };
 
+/** Regular customers, or those who bought from a driver on the way. */
+type Tab = 'regular' | 'random';
+
 type Filter = 'all' | 'owes' | 'discount' | 'check' | 'inactive';
 
 /** Customer, area, usual discount, orders, balance, actions: the same on every row. */
@@ -72,6 +75,7 @@ export default function Customers({ customers, totalOutstanding }: Props) {
     const { can } = usePage().props.auth;
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
+    const [tab, setTab] = useState<Tab>('regular');
     const [deleting, setDeleting] = useState<Customer | null>(null);
 
     const owing = customers.filter((c) => c.balance > 0).length;
@@ -81,10 +85,21 @@ export default function Customers({ customers, totalOutstanding }: Props) {
         (c) => discountedTypes(c.discounts).length > 0,
     ).length;
 
+    const random = customers.filter((c) => c.is_random);
+    const inTab =
+        tab === 'random' ? random : customers.filter((c) => !c.is_random);
+    const tabCount = (match: (c: Customer) => boolean) =>
+        inTab.filter(match).length;
+    const tabDiscount = tabCount(
+        (c) => discountedTypes(c.discounts).length > 0,
+    );
+    const tabCheck = tabCount((c) => c.needs_review);
+    const tabInactive = tabCount((c) => !c.is_active);
+
     const q = query.trim().toLowerCase();
     const digits = q.replace(/\D/g, '');
 
-    const visible = customers.filter((c) => {
+    const visible = inTab.filter((c) => {
         if (filter === 'owes' && c.balance <= 0) {
             return false;
         }
@@ -120,32 +135,36 @@ export default function Customers({ customers, totalOutstanding }: Props) {
     });
 
     const filters: { value: Filter; label: string; count: number }[] = [
-        { value: 'all', label: t('All'), count: customers.length },
-        { value: 'owes', label: t('Receivable'), count: owing },
-        ...(withDiscount > 0
+        { value: 'all', label: t('All'), count: inTab.length },
+        {
+            value: 'owes',
+            label: t('Receivable'),
+            count: tabCount((c) => c.balance > 0),
+        },
+        ...(tabDiscount > 0
             ? [
                   {
                       value: 'discount' as const,
                       label: t('With discount'),
-                      count: withDiscount,
+                      count: tabDiscount,
                   },
               ]
             : []),
-        ...(toCheck > 0
+        ...(tabCheck > 0
             ? [
                   {
                       value: 'check' as const,
                       label: t('Needs checking'),
-                      count: toCheck,
+                      count: tabCheck,
                   },
               ]
             : []),
-        ...(inactive > 0
+        ...(tabInactive > 0
             ? [
                   {
                       value: 'inactive' as const,
                       label: t('Inactive'),
-                      count: inactive,
+                      count: tabInactive,
                   },
               ]
             : []),
@@ -225,6 +244,35 @@ export default function Customers({ customers, totalOutstanding }: Props) {
                 </dl>
             </Panel>
 
+            <Segmented
+                label={t('Customers')}
+                value={tab}
+                onChange={(next) => {
+                    setTab(next);
+                    setFilter('all');
+                }}
+                options={[
+                    {
+                        value: 'regular',
+                        label: t('Regular customers'),
+                        count: customers.length - random.length,
+                    },
+                    {
+                        value: 'random',
+                        label: t('Random customers'),
+                        count: random.length,
+                    },
+                ]}
+                className="h-12 w-full sm:w-max [&>button]:flex-1 [&>button]:justify-center [&>button]:px-5"
+            />
+            {tab === 'random' && (
+                <p className="-mt-2 text-sm text-muted-foreground">
+                    {t(
+                        'They bought from a driver on the way. To make one a regular customer, edit it and untick “Random customer”.',
+                    )}
+                </p>
+            )}
+
             <Panel className="overflow-hidden">
                 {/* Filters and search */}
                 <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3 sm:px-5">
@@ -260,7 +308,16 @@ export default function Customers({ customers, totalOutstanding }: Props) {
                     </div>
                 </div>
 
-                {customers.length === 0 ? (
+                {tab === 'random' && random.length === 0 ? (
+                    <EmptyState
+                        icon={Users}
+                        title={t('No random customers yet')}
+                        description={t(
+                            'When a driver sells to somebody new on the way, the customer shows here.',
+                        )}
+                        className="m-4 sm:m-6"
+                    />
+                ) : customers.length === 0 ? (
                     <EmptyState
                         icon={Users}
                         title={t('No customers yet')}

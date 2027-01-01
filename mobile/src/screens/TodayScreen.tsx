@@ -18,24 +18,39 @@ import {
     pickupPlace,
     quantity,
     rupees,
+    splitTexts,
+    transferText,
     vehicleGapText,
 } from '../format';
+import { ChangeOrderForm } from '../forms/ChangeOrderForm';
 import { CollectForm } from '../forms/CollectForm';
 import { DeliverForm } from '../forms/DeliverForm';
 import { EndTripForm, stockLeft } from '../forms/EndTripForm';
 import { GuaranteeForm } from '../forms/GuaranteeForm';
 import { FailForm } from '../forms/FailForm';
+import { NewOrderForm } from '../forms/NewOrderForm';
+import { ReceiveForm } from '../forms/ReceiveForm';
 import { RouteStrip } from '../RouteStrip';
 import { colors } from '../theme';
-import type { Order, Pickup, Tasks, TripWork, TypeStock } from '../types';
+import type {
+    Order,
+    Pickup,
+    Tasks,
+    Transfer,
+    TripWork,
+    TypeStock,
+} from '../types';
 import { Button, Choices, ErrorNote, Icon, TypeBadge, useSave } from '../ui';
 import { VehicleStockView } from './VehicleStock';
 
 type OpenForm =
     | { kind: 'collect'; pickup: Pickup }
     | { kind: 'guarantee'; pickup: Pickup }
+    | { kind: 'receive'; transfer: Transfer }
     | { kind: 'deliver'; order: Order }
     | { kind: 'fail'; order: Order }
+    | { kind: 'change'; order: Order }
+    | { kind: 'new' }
     | { kind: 'end' }
     | null;
 
@@ -75,6 +90,7 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
         !!work &&
         !work.deliveries_later &&
         total > 0 &&
+        !work.summary.transfers_to_give &&
         work.summary.pickups_done + work.summary.deliveries_done === total;
 
     const close = () => setForm(null);
@@ -187,11 +203,34 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                             />
                         ))}
 
+                        {(work.transfers ?? []).length > 0 && (
+                            <Text style={[styles.sectionTitle, { marginTop: 8 }]}>
+                                From vehicle to vehicle
+                            </Text>
+                        )}
+                        {(work.transfers ?? []).map((transfer) => (
+                            <TransferCard
+                                key={transfer.id}
+                                transfer={transfer}
+                                tripId={work.trip.id}
+                                onReceive={() =>
+                                    setForm({ kind: 'receive', transfer })
+                                }
+                            />
+                        ))}
+
                         <Section number={2} title="Deliver to customers" />
                         {work.deliveries.length === 0 && (
                             <Text style={styles.muted}>
                                 {deliveriesNote(work)}
                             </Text>
+                        )}
+                        {!work.deliveries_later && (
+                            <Button
+                                label="New order"
+                                icon="plus-circle"
+                                onPress={() => setForm({ kind: 'new' })}
+                            />
                         )}
                         {work.deliveries.length > 0 && (
                             <RouteStrip orders={work.deliveries} />
@@ -214,6 +253,9 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                                         setForm({ kind: 'deliver', order })
                                     }
                                     onFail={() => setForm({ kind: 'fail', order })}
+                                    onChange={() =>
+                                        setForm({ kind: 'change', order })
+                                    }
                                 />
                             ))}
 
@@ -249,6 +291,13 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
                     onSaved={saved}
                 />
             )}
+            {form?.kind === 'receive' && (
+                <ReceiveForm
+                    transfer={form.transfer}
+                    onClose={close}
+                    onSaved={saved}
+                />
+            )}
             {form?.kind === 'deliver' && (
                 <DeliverForm
                     order={form.order}
@@ -260,6 +309,26 @@ export function TodayScreen({ onLogout }: { onLogout: () => void }) {
             )}
             {form?.kind === 'fail' && (
                 <FailForm order={form.order} onClose={close} onSaved={saved} />
+            )}
+            {form?.kind === 'change' && (
+                <ChangeOrderForm
+                    order={form.order}
+                    stock={work?.vehicle_stock?.types ?? []}
+                    onClose={close}
+                    onSaved={saved}
+                />
+            )}
+            {form?.kind === 'new' && work && (
+                <NewOrderForm
+                    tripId={work.trip.id}
+                    stock={work.vehicle_stock?.types ?? []}
+                    deliveries={work.deliveries}
+                    onChangeOrder={(order) =>
+                        setForm({ kind: 'change', order })
+                    }
+                    onClose={close}
+                    onSaved={saved}
+                />
             )}
             {form?.kind === 'end' && work && (
                 <EndTripForm work={work} onClose={close} onSaved={saved} />
@@ -282,7 +351,7 @@ function openTrips(tasks: Tasks): TripWork[] {
 /** Why there is nothing to deliver on the screen. */
 function deliveriesNote({ deliveries_later: later }: TripWork): string {
     if (!later) {
-        return 'Nothing to deliver.';
+        return 'No orders to deliver. Somebody wants to buy on the way? Press New order.';
     }
 
     return later.count > 0
@@ -348,7 +417,7 @@ function FinishCard({
                 {open
                     ? 'First finish the guarantee, then end the trip. If you cannot, end the trip and the office does it.'
                     : unloading
-                    ? 'This is still in the vehicle. Give it back in the warehouse and end the trip.'
+                    ? 'This is still in the vehicle. Sell it with New order, or give it back in the warehouse and end the trip.'
                     : left.length > 0
                       ? `This stays in the vehicle for ${work.next_driver}. End the trip to hand it over.`
                       : 'The vehicle is empty. End the trip to clear it from your screen.'}
@@ -527,6 +596,93 @@ function PickupCard({
     );
 }
 
+/** Birds to take from another vehicle, or to give to one. */
+function TransferCard({
+    transfer,
+    tripId,
+    onReceive,
+}: {
+    transfer: Transfer;
+    tripId: number;
+    onReceive: () => void;
+}) {
+    const taking = transfer.to.trip_id === tripId;
+    const other = taking ? transfer.from : transfer.to;
+    const text = transferText(transfer, tripId);
+
+    if (transfer.status === 'done') {
+        return (
+            <View style={styles.done}>
+                <Icon name="check-circle" color={colors.good} />
+                <Text style={styles.doneText}>{text}</Text>
+            </View>
+        );
+    }
+
+    return (
+        <View style={[styles.card, styles.transfer]}>
+            <View style={styles.line}>
+                <Icon
+                    name={taking ? 'arrow-down-bold' : 'arrow-up-bold'}
+                    size={28}
+                    color={colors.navy}
+                />
+                <Text style={[styles.name, { flex: 1 }]}>{text}</Text>
+            </View>
+            <View style={styles.line}>
+                <TypeBadge type={transfer.poultry_type} />
+                <Text style={styles.muted}>{other.plate_number}</Text>
+            </View>
+            {transfer.order && (
+                <Text style={styles.muted}>
+                    {`For ${transfer.order.customer}, order ${transfer.order.number}`}
+                </Text>
+            )}
+            {transfer.note && <Text style={styles.note}>{transfer.note}</Text>}
+            {!taking && (
+                <Text style={styles.muted}>
+                    The other driver writes down how much they took. Then it
+                    comes off your vehicle.
+                </Text>
+            )}
+            <View style={styles.buttons}>
+                <Button
+                    label="Call"
+                    icon="phone"
+                    tone="plain"
+                    flex
+                    onPress={() => void Linking.openURL(`tel:+${other.phone}`)}
+                />
+                {taking && (
+                    <Button
+                        label="Taken"
+                        icon="check-circle"
+                        tone="good"
+                        flex
+                        onPress={onReceive}
+                    />
+                )}
+            </View>
+        </View>
+    );
+}
+
+/** The order is divided over drivers, or one driver gives for another. */
+function SplitNotes({ order }: { order: Order }) {
+    return splitTexts(order).map(({ text, tone }) => (
+        <Text
+            key={text}
+            style={
+                tone === 'plain'
+                    ? styles.muted
+                    : [styles.gap, tone === 'cover' && styles.cover]
+            }
+        >
+            {text}
+        </Text>
+    ));
+}
+
 /** "90 pcs delivered · 5 pcs in the warehouse · 5 pcs dead / lost" */
 function guaranteeText({ poultry_type: type, guarantee }: Pickup): string {
     if (!guarantee) {
@@ -559,6 +715,7 @@ function DeliveryCard({
     onChanged,
     onDeliver,
     onFail,
+    onChange,
 }: {
     order: Order;
     /** What is on the vehicle now, and the stops on this trip. */
@@ -567,6 +724,8 @@ function DeliveryCard({
     onChanged: () => void;
     onDeliver: () => void;
     onFail: () => void;
+    /** The customer wants more, less or another type. */
+    onChange: () => void;
 }) {
     const { busy, error, save } = useSave();
     const { customer } = order;
@@ -598,6 +757,7 @@ function DeliveryCard({
                             : `${order.status_label} · ${rupees(order.paid_amount)} of ${rupees(order.total_amount)} received`}
                     </Text>
                 </View>
+                <SplitNotes order={order} />
             </View>
         );
     }
@@ -617,6 +777,14 @@ function DeliveryCard({
                         style={styles.call}
                     >
                         <Icon name="phone" />
+                    </Pressable>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Change the order of ${customer.name}`}
+                        onPress={onChange}
+                        style={styles.call}
+                    >
+                        <Icon name="pencil" />
                     </Pressable>
                     <Icon name="lock" color={colors.muted} />
                 </View>
@@ -665,6 +833,7 @@ function DeliveryCard({
                     </Text>
                 </View>
             ))}
+            <SplitNotes order={order} />
             {gaps.map((text) => (
                 <Text key={text} style={styles.gap}>
                     {text}
@@ -698,6 +867,13 @@ function DeliveryCard({
                     }
                 />
             </View>
+
+            <Button
+                label="Change order"
+                icon="pencil"
+                tone="plain"
+                onPress={onChange}
+            />
 
             {order.status === 'in_transit' ? (
                 <View style={styles.onTheWay}>
@@ -754,6 +930,8 @@ function StopName({ order, color }: { order: Order; color: string }) {
 }
 
 const styles = StyleSheet.create({
+    transfer: { borderWidth: 2, borderColor: colors.navy },
+    cover: { borderColor: colors.navy },
     gap: {
         fontSize: 16,
         fontWeight: '600',

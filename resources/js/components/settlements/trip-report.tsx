@@ -2,6 +2,7 @@ import { ChevronDown, Truck, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { OrderStatusPill, Pill, TypeBadge } from "@/components/app";
+import { SplitNote, SplitPill } from "@/components/orders/split-note";
 import { Panel } from "@/components/dashboard/panel";
 import { Button } from "@/components/ui/button";
 import { formatDayLong, formatRupees } from "@/lib/format";
@@ -309,6 +310,11 @@ function DeliveryTable({ trip, several }: { trip: TripDay; several: boolean }) {
                                             {d.number}
                                             {d.area && ` · ${d.area}`}
                                         </span>
+                                        <SplitPill split={d.split} />
+                                        <SplitNote
+                                            order={d}
+                                            className="mt-1 max-w-sm"
+                                        />
                                     </td>
                                     {several && (
                                         <td
@@ -403,6 +409,8 @@ function DeliveryTable({ trip, several }: { trip: TripDay; several: boolean }) {
 
 /** Birds on the vehicle for the whole trip: in, out and still on it. */
 function StockTable({ trip }: { trip: TripDay }) {
+    const moved = trip.stock.some((s) => s.moved !== 0);
+
     return (
         <div className="pb-2">
             <SubHeading>{t("Birds on the vehicle")}</SubHeading>
@@ -415,13 +423,17 @@ function StockTable({ trip }: { trip: TripDay }) {
                             <th className={cn(th, num)}>
                                 {t("From warehouse")}
                             </th>
+                            {moved && (
+                                <th className={cn(th, num)}>
+                                    {t("Other vehicles")}
+                                </th>
+                            )}
                             <th className={cn(th, num)}>
                                 {t("Put on vehicle")}
                             </th>
                             <th className={cn(th, num)}>{t("Delivered")}</th>
-                            <th className={cn(th, num)}>
-                                {t("Returned / lost")}
-                            </th>
+                            <th className={cn(th, num)}>{t("Returned")}</th>
+                            <th className={cn(th, num)}>{t("Own loss")}</th>
                             <th className={cn(th, num)}>
                                 {t("Left on vehicle")}
                             </th>
@@ -443,6 +455,12 @@ function StockTable({ trip }: { trip: TripDay }) {
                                     <td className={cn(td, num)}>
                                         {q(s.loaded)}
                                     </td>
+                                    {moved && (
+                                        <td className={cn(td, num)}>
+                                            {s.moved > 0 && "+"}
+                                            {q(s.moved)}
+                                        </td>
+                                    )}
                                     <td
                                         className={cn(td, num, "font-semibold")}
                                     >
@@ -452,7 +470,17 @@ function StockTable({ trip }: { trip: TripDay }) {
                                         {q(s.delivered)}
                                     </td>
                                     <td className={cn(td, num)}>
-                                        {q(s.returned + s.lost)}
+                                        {q(s.returned)}
+                                    </td>
+                                    <td
+                                        className={cn(
+                                            td,
+                                            num,
+                                            s.lost > 0 &&
+                                                "font-semibold text-status-critical-text",
+                                        )}
+                                    >
+                                        {q(s.lost)}
                                     </td>
                                     <td
                                         className={cn(

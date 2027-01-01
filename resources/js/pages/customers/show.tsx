@@ -191,10 +191,14 @@ export default function CustomerShow({
             }
         >
             {(customer.source !== 'manual' ||
+                customer.is_random ||
                 !customer.is_active ||
                 customer.over_limit) && (
                 <div className="-mt-2 flex flex-wrap items-center gap-2">
                     <SourceMark source={customer.source} />
+                    {customer.is_random && (
+                        <Pill tone="warning">{t('Random customer')}</Pill>
+                    )}
                     {!customer.is_active && (
                         <Pill tone="muted" icon={Ban}>
                             {t('Inactive')}

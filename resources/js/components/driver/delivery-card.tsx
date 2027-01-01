@@ -16,6 +16,7 @@ import {
     vehicleGap,
     VehicleGapNote,
 } from '@/components/orders/vehicle-gap';
+import { SplitNote } from '@/components/orders/split-note';
 import { Button } from '@/components/ui/button';
 import { formatRupees } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -100,6 +101,8 @@ export function DeliveryCard({
                     </li>
                 ))}
             </ul>
+
+            <SplitNote order={order} driver />
 
             {gaps.map((gap) => (
                 <VehicleGapNote key={gap.type} gap={gap} />
@@ -294,6 +297,7 @@ export function DeliveryDone({ order }: { order: Order }) {
                     </p>
                 )
             )}
+            <SplitNote order={order} driver className="text-sm" />
         </article>
     );
 }

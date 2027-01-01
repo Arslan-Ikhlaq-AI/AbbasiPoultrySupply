@@ -16,6 +16,8 @@ export type TripToEnd = {
     /** Deliveries and pickups that are not finished: the trip cannot end yet. */
     openOrders: number;
     openPickups: number;
+    /** Birds another driver still has to take from this vehicle. */
+    openTransfers?: number;
     left: LeftOver[];
     /** Who has the vehicle next that day: what is left stays on it for them. */
     handTo?: string | null;
@@ -46,7 +48,11 @@ export function EndTripDialog({
     canTakeBack?: boolean;
 }) {
     const [takeBack, setTakeBack] = useState(false);
-    const unfinished = trip ? trip.openOrders + trip.openPickups > 0 : false;
+    const openTransfers = trip?.openTransfers ?? 0;
+    const unfinishedWork = trip
+        ? trip.openOrders + trip.openPickups > 0
+        : false;
+    const unfinished = unfinishedWork || openTransfers > 0;
     const blocked = unfinished && !takeBack;
     const left = trip?.left.filter((l) => l.quantity >= 0.01) ?? [];
     const short = (trip?.left.filter((l) => l.quantity <= -0.01) ?? []).map(
@@ -75,27 +81,40 @@ export function EndTripDialog({
                     <>
                         {unfinished && (
                             <>
-                                <p className="flex items-start gap-2.5 rounded-xl bg-status-warning/15 p-3 text-base font-semibold">
-                                    <TriangleAlert
-                                        className="mt-0.5 size-5 shrink-0 text-status-warning-text"
-                                        aria-hidden="true"
-                                    />
-                                    {canTakeBack
-                                        ? t(
-                                              'Not finished yet: :orders delivery(s) and :pickups pickup(s).',
-                                              {
-                                                  orders: trip.openOrders,
-                                                  pickups: trip.openPickups,
-                                              },
-                                          )
-                                        : t(
-                                              'Not finished yet: :orders delivery(s) and :pickups pickup(s). Finish them first, then end the trip.',
-                                              {
-                                                  orders: trip.openOrders,
-                                                  pickups: trip.openPickups,
-                                              },
-                                          )}
-                                </p>
+                                {openTransfers > 0 && (
+                                    <p className="flex items-start gap-2.5 rounded-xl bg-status-warning/15 p-3 text-base font-semibold">
+                                        <TriangleAlert
+                                            className="mt-0.5 size-5 shrink-0 text-status-warning-text"
+                                            aria-hidden="true"
+                                        />
+                                        {t(
+                                            'Another driver still has to take birds from this vehicle.',
+                                        )}
+                                    </p>
+                                )}
+                                {unfinishedWork && (
+                                    <p className="flex items-start gap-2.5 rounded-xl bg-status-warning/15 p-3 text-base font-semibold">
+                                        <TriangleAlert
+                                            className="mt-0.5 size-5 shrink-0 text-status-warning-text"
+                                            aria-hidden="true"
+                                        />
+                                        {canTakeBack
+                                            ? t(
+                                                  'Not finished yet: :orders delivery(s) and :pickups pickup(s).',
+                                                  {
+                                                      orders: trip.openOrders,
+                                                      pickups: trip.openPickups,
+                                                  },
+                                              )
+                                            : t(
+                                                  'Not finished yet: :orders delivery(s) and :pickups pickup(s). Finish them first, then end the trip.',
+                                                  {
+                                                      orders: trip.openOrders,
+                                                      pickups: trip.openPickups,
+                                                  },
+                                              )}
+                                    </p>
+                                )}
                                 {canTakeBack && (
                                     <label
                                         className={cn(

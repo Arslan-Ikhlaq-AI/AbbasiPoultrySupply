@@ -73,6 +73,16 @@ class TripRouteService
         $this->write([...$result, ...array_column($added, 'id')]);
     }
 
+    /** Sold on the way: it comes before every stop still to do. */
+    public function putNow(Trip $trip, Order $order): void
+    {
+        [$open, $done] = $this->stops($trip)
+            ->reject(fn (Order $stop) => $stop->id === $order->id)
+            ->partition(fn (Order $stop) => $stop->status->isOpen());
+
+        $this->write([...$done->modelKeys(), $order->id, ...$open->modelKeys()]);
+    }
+
     /**
      * Change the order of the stops still to do, for this trip only. Finished
      * stops keep their number.

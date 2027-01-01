@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\PaymentMethod;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\DeliverOrderRequest;
+use App\Http\Requests\DriverOrderRequest;
 use App\Http\Requests\EndTripRequest;
 use App\Http\Requests\GuaranteeRequest;
 use App\Http\Requests\StockQuantityRequest;
@@ -14,16 +16,21 @@ use App\Http\Resources\OrderResource;
 use App\Http\Resources\PickupResource;
 use App\Http\Resources\StockMovementResource;
 use App\Http\Resources\TripResource;
+use App\Http\Resources\TripTransferResource;
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\PurchasePlanItem;
 use App\Models\Trip;
+use App\Models\TripTransfer;
 use App\Models\User;
+use App\Services\DriverSaleService;
 use App\Services\DriverTaskService;
 use App\Services\GuaranteeService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
 use App\Services\StockService;
 use App\Services\TripService;
+use App\Services\TripTransferService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -61,6 +68,48 @@ class DriverTaskController extends Controller
         $pickup = $guarantee->finish($pickup, $request->died(), $request->givenBack(), $request->user(), $request->warehouse(), $request->delivered());
 
         return response()->json(['data' => (new PickupResource($pickup->load('vendor', 'trip.driver', 'trip.vehicle')))->resolve($request)]);
+    }
+
+    /** GET /driver/trips/{trip}/customers: the regular customers and the day's rates, for a new order on the way. */
+    public function customers(Request $request, Trip $trip, DriverSaleService $sales): JsonResponse
+    {
+        $this->tasks->authorizeSale($this->user($request), $trip);
+
+        return response()->json(['data' => $sales->options($trip)]);
+    }
+
+    /**
+     * POST /driver/orders: sold and handed over on the way, to a regular
+     * customer (customer_id) or somebody new (customer: name, phone).
+     */
+    public function store(DriverOrderRequest $request, DriverSaleService $sales): JsonResponse
+    {
+        $trip = Trip::query()->findOrFail($request->integer('trip_id'));
+        $this->tasks->authorizeSale($this->user($request), $trip);
+
+        $order = $sales->sell(
+            $trip,
+            (string) $request->validated('client_ref'),
+            fn (): Customer => $request->validated('customer_id') !== null
+                ? Customer::query()->findOrFail((int) $request->validated('customer_id'))
+                : $sales->randomCustomer((string) $request->validated('customer.name'), (string) $request->validated('customer.phone')),
+            $request->items(),
+            (float) $request->validated('amount_collected'),
+            PaymentMethod::tryFrom((string) $request->validated('method')) ?? PaymentMethod::Cash,
+            $request->validated('bill_amount') === null ? null : (float) $request->validated('bill_amount'),
+            $request->validated('note'),
+            $request->user(),
+        );
+
+        return $this->order($request, $order)->setStatusCode(201);
+    }
+
+    /** PUT /driver/orders/{order}: the customer wants more, less or another type. */
+    public function update(DriverOrderRequest $request, Order $order, DriverSaleService $sales): JsonResponse
+    {
+        $this->tasks->authorizeChange($this->user($request), $order);
+
+        return $this->order($request, $sales->change($order, $request->items(), $request->user()));
     }
 
     /** POST /driver/orders/{order}/start */
@@ -101,6 +150,17 @@ class DriverTaskController extends Controller
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return $this->order($request, $orders->fail($order, $data['reason'], $request->user()));
+    }
+
+    /** POST /driver/transfers/{transfer}/receive: I took these birds over from the other vehicle. */
+    public function receiveTransfer(WeighedStockRequest $request, TripTransfer $transfer, TripTransferService $transfers): JsonResponse
+    {
+        $this->tasks->authorizeTransfer($this->user($request), $transfer);
+        abort_unless($request->poultryType() === $transfer->poultry_type, 422, 'Another type was planned.');
+
+        $transfer = $transfers->receive($transfer, $request->quantity(), $request->user());
+
+        return response()->json(['data' => (new TripTransferResource($transfer->load('order.customer', 'order.items')))->resolve($request)]);
     }
 
     /** POST /driver/returns: unsold stock brought back to the warehouse. */

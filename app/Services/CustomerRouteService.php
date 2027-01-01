@@ -26,13 +26,13 @@ class CustomerRouteService
     }
 
     /**
-     * Active customers who have no place on the route yet, neighbours together.
+     * Active regular customers who have no place on the route yet, neighbours together.
      *
      * @return Collection<int, Customer>
      */
     public function waiting(): Collection
     {
-        return Customer::query()->active()->whereNull('route_position')->orderBy('area')->orderBy('name')->get();
+        return Customer::query()->active()->regular()->whereNull('route_position')->orderBy('area')->orderBy('name')->get();
     }
 
     /**
@@ -60,13 +60,13 @@ class CustomerRouteService
 
     /**
      * Follow the customer form: the place typed there, and nobody on the route
-     * whom we no longer sell to. Without "route_position" the place is kept.
+     * whom we no longer sell to, or who is only a random customer. Without "route_position" the place is kept.
      *
      * @param  array<string, mixed>  $data  validated customer form
      */
     public function follow(Customer $customer, array $data): void
     {
-        if (! $customer->is_active) {
+        if (! $customer->is_active || $customer->is_random) {
             $this->place($customer, null);
         } elseif (array_key_exists('route_position', $data)) {
             $this->place($customer, $data['route_position'] === null ? null : (int) $data['route_position']);

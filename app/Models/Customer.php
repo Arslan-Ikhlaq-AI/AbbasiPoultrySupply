@@ -36,6 +36,7 @@ use Illuminate\Support\Carbon;
  * @property string $broiler_kg_per_maund the kg of broiler they get for a maund (we buy 40)
  * @property bool $is_active
  * @property bool $needs_review
+ * @property bool $is_random bought from a driver on the way, not a regular customer (yet)
  * @property string $source
  * @property string|null $form_token Secret part of the order form link
  * @property Carbon|null $created_at
@@ -48,7 +49,7 @@ use Illuminate\Support\Carbon;
     'opening_balance', 'credit_limit', 'is_active', 'needs_review', 'source',
     'broiler_discount', 'broiler_discount_unit', 'breeder_discount', 'breeder_discount_unit', 'layer_discount',
     'broiler_kg_per_maund',
-    'usual_driver_id',
+    'usual_driver_id', 'is_random',
 ])]
 class Customer extends Model
 {
@@ -63,6 +64,7 @@ class Customer extends Model
     public const int OFF_ROUTE = 1000000000;
 
     protected $attributes = [
+        'is_random' => false,
         'broiler_discount' => 0,
         'broiler_discount_unit' => 'maund',
         'breeder_discount' => 0,
@@ -84,6 +86,7 @@ class Customer extends Model
             'broiler_kg_per_maund' => 'decimal:2',
             'is_active' => 'boolean',
             'needs_review' => 'boolean',
+            'is_random' => 'boolean',
         ];
     }
 
@@ -104,6 +107,17 @@ class Customer extends Model
     protected function active(Builder $query): void
     {
         $query->where('is_active', true);
+    }
+
+    /**
+     * Without those who only bought from a driver on the way.
+     *
+     * @param  Builder<Customer>  $query
+     */
+    #[Scope]
+    protected function regular(Builder $query): void
+    {
+        $query->where('is_random', false);
     }
 
     /**

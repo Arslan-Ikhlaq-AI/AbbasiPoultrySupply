@@ -48,9 +48,14 @@ Route::prefix('v1')->name('api.')->group(function () {
             Route::get('tasks', [DriverTaskController::class, 'index'])->name('tasks');
             Route::post('pickups/{pickup}/collect', [DriverTaskController::class, 'collect'])->name('pickups.collect');
             Route::post('pickups/{pickup}/guarantee', [DriverTaskController::class, 'finishGuarantee'])->name('pickups.guarantee');
+            // Sold on the way, and changing what a customer on the list gets.
+            Route::get('trips/{trip}/customers', [DriverTaskController::class, 'customers'])->name('trips.customers');
+            Route::post('orders', [DriverTaskController::class, 'store'])->name('orders.store');
+            Route::put('orders/{order}', [DriverTaskController::class, 'update'])->name('orders.update');
             Route::post('orders/{order}/start', [DriverTaskController::class, 'start'])->name('orders.start');
             Route::post('orders/{order}/deliver', [DriverTaskController::class, 'deliver'])->name('orders.deliver');
             Route::post('orders/{order}/fail', [DriverTaskController::class, 'fail'])->name('orders.fail');
+            Route::post('transfers/{transfer}/receive', [DriverTaskController::class, 'receiveTransfer'])->name('transfers.receive');
             Route::post('returns', [DriverTaskController::class, 'storeReturn'])->name('returns.store');
             Route::post('trips/{trip}/unload', [DriverTaskController::class, 'unload'])->name('trips.unload');
             Route::post('trips/{trip}/end', [DriverTaskController::class, 'endTrip'])->name('trips.end');

@@ -111,7 +111,7 @@ class DaySheetService
     }
 
     /**
-     * Per type: who it was bought from, how much (in the trade unit), and what it cost.
+     * Per type: who it was bought from, how much, and what it cost.
      *
      * @param  Collection<int, Purchase>  $purchases
      * @return array<string, array{suppliers: list<string>, weight: string, amount: float}|null>
@@ -123,7 +123,7 @@ class DaySheetService
 
             return $rows->isEmpty() ? null : [
                 'suppliers' => array_values($rows->map(fn (Purchase $p) => $p->vendor->name)->unique()->all()),
-                'weight' => $this->number((float) $type->toTrade($rows->sum(fn (Purchase $p) => (float) $p->quantity))),
+                'weight' => $this->quantity($type, $rows->sum(fn (Purchase $p) => (float) $p->quantity)),
                 'amount' => round($rows->sum(fn (Purchase $p) => (float) $p->amount), 2),
             ];
         });
@@ -149,14 +149,12 @@ class DaySheetService
                     $lines = $items->where('poultry_type', $type);
                     $quantity = (float) $lines->sum(fn ($i) => (float) $i->delivered_quantity);
 
-                    if ($quantity <= 0) {
-                        return null;
-                    }
-
-                    // Less than one maund is said in kg, as on the customer's scale.
-                    return $type === PoultryType::Broiler && $quantity < $type->tradeUnit()->factor()
-                        ? $this->number($lines->sum(fn ($i) => (float) $i->weightOf($i->delivered_quantity))).' '.__('kg')
-                        : $this->number((float) $type->toTrade($quantity));
+                    // The kg is what was on the customer's own scale (38 kg a maund, or theirs).
+                    return $quantity <= 0 ? null : $this->quantity(
+                        $type,
+                        $quantity,
+                        $lines->sum(fn ($i) => (float) $i->weightOf($i->delivered_quantity)),
+                    );
                 }),
                 'amount' => round($mine->sum(fn (Order $o) => (float) $o->total_amount), 2),
             ];
@@ -188,7 +186,7 @@ class DaySheetService
                 ? $bought->sum(fn (Purchase $p) => (float) $p->amount) / $quantity
                 : ($this->stock->unitCost($type) ?? 0.0));
 
-            return $this->number($lost).' '.__($type->baseUnit()->short());
+            return $this->quantity($type, $lost);
         });
 
         return ['quantities' => $quantities, 'amount' => round($amount)];
@@ -209,6 +207,18 @@ class DaySheetService
         }
 
         return $row;
+    }
+
+    /**
+     * As under the headings of the sheet: broiler in maund / kg, "10 / 400",
+     * breeder in kg and layer in pieces. $weight is the kg to show, when it is
+     * not the stored one.
+     */
+    private function quantity(PoultryType $type, float $quantity, ?float $weight = null): string
+    {
+        $trade = $this->number((float) $type->toTrade($quantity));
+
+        return $type->tradeUnit() === $type->baseUnit() ? $trade : $trade.' / '.$this->number($weight ?? $quantity);
     }
 
     /** 1500.50 -> "1,500.5" */

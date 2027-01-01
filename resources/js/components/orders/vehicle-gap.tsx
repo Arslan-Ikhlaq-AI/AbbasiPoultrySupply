@@ -15,6 +15,8 @@ export type VehicleGap = {
     kgPerMaund: number;
     /** Stops that got more (when there is less now) or less (when there is more now). */
     because: { id: number; name: string; quantity: number }[];
+    /** Less now because it was given at an earlier stop for another driver: not this driver's loss. */
+    forOthers: { id: number; name: string; driver: string; quantity: number }[];
 };
 
 /** How much more (above zero) or less than the order a finished stop got. */
@@ -71,7 +73,27 @@ export function vehicleGap(
         }))
         .filter((o) => (gap < 0 ? o.quantity > 0 : o.quantity < 0));
 
-    return { type, gap, kgPerMaund: lines[0].kg_per_maund, because };
+    const forOthers =
+        gap > 0
+            ? []
+            : others.flatMap((o) =>
+                  (o.split?.gives ?? [])
+                      .filter((c) => c.poultry_type === type && c.given)
+                      .map((c) => ({
+                          id: o.id,
+                          name: o.customer?.name ?? o.number,
+                          driver: c.driver ?? t('another driver'),
+                          quantity: c.given ?? 0,
+                      })),
+              );
+
+    return {
+        type,
+        gap,
+        kgPerMaund: lines[0].kg_per_maund,
+        because,
+        forOthers,
+    };
 }
 
 /** Says how the vehicle differs from the order, and who got more or less before. */
@@ -112,6 +134,18 @@ export function VehicleGapNote({
                                   name: stop.name,
                                   quantity: formatQty(gap.type, -stop.quantity),
                               })}
+                    </p>
+                ))}
+                {gap.forOthers.map((stop, i) => (
+                    <p key={`for-${i}`} className="font-semibold">
+                        {t(
+                            ':quantity was given to :name for :driver. That is not your own loss.',
+                            {
+                                quantity: formatQty(gap.type, stop.quantity),
+                                name: stop.name,
+                                driver: stop.driver,
+                            },
+                        )}
                     </p>
                 ))}
                 {children}

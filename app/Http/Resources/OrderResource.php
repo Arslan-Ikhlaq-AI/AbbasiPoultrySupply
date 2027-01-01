@@ -30,6 +30,9 @@ class OrderResource extends JsonResource
             'stop_number' => $this->stop_number,
             // The trip that delivers it; null while it has no driver.
             'trip_id' => $this->trip_id,
+            // Part of an order brought by several vehicles, a shortage another driver makes up, or a
+            // shortage nobody gives yet. Null when there is nothing to say (or the page does not need it).
+            'split' => $this->resource->split,
             'sent_at' => $this->sent_at?->toIso8601String(),
             'delivered_at' => $this->delivered_at?->toIso8601String(),
             // The bill typed by hand, or ordered quantity x rate: what the order should be worth.
