@@ -93,7 +93,7 @@ export function ShareOrdersDialog({
                       ),
         })),
     );
-    const [way, setWay] = useState<Way>('split');
+    const [way, setWay] = useState<Way>('whole');
     // Orders that are cut in another way than the rest.
     const [exceptions, setExceptions] = useState<
         Record<number, { way: Way; customer: string }>
@@ -187,7 +187,7 @@ export function ShareOrdersDialog({
             onOpenChange={(open) => !open && onClose()}
             title={t('Share the orders')}
             description={t(
-                'The orders go to the trips in route order, and no vehicle gets more than it can bring. Nothing is given until you press the button.',
+                'Tick the vehicles, check the list, then press the button.',
             )}
             action={AssignmentController.applyPlan.form()}
             submitLabel={t('Give these orders')}
@@ -236,9 +236,8 @@ export function ShareOrdersDialog({
                     ))}
 
                     <Field
-                        label={t('How much can each vehicle bring?')}
-                        hint={t(
-                            'The first trip is filled first. What it already has to deliver counts too.',
+                        label={t(
+                            '1. Which vehicles go, and how much can each bring?',
                         )}
                         error={errors.trips}
                     >
@@ -282,51 +281,56 @@ export function ShareOrdersDialog({
                                     <span className="text-sm font-semibold text-muted-foreground">
                                         {t('maund')}
                                     </span>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={i === 0}
-                                        onClick={() => moveUp(i)}
-                                        aria-label={t('Fill :name earlier', {
-                                            name: row.trip.label,
-                                        })}
-                                        title={t('Fill this one earlier')}
-                                    >
-                                        <ArrowUp />
-                                    </Button>
+                                    {i > 0 && (
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => moveUp(i)}
+                                            aria-label={t(
+                                                'Fill :name earlier',
+                                                {
+                                                    name: row.trip.label,
+                                                },
+                                            )}
+                                            title={t('Fill this one earlier')}
+                                        >
+                                            <ArrowUp />
+                                        </Button>
+                                    )}
                                 </li>
                             ))}
                         </ul>
                     </Field>
 
-                    <Field
-                        label={t('When an order does not fit any more')}
-                        hint={
-                            {
-                                split: t(
-                                    'It is split: this driver brings what fits, the next one brings the rest.',
-                                ),
-                                pickup: t(
-                                    'This driver brings all of it and takes the rest from the next vehicle on the road.',
-                                ),
-                                whole: t(
-                                    'The whole order goes with the next vehicle that has room.',
-                                ),
-                            }[way]
-                        }
-                    >
-                        <Segmented
-                            label={t('When an order does not fit any more')}
-                            value={way}
-                            onChange={(next) => {
-                                setWay(next);
+                    <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border px-3 py-2">
+                        <Checkbox
+                            checked={way === 'split'}
+                            onCheckedChange={(on) => {
+                                setWay(on === true ? 'split' : 'whole');
                                 setExceptions({});
                             }}
-                            options={ways()}
-                            className="h-12 w-full [&>button]:flex-1 [&>button]:justify-center"
+                            className="size-5"
                         />
-                    </Field>
+                        <span className="grid">
+                            <span className="font-semibold">
+                                {t('Split an order if it does not fit')}
+                            </span>
+                            <span className="text-sm text-muted-foreground">
+                                {way === 'split'
+                                    ? t(
+                                          'One vehicle brings what fits, the next one brings the rest.',
+                                      )
+                                    : t(
+                                          'Off: every order goes whole with one vehicle.',
+                                      )}
+                            </span>
+                        </span>
+                    </label>
+
+                    <h3 className="text-sm font-semibold">
+                        {t('2. Who brings what')}
+                    </h3>
 
                     {!ready ? (
                         <p className="rounded-xl bg-muted p-3 text-sm font-semibold">
