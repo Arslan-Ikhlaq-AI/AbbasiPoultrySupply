@@ -32,6 +32,7 @@ return [
     | WhatsApp Cloud API (Meta) - used to receive daily rates from vendors.
     | See the WhatsApp page in the app for setup steps.
     */
+    // The four keys below are normally saved on the WhatsApp page (see WhatsAppSettings); these are the fallback.
     'whatsapp' => [
         // Any random string; paste the same value into Meta's webhook settings.
         'verify_token' => env('WHATSAPP_VERIFY_TOKEN'),

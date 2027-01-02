@@ -11,11 +11,13 @@ import {
     Copy,
     FlaskConical,
     HelpCircle,
+    KeyRound,
     MessageCircle,
     Mic,
+    PlugZap,
+    RefreshCw,
     Repeat2,
     Send,
-    ShieldCheck,
     Store,
     TrendingDown,
     UserRound,
@@ -53,11 +55,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { useClipboard } from '@/hooks/use-clipboard';
-import {
-    formatDayShort,
-    formatNumber,
-    formatTime,
-} from '@/lib/format';
+import { formatDayShort, formatNumber, formatTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { formatTradeRate, rateSuffix } from '@/lib/poultry';
 import type { PoultryType } from '@/lib/poultry';
@@ -109,13 +107,31 @@ type Message = {
 
 type Contact = { id: number; name: string; phone: string };
 
+type Connection = {
+    verify_token: string;
+    signature_check: boolean;
+    replies: boolean;
+    /** Only the owner may enter or change the keys. */
+    can_manage: boolean;
+    phone_number_id: string;
+    has_access_token: boolean;
+    /** What Meta said the last time the keys were checked. */
+    check: {
+        ok: boolean;
+        checked_at: string;
+        number: string | null;
+        name: string | null;
+        /** The address Meta sends this number's messages to. */
+        sends_to: string | null;
+        /** That address is this site. */
+        here: boolean;
+        error: string | null;
+    } | null;
+};
+
 type Props = {
     webhook: { url: string; via: 'ngrok' | 'local' | 'public' };
-    connection: {
-        verify_token: string;
-        signature_check: boolean;
-        replies: boolean;
-    };
+    connection: Connection;
     messages: Message[];
     review: Message[];
     customers: Contact[];
@@ -663,21 +679,247 @@ function TestMessageForm({
     );
 }
 
+/*
+| The key fields are not a login form. A password field next to a text field
+| makes browsers fill in the saved email and password, so the secret fields are
+| text fields that are only masked on screen, and password managers are told
+| to stay away.
+*/
+const PLAIN_FIELD = {
+    autoComplete: 'off',
+    autoCorrect: 'off',
+    autoCapitalize: 'off',
+    spellCheck: false,
+    dir: 'ltr',
+    'data-1p-ignore': true,
+    'data-lpignore': 'true',
+    'data-form-type': 'other',
+} as const;
+
+const SECRET_FIELD = { ...PLAIN_FIELD, type: 'text' } as const;
+
+const SECRET_CLASS =
+    'h-12 font-mono [-webkit-text-security:disc] placeholder:[-webkit-text-security:none]';
+
+/** The three values copied from Meta. The secret ones are never shown again. */
+function KeysForm({ connection }: { connection: Connection }) {
+    const saved = t('Saved. Leave empty to keep it.');
+
+    return (
+        <Form
+            {...WhatsAppController.connect.form()}
+            options={{ preserveScroll: true }}
+            resetOnSuccess={['access_token', 'app_secret']}
+            className="grid gap-4"
+        >
+            {({ processing, errors }) => (
+                <>
+                    <div className="grid gap-2">
+                        <Label
+                            htmlFor="phone_number_id"
+                            className="text-sm font-semibold"
+                        >
+                            {t('Phone number ID')}
+                        </Label>
+                        <Input
+                            // Remount when the saved ID changes (saved, or removed).
+                            key={connection.phone_number_id}
+                            id="phone_number_id"
+                            name="phone_number_id"
+                            defaultValue={connection.phone_number_id}
+                            inputMode="numeric"
+                            {...PLAIN_FIELD}
+                            placeholder="123456789012345"
+                            className="h-12 font-mono"
+                        />
+                        <InputError message={errors.phone_number_id} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label
+                            htmlFor="access_token"
+                            className="text-sm font-semibold"
+                        >
+                            {t('Access token')}
+                        </Label>
+                        <Input
+                            id="access_token"
+                            name="access_token"
+                            {...SECRET_FIELD}
+                            placeholder={
+                                connection.has_access_token ? saved : 'EAAG…'
+                            }
+                            className={SECRET_CLASS}
+                        />
+                        <InputError message={errors.access_token} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label
+                            htmlFor="app_secret"
+                            className="text-sm font-semibold"
+                        >
+                            {t('App secret')}
+                        </Label>
+                        <Input
+                            id="app_secret"
+                            name="app_secret"
+                            {...SECRET_FIELD}
+                            placeholder={
+                                connection.signature_check
+                                    ? saved
+                                    : t('From App settings → Basic')
+                            }
+                            className={SECRET_CLASS}
+                        />
+                        <InputError message={errors.app_secret} />
+                    </div>
+                    <Button
+                        type="submit"
+                        disabled={processing}
+                        className="h-12 rounded-xl text-base font-bold"
+                    >
+                        {processing ? <Spinner /> : <KeyRound />}
+                        {t('Save and check')}
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                        {t(
+                            'Kept private: the keys are stored encrypted on this site only and are never shown again.',
+                        )}
+                    </p>
+                </>
+            )}
+        </Form>
+    );
+}
+
+/** What Meta said about our number, and the buttons to ask or change it. */
+function NumberCheck({ connection }: { connection: Connection }) {
+    const { check } = connection;
+
+    if (!connection.replies) {
+        return null;
+    }
+
+    return (
+        <div
+            className={cn(
+                'grid gap-3 rounded-2xl border-2 p-4',
+                !check
+                    ? 'border-border'
+                    : check.ok && check.here
+                      ? 'border-status-good/40 bg-status-good/[0.06]'
+                      : 'border-status-warning/40 bg-status-warning/[0.06]',
+            )}
+        >
+            {!check && (
+                <p className="text-sm text-muted-foreground">
+                    {t('Press Check to ask Meta whether the keys work.')}
+                </p>
+            )}
+            {check && !check.ok && (
+                <p className="flex items-start gap-2 text-sm font-semibold text-status-warning-text">
+                    <AlertTriangle
+                        className="mt-0.5 size-4 shrink-0"
+                        aria-hidden="true"
+                    />
+                    <span dir="auto">
+                        {t('Meta said: :error', { error: check.error ?? '' })}
+                    </span>
+                </p>
+            )}
+            {check?.ok && (
+                <>
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                        <BadgeCheck
+                            className="size-5 text-status-good-text"
+                            aria-hidden="true"
+                        />
+                        <span className="font-bold">
+                            <bdi dir="ltr">{check.number}</bdi>
+                        </span>
+                        {check.name && (
+                            <span className="text-muted-foreground">
+                                {check.name}
+                            </span>
+                        )}
+                    </p>
+                    {check.here ? (
+                        <p className="text-sm font-semibold text-status-good-text">
+                            {t(
+                                'Meta sends the messages for this number to this site.',
+                            )}
+                        </p>
+                    ) : (
+                        <p className="text-sm font-semibold text-status-warning-text">
+                            {check.sends_to
+                                ? t(
+                                      'Meta sends the messages for this number to another address:',
+                                  )
+                                : t(
+                                      'Meta has no address to send the messages for this number to yet.',
+                                  )}{' '}
+                            {check.sends_to && (
+                                <bdi
+                                    dir="ltr"
+                                    className="font-mono text-xs break-all"
+                                >
+                                    {check.sends_to}
+                                </bdi>
+                            )}
+                        </p>
+                    )}
+                </>
+            )}
+            {check && (
+                <p className="text-[11px] text-muted-foreground tabular-nums">
+                    {t('Checked :date, :time', {
+                        date: formatDayShort(check.checked_at.slice(0, 10)),
+                        time: formatTime(check.checked_at),
+                    })}
+                </p>
+            )}
+            {connection.can_manage && (
+                <div className="flex flex-wrap gap-2">
+                    <PostButton
+                        action={WhatsAppController.check.form()}
+                        variant="outline"
+                        className="h-11 rounded-xl bg-card font-semibold"
+                    >
+                        <RefreshCw />
+                        {t('Check')}
+                    </PostButton>
+                    {check?.ok && !check.here && (
+                        <PostButton
+                            action={WhatsAppController.receiveHere.form()}
+                            className="h-11 rounded-xl font-bold"
+                        >
+                            <PlugZap />
+                            {t('Send its messages to this site')}
+                        </PostButton>
+                    )}
+                </div>
+            )}
+        </div>
+    );
+}
+
 const setupSteps = [
     t(
         'Go to [developers.facebook.com/apps], create an app of type **Business** and add the **WhatsApp** product.',
     ),
     t(
-        'In **WhatsApp → API Setup**, note the **Phone number ID** and create an access token. For a token that does not expire, add a **System user** in Business Settings with the `whatsapp_business_messaging` permission.',
+        'In **WhatsApp → API Setup**, note the **Phone number ID** and create an access token. For a token that does not expire, add a **System user** in Business Settings with the `whatsapp_business_messaging` and `whatsapp_business_management` permissions.',
     ),
     t('In **App settings → Basic**, copy the **App secret**.'),
     t(
-        "Put the values in the app's `.env` file (below), then run `php artisan config:clear`.",
+        'Paste the three values into **Keys from Meta** on this page and press **Save and check**.',
     ),
     t(
         'In **WhatsApp → Configuration → Webhook**, paste the **Callback URL** and **Verify token** from this page and click **Verify and save**. Meta needs a public **https** address: on your own computer use a tunnel such as ngrok and use its URL + `/webhooks/whatsapp`.',
     ),
     t('Under **Webhook fields**, subscribe to **messages**.'),
+    t(
+        "A second site on the same Meta app (a test number for the dev site)? Save that number's keys on that site and press **Send its messages to this site** there.",
+    ),
     t(
         'Ask vendors to send `BROILER 20800 MAUND` and customers to send `ORDER BROILER 5 MAUND`, each from the number saved for them in the app.',
     ),
@@ -780,7 +1022,7 @@ export default function WhatsApp({
                                     ? t(
                                           'Ready to be verified by Meta with the token shown here.',
                                       )
-                                    : t('Set WHATSAPP_VERIFY_TOKEN in .env.')
+                                    : t('No verify token yet.')
                             }
                         />
                         <StatusRow
@@ -792,7 +1034,7 @@ export default function WhatsApp({
                                           'Only requests signed by Meta are accepted.',
                                       )
                                     : t(
-                                          'Set WHATSAPP_APP_SECRET so nobody else can post rates or orders to the webhook.',
+                                          'Add the App secret so nobody else can post rates or orders to the webhook.',
                                       )
                             }
                         />
@@ -806,10 +1048,13 @@ export default function WhatsApp({
                                           'Vendors and customers get a confirmation back on WhatsApp.',
                                       )
                                     : t(
-                                          'Add WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID to confirm rates and orders back to the sender.',
+                                          'Add the phone number ID and the access token to confirm rates and orders back to the sender.',
                                       )
                             }
                         />
+                        <li>
+                            <NumberCheck connection={connection} />
+                        </li>
                     </ul>
                     <div className="grid content-start gap-4">
                         <CopyField
@@ -876,24 +1121,33 @@ export default function WhatsApp({
                             </li>
                         ))}
                     </ol>
-                    <div className="grid content-start gap-2">
+                    <div className="grid content-start gap-3">
                         <p className="flex items-center gap-2 text-sm font-semibold">
-                            <ShieldCheck className="size-4 text-brand-orange" />
-                            {t('.env settings')}
+                            <KeyRound className="size-4 text-brand-orange" />
+                            {t('Keys from Meta')}
                         </p>
-                        <pre className="overflow-x-auto rounded-xl bg-brand-navy-deep p-4 font-mono text-[12.5px] leading-relaxed text-white/90 dark:bg-black/40">
-                            {[
-                                `WHATSAPP_VERIFY_TOKEN=${connection.verify_token || 'any-random-text'}`,
-                                'WHATSAPP_APP_SECRET=your-meta-app-secret',
-                                'WHATSAPP_ACCESS_TOKEN=your-access-token',
-                                'WHATSAPP_PHONE_NUMBER_ID=your-phone-number-id',
-                            ].join('\n')}
-                        </pre>
-                        <p className="text-xs text-muted-foreground">
-                            {t(
-                                'Keep these private. They are only stored in the .env file on your server.',
-                            )}
-                        </p>
+                        {connection.can_manage ? (
+                            <>
+                                <KeysForm connection={connection} />
+                                {(connection.replies ||
+                                    connection.signature_check) && (
+                                    <PostButton
+                                        action={WhatsAppController.disconnect.form()}
+                                        variant="ghost"
+                                        className="h-10 justify-self-start rounded-xl text-xs font-semibold text-muted-foreground"
+                                    >
+                                        <XCircle />
+                                        {t('Remove the saved keys')}
+                                    </PostButton>
+                                )}
+                            </>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {t(
+                                    'Only the owner can enter or change the keys.',
+                                )}
+                            </p>
+                        )}
                     </div>
                 </div>
             </Panel>

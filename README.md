@@ -228,21 +228,33 @@ and Urdu keywords and digits (`آرڈر`, `برائلر`, `من`, `کل`, `۵۲�
 
 ### Connecting WhatsApp (Meta Cloud API)
 
+Everything is done on the **WhatsApp** page of the app (owner only). Nothing has to be typed on the server.
+
 1. Create a Business app at https://developers.facebook.com/apps and add the WhatsApp product.
-2. Fill in `.env`, then run `php artisan config:clear`:
+2. Copy three values from Meta into **Keys from Meta** on the WhatsApp page and press **Save and check**:
 
-    | Key                        | Where it comes from                                                      |
-    | -------------------------- | ------------------------------------------------------------------------ |
-    | `WHATSAPP_VERIFY_TOKEN`    | Any secret text you choose                                               |
-    | `WHATSAPP_APP_SECRET`      | App settings → Basic → App secret (turns on signature checking)          |
-    | `WHATSAPP_ACCESS_TOKEN`    | WhatsApp → API Setup, or a System user token (optional: enables replies) |
-    | `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp → API Setup (optional: enables replies)                         |
+    | Value           | Where it comes from                                                                |
+    | --------------- | ---------------------------------------------------------------------------------- |
+    | Phone number ID | WhatsApp → API Setup                                                               |
+    | Access token    | WhatsApp → API Setup, or a System user token that does not expire (enables replies) |
+    | App secret      | App settings → Basic → App secret (turns on signature checking)                    |
 
-3. In WhatsApp → Configuration → Webhook, set the callback URL to
-   `https://<your-domain>/webhooks/whatsapp` with the same verify token, then subscribe to **messages**.
+    The keys are stored encrypted in the database and are never shown again. The page then shows the
+    number Meta knows for these keys and the address Meta sends its messages to.
+
+3. In WhatsApp → Configuration → Webhook, paste the **Callback URL** and **Verify token** shown on the page,
+   then subscribe to **messages**. The verify token is made by the app the first time the page is opened.
    Meta needs a public HTTPS URL. For local testing run `composer tunnel` in a second terminal
    (ngrok, limited by `ngrok-whatsapp.yml` so only `/webhooks/whatsapp` is reachable); the
    WhatsApp page then shows the public callback URL to copy.
+
+**Two sites on one Meta app** (the live site with the real number, the dev site with Meta's test number): a Meta
+app has one webhook address. Set it to the live site. On the dev site save the test number's keys and press
+**Send its messages to this site**: Meta then sends that one number's messages to the dev site. Each site only
+reads messages written to its own number, so a test message never becomes a real order.
+
+The older `.env` keys (`WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`,
+`WHATSAPP_PHONE_NUMBER_ID`) still work; a value saved on the page wins over the one in `.env`.
 
 Without Meta set up you can still try every template with the **Send a test message** box on the WhatsApp page.
 

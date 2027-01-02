@@ -298,6 +298,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('webhooks/{webhook}/test', [WebhookController::class, 'test'])->name('webhooks.test');
         Route::post('webhook-deliveries/{delivery}/retry', [WebhookController::class, 'retry'])->name('webhooks.retry');
 
+        // The keys that connect the WhatsApp page to Meta
+        Route::post('whatsapp/connection', [WhatsAppController::class, 'connect'])->name('whatsapp.connect');
+        Route::post('whatsapp/connection/check', [WhatsAppController::class, 'check'])->name('whatsapp.check');
+        Route::post('whatsapp/connection/receive-here', [WhatsAppController::class, 'receiveHere'])->name('whatsapp.receive-here');
+        Route::post('whatsapp/connection/remove', [WhatsAppController::class, 'disconnect'])->name('whatsapp.disconnect');
+
         Route::get('activity', [ActivityController::class, 'index'])->name('activity.index');
     });
 

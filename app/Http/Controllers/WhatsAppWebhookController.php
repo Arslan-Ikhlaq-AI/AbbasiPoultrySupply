@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Jobs\SendWhatsAppReply;
 use App\Services\WhatsApp\InboundMessageHandler;
 use App\Services\WhatsApp\WhatsAppClient;
+use App\Services\WhatsApp\WhatsAppSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -19,9 +20,11 @@ use Throwable;
  */
 class WhatsAppWebhookController extends Controller
 {
+    public function __construct(private readonly WhatsAppSettings $settings) {}
+
     public function verify(Request $request): Response
     {
-        $token = (string) config('services.whatsapp.verify_token');
+        $token = $this->settings->verifyToken();
 
         // PHP turns "hub.mode" into "hub_mode" when parsing the query string.
         $valid = $request->query('hub_mode') === 'subscribe'
@@ -42,6 +45,11 @@ class WhatsAppWebhookController extends Controller
         foreach ($request->input('entry', []) as $entry) {
             foreach ($entry['changes'] ?? [] as $change) {
                 $value = $change['value'] ?? [];
+
+                if (! $this->isForOurNumber($value)) {
+                    continue;
+                }
+
                 $names = [];
 
                 foreach ($value['contacts'] ?? [] as $contact) {
@@ -76,12 +84,27 @@ class WhatsAppWebhookController extends Controller
     }
 
     /**
+     * One Meta app can carry several numbers (a test number and the real one).
+     * Once our phone number ID is saved, messages written to any other number
+     * are left alone, so a test message never becomes a real order here.
+     *
+     * @param  array<string, mixed>  $value
+     */
+    private function isForOurNumber(array $value): bool
+    {
+        $ours = $this->settings->phoneNumberId();
+        $theirs = (string) ($value['metadata']['phone_number_id'] ?? '');
+
+        return $ours === '' || $theirs === '' || $ours === $theirs;
+    }
+
+    /**
      * Meta signs every request with the App Secret (X-Hub-Signature-256).
-     * Without WHATSAPP_APP_SECRET the check is skipped (the WhatsApp page warns about it).
+     * Without an app secret the check is skipped (the WhatsApp page warns about it).
      */
     private function hasValidSignature(Request $request): bool
     {
-        $secret = (string) config('services.whatsapp.app_secret');
+        $secret = $this->settings->appSecret();
 
         if ($secret === '') {
             return true;

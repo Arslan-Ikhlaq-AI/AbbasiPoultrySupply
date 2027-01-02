@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\WhatsApp\WhatsAppSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One copy per request, so the saved WhatsApp keys are read once.
+        $this->app->scoped(WhatsAppSettings::class);
     }
 
     /**
