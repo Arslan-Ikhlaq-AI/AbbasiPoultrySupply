@@ -91,6 +91,8 @@ type Message = {
     /** Why it was not saved, or a hint about the order that was made. */
     error: string | null;
     resolved: boolean;
+    /** Our reply to this message went out on WhatsApp. */
+    replied: boolean;
     rate: {
         rate: number;
         date: string;
@@ -111,6 +113,11 @@ type Connection = {
     verify_token: string;
     signature_check: boolean;
     replies: boolean;
+    /** Replies sent this month, and where the app stops so WhatsApp stays free. */
+    replies_sent: number;
+    reply_limit: number;
+    /** Replies Meta gives for free each month. */
+    free_replies: number;
     /** Only the owner may enter or change the keys. */
     can_manage: boolean;
     phone_number_id: string;
@@ -409,6 +416,12 @@ function MessageRow({ message }: { message: Message }) {
                     <span className="flex items-center gap-1 text-xs font-semibold text-status-good-text">
                         <Check className="size-3.5" aria-hidden="true" />
                         {t('Checked by a person')}
+                    </span>
+                )}
+                {message.replied && (
+                    <span className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
+                        <Send className="size-3.5" aria-hidden="true" />
+                        {t('Reply sent')}
                     </span>
                 )}
                 <span className="text-[11px] text-muted-foreground tabular-nums">
@@ -791,6 +804,70 @@ function KeysForm({ connection }: { connection: Connection }) {
     );
 }
 
+/**
+ * How many of the month's free replies are used. The app stops replying
+ * before Meta would charge, so WhatsApp never costs money.
+ */
+function ReplyUsage({ connection }: { connection: Connection }) {
+    const {
+        replies_sent: sent,
+        reply_limit: limit,
+        free_replies: free,
+    } = connection;
+    const full = sent >= limit;
+    const percent = limit > 0 ? Math.min(100, (sent / limit) * 100) : 100;
+
+    return (
+        <div
+            className={cn(
+                'grid gap-2 rounded-2xl border-2 p-4',
+                full
+                    ? 'border-status-warning/40 bg-status-warning/[0.06]'
+                    : 'border-border',
+            )}
+        >
+            <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm font-semibold">
+                <span>{t('Replies this month')}</span>
+                <span className="tabular-nums">
+                    {t(':sent of :limit', {
+                        sent: formatNumber(sent),
+                        limit: formatNumber(limit),
+                    })}
+                </span>
+            </p>
+            <div
+                className="h-2 overflow-hidden rounded-full bg-muted"
+                role="progressbar"
+                aria-label={t('Replies this month')}
+                aria-valuemin={0}
+                aria-valuemax={limit}
+                aria-valuenow={Math.min(sent, limit)}
+            >
+                <div
+                    className={cn(
+                        'h-full rounded-full',
+                        full ? 'bg-status-warning' : 'bg-status-good',
+                    )}
+                    style={{ width: `${percent}%` }}
+                />
+            </div>
+            <p className="text-xs text-muted-foreground">
+                {full
+                    ? t(
+                          'The free replies of this month are used. Rates and orders are still saved; replies start again next month.',
+                      )
+                    : t(
+                          'WhatsApp stays free: messages to you cost nothing, and Meta gives :free free replies a month. The app stops replying at :limit, so no bill can come.',
+                          {
+                              free: formatNumber(free),
+                              limit: formatNumber(limit),
+                          },
+                      )}
+            </p>
+        </div>
+    );
+}
+
 /** What Meta said about our number, and the buttons to ask or change it. */
 function NumberCheck({ connection }: { connection: Connection }) {
     const { check } = connection;
@@ -1052,6 +1129,9 @@ export default function WhatsApp({
                                       )
                             }
                         />
+                        <li>
+                            <ReplyUsage connection={connection} />
+                        </li>
                         <li>
                             <NumberCheck connection={connection} />
                         </li>

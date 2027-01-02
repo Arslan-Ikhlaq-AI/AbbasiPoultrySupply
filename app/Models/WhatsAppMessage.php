@@ -24,10 +24,11 @@ use Illuminate\Support\Carbon;
  * @property string|null $error
  * @property int|null $daily_rate_id
  * @property Carbon $received_at
+ * @property Carbon|null $replied_at when our reply went out on WhatsApp
  */
 #[Fillable([
     'wa_message_id', 'from_phone', 'contact_name', 'vendor_id', 'customer_id', 'body',
-    'source', 'kind', 'status', 'error', 'daily_rate_id', 'order_id', 'received_at', 'resolved_at',
+    'source', 'kind', 'status', 'error', 'daily_rate_id', 'order_id', 'received_at', 'resolved_at', 'replied_at',
 ])]
 class WhatsAppMessage extends Model
 {
@@ -39,6 +40,7 @@ class WhatsAppMessage extends Model
             'status' => WhatsAppMessageStatus::class,
             'received_at' => 'datetime',
             'resolved_at' => 'datetime',
+            'replied_at' => 'datetime',
         ];
     }
 

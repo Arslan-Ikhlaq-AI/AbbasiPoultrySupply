@@ -3115,5 +3115,10 @@
     "Keys removed. WhatsApp is disconnected from this site.": "کیز ہٹا دی گئیں۔ واٹس ایپ اس سائٹ سے منقطع ہے۔",
     "Add the phone number ID and the access token to finish connecting.": "جوڑنا مکمل کرنے کے لیے فون نمبر آئی ڈی اور ایکسیس ٹوکن شامل کریں۔",
     "Connected to :number. Messages come to this site.": ":number سے جڑ گیا۔ پیغامات اسی سائٹ پر آتے ہیں۔",
-    "Connected to :number, but its messages do not come to this site yet.": ":number سے جڑ گیا، لیکن اس کے پیغامات ابھی اس سائٹ پر نہیں آتے۔"
+    "Connected to :number, but its messages do not come to this site yet.": ":number سے جڑ گیا، لیکن اس کے پیغامات ابھی اس سائٹ پر نہیں آتے۔",
+    "Replies this month": "اس مہینے کے جوابات",
+    ":sent of :limit": ":limit میں سے :sent",
+    "The free replies of this month are used. Rates and orders are still saved; replies start again next month.": "اس مہینے کے مفت جوابات استعمال ہو چکے ہیں۔ ریٹ اور آرڈر پھر بھی محفوظ ہوتے ہیں؛ جوابات اگلے مہینے دوبارہ شروع ہوں گے۔",
+    "WhatsApp stays free: messages to you cost nothing, and Meta gives :free free replies a month. The app stops replying at :limit, so no bill can come.": "واٹس ایپ مفت رہتا ہے: آپ کو آنے والے پیغامات پر کوئی خرچ نہیں، اور Meta ہر مہینے :free جوابات مفت دیتا ہے۔ ایپ :limit پر جواب دینا روک دیتی ہے، اس لیے کوئی بل نہیں آ سکتا۔",
+    "Reply sent": "جواب بھیج دیا گیا"
 }

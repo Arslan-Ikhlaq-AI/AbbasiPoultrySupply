@@ -42,6 +42,9 @@ return [
         'access_token' => env('WHATSAPP_ACCESS_TOKEN'),
         'phone_number_id' => env('WHATSAPP_PHONE_NUMBER_ID'),
         'graph_version' => env('WHATSAPP_GRAPH_VERSION', 'v23.0'),
+        // Replies sent in one month before the app stops replying. Meta gives 1,000
+        // free a month for each number; staying under it keeps WhatsApp free.
+        'monthly_reply_limit' => env('WHATSAPP_MONTHLY_REPLY_LIMIT', 900),
         // Country code added to local numbers like 0300 1234567.
         'default_country_code' => env('WHATSAPP_DEFAULT_COUNTRY_CODE', '92'),
     ],

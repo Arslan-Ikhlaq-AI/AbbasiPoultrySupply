@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Vendor;
 use App\Models\WhatsAppMessage;
 use App\Services\WhatsApp\InboundMessageHandler;
+use App\Services\WhatsApp\ReplyAllowance;
 use App\Services\WhatsApp\WhatsAppClient;
 use App\Services\WhatsApp\WhatsAppSettings;
 use App\Support\PhoneNumber;
@@ -30,7 +31,7 @@ class WhatsAppController extends Controller
         private readonly WhatsAppClient $client,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, ReplyAllowance $allowance): Response
     {
         $present = fn (WhatsAppMessage $m) => [
             'id' => $m->id,
@@ -46,6 +47,7 @@ class WhatsAppController extends Controller
             'status' => $m->status->value,
             'error' => $m->error,
             'resolved' => $m->resolved_at !== null,
+            'replied' => $m->replied_at !== null,
             'rate' => $m->dailyRate ? [
                 'rate' => (float) $m->dailyRate->rate,
                 'date' => $m->dailyRate->rate_date,
@@ -94,6 +96,10 @@ class WhatsAppController extends Controller
                 'verify_token' => $this->settings->ensureVerifyToken(),
                 'signature_check' => $this->settings->has(WhatsAppSettings::APP_SECRET),
                 'replies' => $this->client->isConfigured(),
+                // Replies are free up to a number each month; the app stops before it.
+                'replies_sent' => $allowance->sentThisMonth(),
+                'reply_limit' => $allowance->limit(),
+                'free_replies' => ReplyAllowance::FREE_PER_MONTH,
                 // Only the owner may enter the keys. The secret ones never leave the server.
                 'can_manage' => (bool) $request->user()?->isAdmin(),
                 'phone_number_id' => $this->settings->phoneNumberId(),

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\SendWhatsAppReply;
 use App\Services\WhatsApp\InboundMessageHandler;
+use App\Services\WhatsApp\ReplyAllowance;
 use App\Services\WhatsApp\WhatsAppClient;
 use App\Services\WhatsApp\WhatsAppSettings;
 use Illuminate\Http\JsonResponse;
@@ -36,7 +37,7 @@ class WhatsAppWebhookController extends Controller
             : response('Verification failed', 403);
     }
 
-    public function receive(Request $request, InboundMessageHandler $handler, WhatsAppClient $client): JsonResponse
+    public function receive(Request $request, InboundMessageHandler $handler, WhatsAppClient $client, ReplyAllowance $allowance): JsonResponse
     {
         if (! $this->hasValidSignature($request)) {
             return response()->json(['error' => 'Invalid signature'], 401);
@@ -69,8 +70,10 @@ class WhatsAppWebhookController extends Controller
 
                         $reply = $log->wasRecentlyCreated ? $handler->replyFor($log) : null;
 
-                        if ($reply !== null && $client->isConfigured()) {
-                            SendWhatsAppReply::dispatchAfterResponse($log->from_phone, $reply);
+                        // The rate or order is saved either way. The reply is skipped once the
+                        // free replies of the month are used, so WhatsApp never costs money.
+                        if ($reply !== null && $client->isConfigured() && $allowance->hasRoom()) {
+                            SendWhatsAppReply::dispatchAfterResponse($log->from_phone, $reply, $log->id);
                         }
                     } catch (Throwable $e) {
                         // Keep going: one bad message must not make Meta retry the whole batch.

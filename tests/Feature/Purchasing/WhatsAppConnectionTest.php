@@ -3,13 +3,17 @@
 namespace Tests\Feature\Purchasing;
 
 use App\Enums\UserRole;
+use App\Enums\WhatsAppMessageStatus;
 use App\Jobs\SendWhatsAppReply;
 use App\Models\AppSetting;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Models\WhatsAppMessage;
+use App\Services\WhatsApp\ReplyAllowance;
 use App\Services\WhatsApp\WhatsAppSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
@@ -249,6 +253,68 @@ class WhatsAppConnectionTest extends TestCase
         Http::assertSent(fn (HttpRequest $request) => $request->url() === 'https://graph.facebook.com/v23.0/1234567890/messages'
             && $request->hasHeader('Authorization', 'Bearer saved-token')
             && $request['to'] === '923001234567');
+    }
+
+    public function test_a_reply_that_went_out_is_marked_and_counted(): void
+    {
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.R']]])]);
+        $this->settings()->save(['phone_number_id' => '1234567890', 'access_token' => 'token']);
+        Vendor::factory()->create(['phone' => '923001234567']);
+
+        $this->postJson('/webhooks/whatsapp', $this->payload('923001234567', 'RATE 520', '1234567890'))->assertOk();
+
+        $this->assertNotNull(WhatsAppMessage::sole()->replied_at);
+        $this->assertSame(1, app(ReplyAllowance::class)->sentThisMonth());
+
+        $this->actingAs(User::factory()->create())
+            ->get(route('whatsapp.index'))
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('connection.replies_sent', 1)
+                ->where('connection.reply_limit', 900)
+                ->where('connection.free_replies', 1000)
+                ->where('messages.0.replied', true));
+    }
+
+    public function test_replies_stop_before_the_free_replies_of_the_month_run_out(): void
+    {
+        $this->travelTo(Carbon::parse('2027-01-15 10:00', config('app.timezone')));
+        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.R']]])]);
+        config(['services.whatsapp.monthly_reply_limit' => 2]);
+        $this->settings()->save(['phone_number_id' => '1234567890', 'access_token' => 'token']);
+        Vendor::factory()->create(['phone' => '923001234567']);
+
+        $replied = fn (Carbon $at) => WhatsAppMessage::create([
+            'from_phone' => '923001234567',
+            'body' => 'RATE 500',
+            'source' => 'webhook',
+            'status' => WhatsAppMessageStatus::Saved,
+            'received_at' => $at,
+            'replied_at' => $at,
+        ]);
+
+        // One reply this month and two last month: still room for one more.
+        $replied(Carbon::now()->subDay());
+        $replied(Carbon::now()->subMonth());
+        $replied(Carbon::now()->subMonth());
+        $this->assertTrue(app(ReplyAllowance::class)->hasRoom());
+
+        // The second reply of the month uses up the allowance.
+        $replied(Carbon::now()->subHour());
+        $this->assertFalse(app(ReplyAllowance::class)->hasRoom());
+
+        $this->postJson('/webhooks/whatsapp', $this->payload('923001234567', 'RATE 520', '1234567890'))->assertOk();
+
+        // The rate is saved as always; only the reply is skipped.
+        $this->assertDatabaseCount('daily_rates', 1);
+        $this->assertNull(WhatsAppMessage::query()->latest('id')->firstOrFail()->replied_at);
+        Http::assertNothingSent();
+    }
+
+    public function test_the_reply_limit_can_never_be_set_above_the_free_replies(): void
+    {
+        config(['services.whatsapp.monthly_reply_limit' => 5000]);
+
+        $this->assertSame(ReplyAllowance::FREE_PER_MONTH, app(ReplyAllowance::class)->limit());
     }
 
     public function test_the_saved_keys_can_be_removed(): void

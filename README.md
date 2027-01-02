@@ -256,6 +256,18 @@ reads messages written to its own number, so a test message never becomes a real
 The older `.env` keys (`WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`,
 `WHATSAPP_PHONE_NUMBER_ID`) still work; a value saved on the page wins over the one in `.env`.
 
+### What WhatsApp costs
+
+Nothing, for the way this app uses it (Meta's pricing, checked on 2 January 2027):
+
+- Messages people send to the business are never charged.
+- Replies inside the 24-hour window are free up to **1,000 a month for each number**. The app counts its replies
+  and stops replying at 900 in a month (`WHATSAPP_MONTHLY_REPLY_LIMIT`, never above 1,000). Rates and orders are
+  still saved; only the "saved" reply is skipped until the next month. The WhatsApp page shows the count.
+- The app never sends template messages, which are the paid kind.
+- Do not add a payment card to the WhatsApp account in Meta. Without one Meta cannot bill: past the free replies
+  it simply stops delivering them.
+
 Without Meta set up you can still try every template with the **Send a test message** box on the WhatsApp page.
 
 Replies ("rate saved", "order received") are sent inside WhatsApp's 24-hour reply window, so they need no

@@ -1,1 +1,0 @@
-import{l as e}from"./wayfinder-BF3WDREx.js";var t=[{value:`cash`,label:e(`Cash`)},{value:`easypaisa`,label:e(`Easypaisa`)},{value:`jazzcash`,label:e(`JazzCash`)},{value:`bank`,label:e(`Bank transfer`)},{value:`cheque`,label:e(`Cheque`)}],n=e=>e.filter(e=>e.value!==`online`);export{n,t};
