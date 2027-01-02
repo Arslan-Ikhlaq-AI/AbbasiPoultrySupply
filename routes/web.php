@@ -43,6 +43,9 @@ use Illuminate\Support\Facades\Route;
 // and each person who logs in lands on their own home page (see HomeController).
 Route::get('/', HomeController::class)->name('home');
 
+// Public: Meta asks for this address before WhatsApp can go live.
+Route::view('privacy', 'public.privacy')->name('privacy');
+
 // Form links: each vendor and customer has their own link, sent to them on WhatsApp.
 // No login: the secret token in the link says who is filling the form.
 Route::middleware('throttle:30,1')->where(['token' => '[A-Za-z0-9]{20,40}'])->group(function () {
