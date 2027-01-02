@@ -87,6 +87,10 @@ class InboundMessageHandler
      */
     public function replyFor(WhatsAppMessage $message): ?string
     {
+        if ($message->from_phone === '') {
+            return null; // No number to reply to.
+        }
+
         $isCustomer = $message->kind === 'order' || ($message->customer_id !== null && $message->vendor_id === null);
 
         return match ($message->status) {
@@ -118,6 +122,20 @@ class InboundMessageHandler
 
     private function process(WhatsAppMessage $log, string $type): void
     {
+        // WhatsApp lets people hide their number behind a username. Without a number we
+        // cannot tell who it is, and must never save them all as one customer.
+        if ($log->from_phone === '') {
+            $this->mark(
+                $log,
+                $type !== 'text' || MessageText::hasDigits($log->body) || $this->orders->mentionsOrder($log->body)
+                    ? WhatsAppMessageStatus::NeedsReview
+                    : WhatsAppMessageStatus::UnknownVendor,
+                'This person hides their phone number on WhatsApp, so the app cannot tell who it is.',
+            );
+
+            return;
+        }
+
         $vendor = Vendor::query()->where('phone', $log->from_phone)->first();
         $customer = Customer::query()->where('phone', $log->from_phone)->first();
 

@@ -54,7 +54,14 @@ class WhatsAppWebhookController extends Controller
                 $names = [];
 
                 foreach ($value['contacts'] ?? [] as $contact) {
-                    $names[(string) ($contact['wa_id'] ?? '')] = $contact['profile']['name'] ?? null;
+                    $name = $contact['profile']['name'] ?? $contact['profile']['username'] ?? null;
+
+                    // People who hide their number come with a user_id only.
+                    foreach (['wa_id', 'user_id'] as $key) {
+                        if (filled($contact[$key] ?? null)) {
+                            $names[(string) $contact[$key]] = $name;
+                        }
+                    }
                 }
 
                 foreach ($value['messages'] ?? [] as $message) {
@@ -65,7 +72,7 @@ class WhatsAppWebhookController extends Controller
                             type: (string) ($message['type'] ?? 'text'),
                             waMessageId: $message['id'] ?? null,
                             sentAt: isset($message['timestamp']) ? Carbon::createFromTimestamp((int) $message['timestamp']) : null,
-                            contactName: $names[$message['from'] ?? ''] ?? null,
+                            contactName: $names[$message['from'] ?? $message['from_user_id'] ?? ''] ?? null,
                         );
 
                         $reply = $log->wasRecentlyCreated ? $handler->replyFor($log) : null;

@@ -243,6 +243,30 @@ class WhatsAppConnectionTest extends TestCase
         $this->assertDatabaseCount('daily_rates', 1);
     }
 
+    public function test_people_who_hide_their_number_are_never_saved_as_a_customer(): void
+    {
+        Http::fake();
+        $this->settings()->save(['phone_number_id' => '1234567890', 'access_token' => 'token']);
+
+        foreach (['A', 'B'] as $who) {
+            $payload = $this->payload('x', 'ORDER BROILER 5 MAUND', '1234567890');
+            $value = &$payload['entry'][0]['changes'][0]['value'];
+            $value['contacts'] = [['profile' => ['name' => "Person {$who}", 'username' => '@p'], 'user_id' => "PK.{$who}"]];
+            unset($value['messages'][0]['from']);
+            $value['messages'][0]['from_user_id'] = "PK.{$who}";
+            $value['messages'][0]['id'] = "wamid.{$who}";
+            unset($value);
+
+            $this->postJson('/webhooks/whatsapp', $payload)->assertOk();
+        }
+
+        $this->assertDatabaseCount('customers', 0);
+        $this->assertDatabaseCount('orders', 0);
+        $this->assertSame(['Person A', 'Person B'], WhatsAppMessage::query()->orderBy('id')->pluck('contact_name')->all());
+        $this->assertSame(2, WhatsAppMessage::query()->where('status', WhatsAppMessageStatus::NeedsReview)->count());
+        Http::assertNothingSent();
+    }
+
     public function test_replies_are_sent_with_the_saved_keys(): void
     {
         Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.R']]])]);

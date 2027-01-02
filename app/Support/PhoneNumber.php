@@ -38,6 +38,10 @@ class PhoneNumber
     /** "923001234567" -> "+92 300 1234567" */
     public static function display(string $digits): string
     {
+        if ($digits === '') {
+            return __('Number hidden');
+        }
+
         if (str_starts_with($digits, '92') && strlen($digits) === 12) {
             return '+92 '.substr($digits, 2, 3).' '.substr($digits, 5);
         }

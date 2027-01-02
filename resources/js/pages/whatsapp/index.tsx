@@ -285,23 +285,25 @@ function ReviewCard({ message }: { message: Message }) {
                         </Link>
                     </Button>
                 )}
-                <Button
-                    asChild
-                    variant="outline"
-                    className={cn(
-                        'h-11 rounded-xl bg-card font-semibold',
-                        whatsappGreen,
-                    )}
-                >
-                    <a
-                        href={`https://wa.me/${message.from_phone}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                {message.from_phone !== '' && (
+                    <Button
+                        asChild
+                        variant="outline"
+                        className={cn(
+                            'h-11 rounded-xl bg-card font-semibold',
+                            whatsappGreen,
+                        )}
                     >
-                        <MessageCircle />
-                        {t('Reply on WhatsApp')}
-                    </a>
-                </Button>
+                        <a
+                            href={`https://wa.me/${message.from_phone}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            <MessageCircle />
+                            {t('Reply on WhatsApp')}
+                        </a>
+                    </Button>
+                )}
                 <PostButton
                     action={WhatsAppController.resolve.form(message.id)}
                     className="ms-auto h-12 rounded-xl bg-status-good px-6 text-base font-bold text-white hover:bg-status-good/90"

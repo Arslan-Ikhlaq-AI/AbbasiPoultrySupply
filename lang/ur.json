@@ -3224,5 +3224,6 @@
     "Backup saved: :days day(s) in :folder": "بیک اپ محفوظ ہو گیا: :days دن، :folder میں",
     "Nothing was added or changed in these days.": "ان دنوں میں کچھ شامل یا تبدیل نہیں ہوا۔",
     "The file :file does not belong in a backup of this system.": "فائل :file اس سسٹم کے بیک اپ کی نہیں۔",
-    "Sale saved: :name, Rs :amount.": "فروخت محفوظ ہو گئی: :name، Rs :amount۔"
+    "Sale saved: :name, Rs :amount.": "فروخت محفوظ ہو گئی: :name، Rs :amount۔",
+    "Number hidden": "نمبر چھپا ہوا ہے"
 }
