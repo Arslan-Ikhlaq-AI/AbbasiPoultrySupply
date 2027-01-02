@@ -14,6 +14,7 @@ use App\Http\Controllers\DaySheetController;
 use App\Http\Controllers\DaySummaryController;
 use App\Http\Controllers\DeliveryRouteController;
 use App\Http\Controllers\DriverController;
+use App\Http\Controllers\DriverSheetController;
 use App\Http\Controllers\ExpenseController;
 use App\Http\Controllers\FleetController;
 use App\Http\Controllers\FormLinks\CustomerOrderFormController;
@@ -150,6 +151,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // 4. Drivers and vehicles: who we have, and who drives what today
         Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
+        // Every driver's pickups and deliveries of a day on paper, for when there is no internet.
+        Route::get('assignments/pdf', [DriverSheetController::class, 'day'])->name('assignments.pdf');
         // Every trip of every day, running or ended.
         Route::get('trips', [TripController::class, 'index'])->name('trips.index');
         Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');
@@ -222,6 +225,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // The accountant's day: yesterday's deliveries customer by customer, what was
         // paid to the driver, what is still due, and everyone else who still owes.
         Route::get('collections', [CollectionController::class, 'index'])->name('collections.index');
+        Route::get('collections/pdf', [CollectionController::class, 'pdf'])->name('collections.pdf');
         // The customer called: some birds were dead. They come off the bill of that delivery.
         Route::post('orders/{order}/dead', [OrderController::class, 'dead'])->name('orders.dead');
 
@@ -323,6 +327,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // The driver's own screen (same data and actions as the mobile API).
     Route::middleware('allow:driver,operations')->prefix('driver')->name('driver.')->group(function () {
         Route::get('/', [DriverController::class, 'index'])->name('index');
+        Route::get('pdf', [DriverSheetController::class, 'mine'])->name('pdf');
         Route::post('pickups/{item}/collect', [DriverController::class, 'collect'])->name('collect');
         Route::post('pickups/{item}/guarantee', [DriverController::class, 'finishGuarantee'])->name('guarantee');
         Route::post('orders/{order}/start', [DriverController::class, 'start'])->name('start');

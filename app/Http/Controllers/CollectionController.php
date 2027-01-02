@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Enums\PaymentMethod;
 use App\Http\Controllers\Concerns\WorksWithDates;
 use App\Services\CollectionService;
+use App\Support\PdfDownload;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -33,5 +35,16 @@ class CollectionController extends Controller
             ...$collections->day($date),
             'methods' => collect(PaymentMethod::cases())->map(fn (PaymentMethod $m) => ['value' => $m->value, 'label' => $m->label()]),
         ]);
+    }
+
+    /**
+     * The same list on paper, for when there is no internet. Made before the
+     * drivers go out it also has what is still to be delivered that day.
+     */
+    public function pdf(Request $request, CollectionService $collections): HttpResponse
+    {
+        $date = $this->dateFrom($request);
+
+        return PdfDownload::make('pdf.collections', $collections->sheet($date), __('Munshi collection list'), "munshi-collection-{$date}.pdf");
     }
 }

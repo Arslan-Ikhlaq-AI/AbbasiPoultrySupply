@@ -34,6 +34,7 @@ import type { DeadBirdsTarget } from '@/components/orders/dead-birds-dialog';
 import { daysAgoLabel, formatDate } from '@/components/payments/format';
 import { PaymentDialog } from '@/components/payments/payment-dialog';
 import type { PaymentTarget } from '@/components/payments/payment-dialog';
+import { DayPdfs } from '@/components/reports/day-pdfs';
 import { PRINT_CSS } from '@/components/reports/print-css';
 import {
     Money,
@@ -250,14 +251,17 @@ export default function Collections({
                 'The deliveries of the day, customer by customer: what was paid to the driver, what is still due, and what is receivable from before. Below them, every other customer with a receivable.',
             )}
             actions={
-                <Button
-                    variant="outline"
-                    onClick={() => window.print()}
-                    className="h-11 rounded-xl font-semibold print:hidden"
-                >
-                    <Printer />
-                    {t('Print list')}
-                </Button>
+                <div className="flex flex-wrap gap-2 print:hidden">
+                    <DayPdfs date={nav.date} />
+                    <Button
+                        variant="outline"
+                        onClick={() => window.print()}
+                        className="h-11 rounded-xl font-semibold"
+                    >
+                        <Printer />
+                        {t('Print list')}
+                    </Button>
+                </div>
             }
         >
             <style>{PRINT_CSS}</style>

@@ -142,6 +142,77 @@ class CollectionService
     }
 
     /**
+     * The list of a day for the PDF: everything day() has, and the orders of that
+     * day still to be delivered, with what the bill should be. A customer who only
+     * waits for a delivery comes under "coming", with what they owe from before.
+     *
+     * @return array<string, mixed>
+     */
+    public function sheet(string $date): array
+    {
+        $day = $this->day($date);
+
+        $open = Order::query()
+            ->with(['items' => fn ($q) => $q->orderBy('id'), 'trip.driver:id,name'])
+            ->where('delivery_date', $date)
+            ->whereIn('status', OrderStatus::open())
+            ->orderBy('id')
+            ->get()
+            ->groupBy('customer_id')
+            ->map(fn (Collection $orders) => $orders->map(fn (Order $order) => [
+                'number' => $order->number(),
+                'driver' => $order->trip?->driver?->name,
+                'note' => $order->note,
+                'expected' => $order->estimatedAmount(),
+                'items' => $order->items->map(fn (OrderItem $item) => [
+                    'poultry_type' => $item->poultry_type->value,
+                    'quantity' => (float) $item->quantity,
+                    'kg_per_maund' => (float) $item->kg_per_maund,
+                    'rate' => $item->rate === null ? null : $item->netRate(),
+                ])->all(),
+            ])->values()->all());
+
+        $withOpen = function (array $block) use ($open): array {
+            $orders = $open[$block['customer']['id']] ?? [];
+
+            return [...$block, 'open' => $orders, 'expected' => round(array_sum(array_column($orders, 'expected')), 2)];
+        };
+
+        /** @var list<array<string, mixed>> $deliveredBlocks */
+        $deliveredBlocks = $day['delivered'];
+        /** @var list<array<string, mixed>> $otherBlocks */
+        $otherBlocks = $day['others'];
+
+        $delivered = collect($deliveredBlocks)->map($withOpen);
+        $others = collect($otherBlocks)->keyBy('customer.id');
+
+        $coming = Customer::query()
+            ->withBalance()
+            ->byRoute()
+            ->whereIn('id', $open->keys()->diff($delivered->pluck('customer.id')))
+            ->get()
+            // Whoever owes nothing has no block yet.
+            ->map(fn (Customer $c) => $withOpen($others[$c->id] ?? [...$this->customerBlock($c, 0.0, collect()), 'last_delivery' => null]))
+            ->values();
+        $others = $others->except($coming->pluck('customer.id')->all())->map($withOpen)->values();
+
+        return [
+            ...$day,
+            'delivered' => $delivered->all(),
+            'coming' => $coming->all(),
+            'others' => $others->all(),
+            'totals' => [
+                ...$day['totals'],
+                'others' => $others->count(),
+                'others_outstanding' => round((float) $others->sum('balance'), 2),
+                'expected' => round((float) $delivered->sum('expected') + (float) $coming->sum('expected'), 2),
+                'coming' => $coming->count(),
+                'coming_outstanding' => round((float) $coming->sum(fn (array $c) => max(0, $c['balance'])), 2),
+            ],
+        ];
+    }
+
+    /**
      * @param  Collection<int, array<string, mixed>>  $unpaid  other deliveries not fully paid
      * @return array<string, mixed>
      */

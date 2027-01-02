@@ -10,6 +10,7 @@ import {
     PostButton,
 } from '@/components/app';
 import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
+import { DayPdfs } from '@/components/reports/day-pdfs';
 import { HandoverDialog } from '@/components/fleet/handover-dialog';
 import { SaleDialog } from '@/components/fleet/sale-dialog';
 import { ShareOrdersDialog } from '@/components/fleet/share-orders-dialog';
@@ -159,6 +160,7 @@ export default function Assignments({
                 href={(date) => assignmentsIndex.url({ query: { date } })}
                 todayLabel={t("Today's trips")}
             />
+            <DayPdfs date={nav.date} />
 
             {hasUnassigned && (
                 <UnassignedPanel

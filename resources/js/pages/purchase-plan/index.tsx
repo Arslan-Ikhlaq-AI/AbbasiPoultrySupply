@@ -19,6 +19,7 @@ import { PlanOrders } from '@/components/purchasing/plan-orders';
 import { PlanCollect, PlanGive } from '@/components/purchasing/plan-pickups';
 import { StepSection, StepStrip } from '@/components/purchasing/plan-step';
 import type { PlanStep, StepState } from '@/components/purchasing/plan-step';
+import { DayPdfs } from '@/components/reports/day-pdfs';
 import { t } from '@/lib/i18n';
 import type { PoultryType } from '@/lib/poultry';
 import { index as purchasePlanIndex } from '@/routes/purchase-plan';
@@ -170,11 +171,16 @@ export default function PurchasePlan({
                 'Three steps: buy from vendors, give to a driver, collect.',
             )}
             actions={
-                <DateStepper
-                    {...nav}
-                    href={(d) => purchasePlanIndex.url({ query: { date: d } })}
-                    className="w-full sm:w-auto"
-                />
+                <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
+                    <DateStepper
+                        {...nav}
+                        href={(d) =>
+                            purchasePlanIndex.url({ query: { date: d } })
+                        }
+                        className="w-full sm:w-auto"
+                    />
+                    <DayPdfs date={nav.date} className="w-full sm:w-auto" />
+                </div>
             }
         >
             <PlanOrders

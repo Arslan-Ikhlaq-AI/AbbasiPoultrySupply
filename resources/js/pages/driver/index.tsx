@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     CalendarCheck,
+    Download,
     Flag,
     PartyPopper,
     RefreshCw,
@@ -50,7 +51,7 @@ import { formatQty, formatQtyLong } from '@/lib/poultry';
 import { isOpenOrder, tripStops, truckPlace } from '@/lib/trip-route';
 import { cn } from '@/lib/utils';
 import { index as assignmentsIndex } from '@/routes/assignments';
-import { index as driverIndex } from '@/routes/driver';
+import { index as driverIndex, pdf as driverPdf } from '@/routes/driver';
 import type { Order, Pickup, Trip, TripTransfer } from '@/types/app';
 
 /** One trip with what was sent to the driver for it. */
@@ -207,6 +208,17 @@ export default function DriverTasks({ date, trips, trip_ended: ended }: Props) {
             )}
 
             <TaskHeader trip={trip} date={trip.date} summary={summary} />
+
+            <Button
+                asChild
+                variant="outline"
+                className="h-12 w-full rounded-xl text-base font-semibold"
+            >
+                <a href={driverPdf.url({ query: { date } })} download>
+                    <Download className="size-5" />
+                    {t('Download PDF')}
+                </a>
+            </Button>
 
             <Segmented
                 label={t('Show')}
