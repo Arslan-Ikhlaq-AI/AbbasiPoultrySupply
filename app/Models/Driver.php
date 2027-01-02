@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasBackupId;
 use App\Support\PhoneNumber;
 use Database\Factories\DriverFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -24,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['name', 'phone', 'user_id', 'license_number', 'notes', 'is_active'])]
 class Driver extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<DriverFactory> */
     use HasFactory;
 

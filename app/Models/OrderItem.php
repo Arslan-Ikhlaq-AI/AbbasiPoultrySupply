@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PoultryType;
 use App\Enums\Unit;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -24,6 +25,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['order_id', 'poultry_type', 'quantity', 'kg_per_maund', 'rate', 'discount', 'delivered_quantity', 'dead_quantity', 'manual_dead_amount', 'amount'])]
 class OrderItem extends Model
 {
+    use HasBackupId;
+
     protected $attributes = ['kg_per_maund' => Unit::DELIVERY_KG_PER_MAUND, 'amount' => 0, 'discount' => 0, 'dead_quantity' => 0];
 
     protected function casts(): array

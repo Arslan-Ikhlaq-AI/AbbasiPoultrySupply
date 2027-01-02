@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['amount_date', 'kind', 'amount', 'note', 'set_by', 'set_at'])]
 class CashEntry extends Model
 {
+    use HasBackupId;
+
     protected function casts(): array
     {
         return [

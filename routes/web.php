@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AssignmentController;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\BulkPurchaseController;
 use App\Http\Controllers\CashController;
 use App\Http\Controllers\CollectionController;
@@ -158,6 +159,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('assignments/{trip}/transfers', [AssignmentController::class, 'storeTransfer'])->name('assignments.transfers.store');
         Route::post('transfers/{transfer}/receive', [AssignmentController::class, 'receiveTransfer'])->name('transfers.receive');
         Route::post('transfers/{transfer}/cancel', [AssignmentController::class, 'cancelTransfer'])->name('transfers.cancel');
+        // Sold from the vehicle on the way, to a regular customer or somebody new (as in the driver's app).
+        Route::get('assignments/{trip}/sales', [AssignmentController::class, 'saleOptions'])->name('assignments.sales.options');
+        Route::post('assignments/{trip}/sales', [AssignmentController::class, 'sell'])->name('assignments.sales.store');
         Route::post('assignments/repeat', [AssignmentController::class, 'repeat'])->name('assignments.repeat');
         Route::post('assignments/end-finished', [AssignmentController::class, 'endFinished'])->name('assignments.end-finished');
         Route::put('assignments/{trip}', [AssignmentController::class, 'update'])->name('assignments.update');
@@ -305,6 +309,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('whatsapp/connection/remove', [WhatsAppController::class, 'disconnect'])->name('whatsapp.disconnect');
 
         Route::get('activity', [ActivityController::class, 'index'])->name('activity.index');
+
+        // Backup & import: the work of each day in its own folder, and putting such folders into this system.
+        Route::get('backup', [BackupController::class, 'index'])->name('backup.index');
+        Route::post('backup', [BackupController::class, 'store'])->name('backup.store');
+        Route::get('backup/download', [BackupController::class, 'download'])->name('backup.download');
+        Route::post('backup/import', [BackupController::class, 'import'])->name('backup.import');
     });
 
     // The driver's own screen (same data and actions as the mobile API).

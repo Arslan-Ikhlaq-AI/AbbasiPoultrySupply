@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ExpenseStatus;
 use App\Enums\PaymentMethod;
+use App\Models\Concerns\HasBackupId;
 use Database\Factories\ExpenseFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -30,6 +31,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['expense_date', 'name', 'reason', 'driver_id', 'amount', 'paid_amount', 'method', 'created_by'])]
 class Expense extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<ExpenseFactory> */
     use HasFactory;
 

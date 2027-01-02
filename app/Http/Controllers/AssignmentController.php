@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Enums\PickupStatus;
 use App\Enums\StockMovementType;
 use App\Enums\TransferStatus;
 use App\Http\Controllers\Concerns\GivesWork;
 use App\Http\Controllers\Concerns\WorksWithDates;
+use App\Http\Requests\DriverOrderRequest;
 use App\Http\Requests\EndTripRequest;
 use App\Http\Requests\SharePlanRequest;
 use App\Http\Requests\StockQuantityRequest;
@@ -27,6 +29,8 @@ use App\Models\StockMovement;
 use App\Models\Trip;
 use App\Models\TripTransfer;
 use App\Models\Vehicle;
+use App\Services\DriverSaleService;
+use App\Services\DriverTaskService;
 use App\Services\OrderCoverService;
 use App\Services\OrderService;
 use App\Services\PurchasePlanService;
@@ -282,6 +286,48 @@ class AssignmentController extends Controller
         $this->toast($result['left'] > 0
             ? __(':count order(s) given. :left did not fit in any vehicle.', ['count' => $result['orders'], 'left' => $result['left']])
             : __(':count order(s) given to the drivers.', ['count' => $result['orders']]), $result['left'] > 0 ? 'warning' : 'success');
+
+        return back();
+    }
+
+    /**
+     * Sold on the way: the regular customers to choose from and the day's rates
+     * (the same list the driver's app gets).
+     */
+    public function saleOptions(Request $request, Trip $trip, DriverTaskService $tasks, DriverSaleService $sales): JsonResponse
+    {
+        $tasks->authorizeSale($request->user(), $trip);
+
+        return response()->json($sales->options($trip));
+    }
+
+    /**
+     * Sold and handed over from the vehicle on the way, typed in at the office:
+     * to a regular customer or somebody new. Saved as delivered, with the money
+     * received, exactly as when the driver does it in the app.
+     */
+    public function sell(DriverOrderRequest $request, Trip $trip, DriverTaskService $tasks, DriverSaleService $sales): RedirectResponse
+    {
+        $tasks->authorizeSale($request->user(), $trip);
+
+        $order = $sales->sell(
+            $trip,
+            (string) $request->validated('client_ref'),
+            fn (): Customer => $request->validated('customer_id') !== null
+                ? Customer::query()->findOrFail((int) $request->validated('customer_id'))
+                : $sales->randomCustomer((string) $request->validated('customer.name'), (string) $request->validated('customer.phone')),
+            $request->items(),
+            (float) $request->validated('amount_collected'),
+            PaymentMethod::tryFrom((string) $request->validated('method')) ?? PaymentMethod::Cash,
+            $request->validated('bill_amount') === null ? null : (float) $request->validated('bill_amount'),
+            $request->validated('note'),
+            $request->user(),
+        );
+
+        $this->toast(__('Sale saved: :name, Rs :amount.', [
+            'name' => $order->customer->name,
+            'amount' => number_format((float) $order->total_amount),
+        ]));
 
         return back();
     }

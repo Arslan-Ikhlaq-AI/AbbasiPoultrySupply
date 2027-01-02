@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasBackupId;
 use App\Models\Concerns\HasFormLink;
 use App\Support\PhoneNumber;
 use Database\Factories\VendorFactory;
@@ -35,6 +36,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['name', 'kind', 'contact_person', 'phone', 'location', 'notes', 'opening_balance', 'is_active'])]
 class Vendor extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<VendorFactory> */
     use HasFactory;
 

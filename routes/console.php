@@ -14,3 +14,8 @@ Artisan::command('inspire', function () {
 */
 Schedule::command('app:backup')->dailyAt('02:00');
 Schedule::command('webhooks:retry')->everyFiveMinutes()->withoutOverlapping();
+
+// The local (offline) copy saves the work of the day into the backup folder by itself.
+if (config('backup.local')) {
+    Schedule::command('backup:days')->cron('*/'.min(59, (int) config('backup.every_minutes')).' * * * *')->withoutOverlapping();
+}

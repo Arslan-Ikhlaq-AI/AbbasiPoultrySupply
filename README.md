@@ -147,6 +147,12 @@ composer run dev
 This starts the PHP server, queue worker, log tail and Vite together.
 Open the URL printed by the `server` process (http://localhost:8001 with the current `.env`).
 
+### Working without internet (the local copy)
+
+The same system can run on one Windows computer in the office, on SQLite, with no internet. It saves the work
+of each day into a backup folder (one folder per day), and the live system imports that folder on
+**Setup → Backup & import**. Step by step: [docs/LOCAL-SETUP.md](docs/LOCAL-SETUP.md).
+
 ### Demo data (optional)
 
 One complete working day plus yesterday: vendors, rates, customers, drivers, a purchase plan, orders (typed
@@ -157,6 +163,18 @@ php artisan db:seed --class=DemoDataSeeder
 ```
 
 It adds `manager@`, `munshi@` and `driver@abbasipoultrysupply.com` (password `password`) to try the roles.
+
+## Branches
+
+| Branch        | For                                                       |
+| ------------- | --------------------------------------------------------- |
+| `dev`         | The dev site. New work goes here first, to try it.        |
+| `main`        | The live app.                                             |
+| `local-setup` | The Windows computer that works without internet.         |
+
+All three hold the same code; only the `.env` file on each machine differs (`LOCAL_COPY=true` on the Windows
+computer). Move work in this order: `dev` → `main` → `local-setup`. Keep `main` and `local-setup` on the same
+version, or the live system refuses the backup of the local copy.
 
 ## On the server
 

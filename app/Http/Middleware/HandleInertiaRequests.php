@@ -39,6 +39,8 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            // true on the office computer that works without internet (shown beside the page title).
+            'localCopy' => (bool) config('backup.local'),
             'auth' => [
                 'user' => $request->user(),
                 // Which parts of the app this person may open (drives the menu).

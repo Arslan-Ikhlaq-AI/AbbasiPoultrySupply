@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -20,6 +21,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['user_id', 'action', 'subject_type', 'subject_id', 'description', 'properties', 'created_at'])]
 class ActivityLog extends Model
 {
+    use HasBackupId;
+
     public $timestamps = false;
 
     protected function casts(): array

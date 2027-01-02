@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PoultryType;
 use App\Enums\RateSource;
+use App\Models\Concerns\HasBackupId;
 use Database\Factories\DailyRateFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -38,6 +39,8 @@ use Illuminate\Support\Carbon;
 ])]
 class DailyRate extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<DailyRateFactory> */
     use HasFactory;
 

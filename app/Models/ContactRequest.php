@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\ContactTopic;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,6 +27,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['name', 'phone', 'topic', 'message', 'done_at', 'done_by'])]
 class ContactRequest extends Model
 {
+    use HasBackupId;
+
     protected function casts(): array
     {
         return [

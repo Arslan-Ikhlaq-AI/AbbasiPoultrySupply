@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PoultryType;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,6 +23,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['from_order_id', 'to_order_id', 'poultry_type', 'quantity', 'bill_from', 'bill_to'])]
 class OrderCover extends Model
 {
+    use HasBackupId;
+
     protected $attributes = ['bill_from' => 0, 'bill_to' => 0];
 
     protected function casts(): array

@@ -13,6 +13,8 @@ declare module '@inertiajs/core' {
             auth: Auth;
             /** Messages from the website that nobody has answered yet. */
             unansweredMessages: number;
+            /** true on the office computer that works without internet. */
+            localCopy: boolean;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

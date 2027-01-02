@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PoultryType;
 use App\Enums\TransferStatus;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -31,6 +32,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['from_trip_id', 'to_trip_id', 'order_id', 'poultry_type', 'quantity', 'moved_quantity', 'status', 'note', 'done_at', 'created_by', 'done_by'])]
 class TripTransfer extends Model
 {
+    use HasBackupId;
+
     protected $attributes = ['status' => 'pending'];
 
     protected function casts(): array

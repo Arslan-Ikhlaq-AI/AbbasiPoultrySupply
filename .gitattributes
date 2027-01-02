@@ -1,4 +1,6 @@
 * text=auto eol=lf
+# Windows scripts of the local copy: Windows wants its own line ends in them.
+*.bat text eol=crlf
 
 *.blade.php diff=html
 *.css diff=css

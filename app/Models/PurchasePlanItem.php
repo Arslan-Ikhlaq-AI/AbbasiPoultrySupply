@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PickupStatus;
 use App\Enums\PoultryType;
+use App\Models\Concerns\HasBackupId;
 use Database\Factories\PurchasePlanItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -47,6 +48,8 @@ use Illuminate\Support\Carbon;
 ])]
 class PurchasePlanItem extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<PurchasePlanItemFactory> */
     use HasFactory;
 

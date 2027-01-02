@@ -11,6 +11,7 @@ import {
 } from '@/components/app';
 import { EndTripDialog } from '@/components/fleet/end-trip-dialog';
 import { HandoverDialog } from '@/components/fleet/handover-dialog';
+import { SaleDialog } from '@/components/fleet/sale-dialog';
 import { ShareOrdersDialog } from '@/components/fleet/share-orders-dialog';
 import { TakeFromDialog } from '@/components/fleet/transfers';
 import type { TakeFrom } from '@/components/fleet/transfers';
@@ -100,6 +101,9 @@ export default function Assignments({
     } | null>(null);
     const [sendingRest, setSendingRest] = useState<Order | null>(null);
     const [taking, setTaking] = useState<TakeFrom | null>(null);
+    // The trip somebody bought from on the way; looked up again so it has today's stock.
+    const [sellingId, setSellingId] = useState<number | null>(null);
+    const selling = trips.find((trip) => trip.id === sellingId) ?? null;
     const running = trips.filter((trip) => !trip.ended_at);
     /** Kg a vehicle can spare (null = not known). */
     const room = (trip: Trip): number | null => {
@@ -250,6 +254,7 @@ export default function Assignments({
                                             setSplitting({ order, tooMuch })
                                         }
                                         onSendRest={setSendingRest}
+                                        onSell={() => setSellingId(trip.id)}
                                         onTakeFrom={(quantity, order) =>
                                             setTaking({
                                                 trip,
@@ -385,6 +390,14 @@ export default function Assignments({
                 room={room}
                 onClose={() => setTaking(null)}
             />
+
+            {selling && (
+                <SaleDialog
+                    key={selling.id}
+                    trip={selling}
+                    onClose={() => setSellingId(null)}
+                />
+            )}
 
             <EndTripDialog
                 trip={

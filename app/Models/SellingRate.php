@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\PoultryType;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -17,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable(['rate_date', 'poultry_type', 'rate', 'set_by'])]
 class SellingRate extends Model
 {
+    use HasBackupId;
+
     protected function casts(): array
     {
         return [

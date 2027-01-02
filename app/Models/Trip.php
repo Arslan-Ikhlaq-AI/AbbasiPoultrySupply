@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\TripStatus;
 use App\Exceptions\BusinessRuleException;
+use App\Models\Concerns\HasBackupId;
 use Database\Factories\TripFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -41,6 +42,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['trip_date', 'created_date', 'driver_id', 'vehicle_id', 'shift', 'status', 'dispatched_at', 'completed_at', 'ended_at', 'note', 'created_by'])]
 class Trip extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<TripFactory> */
     use HasFactory;
 

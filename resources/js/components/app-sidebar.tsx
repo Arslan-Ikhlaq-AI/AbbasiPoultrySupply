@@ -35,6 +35,7 @@ import { isRtl, t } from '@/lib/i18n';
 import { dashboard } from '@/routes';
 import { index as activityIndex } from '@/routes/activity';
 import { index as assignmentsIndex } from '@/routes/assignments';
+import { index as backupIndex } from '@/routes/backup';
 import { index as bulkPurchasesIndex } from '@/routes/bulk-purchases';
 import { index as collectionsIndex } from '@/routes/collections';
 import { index as contactRequestsIndex } from '@/routes/contact-requests';
@@ -316,6 +317,8 @@ export function AppSidebar() {
                 ? [
                       { title: t('Webhooks'), href: webhooksIndex() },
                       { title: t('Activity log'), href: activityIndex() },
+                      // The work of each day in its own folder, and importing such folders.
+                      { title: t('Backup & import'), href: backupIndex() },
                   ]
                 : []),
         ],

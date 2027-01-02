@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\MoneyAccount;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +27,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['moved_on', 'from_account', 'to_account', 'amount', 'reference', 'note', 'created_by'])]
 class MoneyTransfer extends Model
 {
+    use HasBackupId;
+
     protected function casts(): array
     {
         return [

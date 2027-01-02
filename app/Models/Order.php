@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Models\Concerns\HasBackupId;
 use App\Models\Concerns\SortsByCustomerRoute;
 use Database\Factories\OrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -44,6 +45,8 @@ use Illuminate\Support\Carbon;
 ])]
 class Order extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<OrderFactory> */
     use HasFactory;
 

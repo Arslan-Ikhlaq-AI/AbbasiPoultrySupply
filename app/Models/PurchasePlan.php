@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\PlanStatus;
 use App\Enums\PoultryType;
+use App\Models\Concerns\HasBackupId;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -23,6 +24,8 @@ use Illuminate\Support\Carbon;
 #[Fillable(['plan_date', 'status', 'note', 'stock_options', 'confirmed_by', 'confirmed_at', 'sent_at'])]
 class PurchasePlan extends Model
 {
+    use HasBackupId;
+
     protected $attributes = ['status' => 'draft'];
 
     protected function casts(): array

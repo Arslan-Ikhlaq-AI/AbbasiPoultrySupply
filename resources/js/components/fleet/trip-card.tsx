@@ -11,6 +11,7 @@ import {
     Phone,
     RotateCcw,
     Route,
+    ShoppingBag,
     Smartphone,
     Split,
     Store,
@@ -90,6 +91,7 @@ export function TripCard({
     onSplit,
     onSendRest,
     onTakeFrom,
+    onSell,
 }: {
     trip: TripWithTasks;
     /** The driver who has this vehicle before this one today (shared vehicle). */
@@ -109,6 +111,8 @@ export function TripCard({
     onSendRest: (order: Order) => void;
     /** This driver takes birds from another vehicle on the road. */
     onTakeFrom: (tooMuch: number | null, order: Order | null) => void;
+    /** Somebody bought from this vehicle on the way (as "New order" in the driver's app). */
+    onSell: () => void;
 }) {
     const { orders, pickups, transfers, load } = trip;
     const [receiving, setReceiving] = useState<TripTransfer | null>(null);
@@ -565,6 +569,17 @@ export function TripCard({
                         </Button>
                     </>
                 )}
+                {!trip.ended_at &&
+                    trip.left.some((row) => row.quantity >= 0.01) && (
+                        <Button
+                            variant="outline"
+                            onClick={onSell}
+                            className="h-12 rounded-xl px-4 font-semibold"
+                        >
+                            <ShoppingBag />
+                            {t('Sold on the way')}
+                        </Button>
+                    )}
                 {!trip.ended_at && (
                     <Button
                         variant="outline"

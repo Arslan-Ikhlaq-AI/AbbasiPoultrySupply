@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasBackupId;
 use Database\Factories\VehicleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -21,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable(['name', 'plate_number', 'capacity_kg', 'notes', 'is_active'])]
 class Vehicle extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<VehicleFactory> */
     use HasFactory;
 

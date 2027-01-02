@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\OrderStatus;
 use App\Enums\PoultryType;
 use App\Enums\Unit;
+use App\Models\Concerns\HasBackupId;
 use App\Models\Concerns\HasFormLink;
 use App\Support\PhoneNumber;
 use Database\Factories\CustomerFactory;
@@ -53,6 +54,8 @@ use Illuminate\Support\Carbon;
 ])]
 class Customer extends Model
 {
+    use HasBackupId;
+
     /** @use HasFactory<CustomerFactory> */
     use HasFactory;
 
